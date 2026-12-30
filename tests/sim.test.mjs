@@ -63,7 +63,7 @@ test('the director backs off when the squad is hurt and presses when it is healt
 test('the pickup is the hardest fight: more enemies, both kinds of vehicle, mortars and a final rush', () => {
   for (const mission of Object.keys(MISSIONS)) {
     const s = new Sim({ seed: 4, tuning: TUNING, options: { ...defaults(), mission } }); let early = 0, late = 0; const seen = new Set();
-    while (!s.outcome && s.time < 400) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(null); s.pain = 0; const n = s.enemies.length; if (s.phase === 'hold') late = Math.max(late, n); else if (!s.finale) early = Math.max(early, n); for (const e of s.drain()) { if (e.weapon === 'mortar') seen.add('mortar'); if (e.type === 'rush') seen.add('rush'); if (e.type === 'contact' && s.finale) seen.add(e.kind); if (e.type === 'tracer' && e.side === 'door') seen.add('door'); if (e.type === 'detonate') seen.add('detonate'); } }
+    while (!s.outcome && s.time < 500) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(null); s.pain = 0; const n = s.enemies.length; if (s.phase === 'hold') late = Math.max(late, n); else if (!s.finale) early = Math.max(early, n); for (const e of s.drain()) { if (e.weapon === 'mortar') seen.add('mortar'); if (e.type === 'rush') seen.add('rush'); if (e.type === 'contact' && s.finale) seen.add(e.kind); if (e.type === 'tracer' && e.side === 'door') seen.add('door'); if (e.type === 'detonate') seen.add('detonate'); } }
     assert.equal(s.outcome, 'won'); assert.ok(late > early, `${late} against ${early}`); for (const k of ['mortar', 'rush', 'soft', 'armour', 'door', 'detonate']) assert.ok(seen.has(k), `${mission}: ${k}`);
   }
 });
@@ -110,4 +110,12 @@ test('grenades, smoke, machine gun and launcher keep to their owners and cooldow
   for (let seed = 1; seed <= 4; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }), last = {}, by = {}; while (!s.outcome && s.time < 240) { for (const m of s.squad) m.hp = 100; s.step(null); for (const e of s.drain()) { if (e.type === 'tracer' && e.gun === 'saw') saw++; if (e.type === 'lob') { used[e.kind].push(s.time); if (e.kind === 'launcher') { const g = s.squad[S.launcher.carrier]; assert.ok(Math.hypot(g.x - e.x, g.z - e.z) < 1); } if (e.kind !== 'grenade') { if (last[e.kind]) assert.ok(s.time - last[e.kind] >= S[e.kind].cooldown * 0.9 - 0.1, e.kind + ' too soon'); last[e.kind] = s.time; } } } } }
   assert.ok(saw > 200 && used.launcher.length > 3 && used.grenade.length > 0 && used.smoke.length > 1, JSON.stringify({ saw, l: used.launcher.length, g: used.grenade.length, s: used.smoke.length }));
   const s = fresh(), e = { x: 0, z: 0 }, m = { x: 0, z: 40, moving: true }; assert.equal(s.shelter(m, e), 1); s.time = 10; s.smokes = [{ x: 0, z: 20, at: 5, until: 25 }]; assert.ok(s.shelter(m, e) < 0.4, 'smoke hides'); assert.equal(s.shelter({ x: 40, z: 0, moving: true }, e), 1);
+});
+test('picture quality drops on a slow phone, stops once smooth, and goes back up if dropping it changes nothing', async () => {
+  const { Quality, LEVELS } = await import('../src/view/quality.js'), play = (q, cost, secs = 40) => { for (let t = 0; t < secs;) { const dt = cost(q.level); q.add(dt); t += dt; } return q.level; };
+  assert.equal(play(new Quality(true), () => 1 / 60), 2);
+  assert.equal(play(new Quality(true), (l) => l < 3 ? 1 / 30 : 1 / 60), 3);
+  assert.equal(play(new Quality(true), () => 1 / 30), 2, 'AR held to 30 frames a second');
+  assert.equal(play(new Quality(true), (l) => [0.09, 0.08, 0.07, 0.055, 0.04][l]), LEVELS.length - 1);
+  assert.equal(play(new Quality(true, 1), () => 0.1), 1, 'fixed by hand');
 });

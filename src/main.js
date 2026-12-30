@@ -5,6 +5,7 @@ import { Sim, DT, halfExtents } from './sim/sim.js';
 import { Stage, SUN } from './view/stage.js';
 import { Audio } from './view/audio.js';
 import { Sight } from './view/sight.js';
+import { Quality } from './view/quality.js';
 import { loadModels } from './view/models.js';
 import { Placement } from './placement.js';
 import { Recorder } from './recorder.js';
@@ -17,8 +18,9 @@ const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); 
 const query = new URLSearchParams(location.search);
 const options = sanitise({ ...store.get('gunship.options'), ...Object.fromEntries(query) });
 
-const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, alpha: true });
-renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+const phone = matchMedia('(pointer: coarse)').matches, quality = new Quality(phone, query.has('quality') ? Number(query.get('quality')) || 0 : null);
+const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: !phone, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(phone ? 1.5 : 2, devicePixelRatio));
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.01, 30);
 const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1.5, 3, 1); const sky = new THREE.HemisphereLight(0xffffff, 0x8a8d88, 1.7); scene.add(sky, sun);
 const audio = new Audio(), log = new FrameLog();
@@ -97,7 +99,7 @@ function launch() {
   sim = new Sim({ seed: Number(query.get('seed')) || (g.what === 'stress' ? 1 : 1 + Math.floor(Math.random() * 1e6)), tuning: TUNING, options: { ...options }, half });
   stage = new Stage(sim, { sizeX: size.x, sizeZ: size.z, metresPerMetre, options }); stage.root.position.copy(position); stage.root.quaternion.copy(quaternion); scene.add(stage.root);
   if (options.look !== 'day') { sky.intensity = 1.05; sun.intensity = 2.5; } else { sky.intensity = 1.5; sun.intensity = 2.4; }
-  sight = new Sight(renderer, scene, options.look !== 'day');
+  sight = new Sight(renderer, scene, options.look !== 'day', quality.now); stage.puffs.max = quality.now.puffs;
   if (tracker.room) tracker.room.visible = options.look !== 'full'; // in AR there is no virtual room to hide
   g.mode = 'play'; show('hud'); $('hud').classList.toggle('thermal', options.look !== 'day'); hudFor(true); say('Gunship, you are cleared in. Watch for our strobes.', 4);
 }
@@ -144,6 +146,7 @@ function finish() {
 let sayUntil = 0;
 function say(text, secs = 2.6, bad = false) { const c = $('callout'); if (c.textContent !== text || g.time > sayUntil) audio.radio(); c.textContent = text; c.className = bad ? 'on bad' : 'on'; sayUntil = g.time + secs; }
 function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = !play; $('bar').hidden = true; pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
+const shown = new WeakMap(), css = (el, k, v) => { let was = shown.get(el); if (!was) shown.set(el, was = {}); if (was[k] !== v) { was[k] = v; el.style.setProperty(k, v); } }; // only touch the page when something changed
 const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Move to the compound', null], objective: ['Planting the charge', 'Hold them off'], move2: ['Move to extraction', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 function hud() {
@@ -153,14 +156,14 @@ function hud() {
   text('detail', b ?? `${Math.round(Math.hypot(sim.goal[0] - sim.center.x, sim.goal[1] - sim.center.z))} m to go${sim.contact ? ', slowed by contact' : ''}`);
   if (sim.phase === 'hold' && g.barks?.length && sim.phaseTime > g.barks[0][0]) { const [, line] = g.barks.shift(); audio.bark(line, 4); if (line === 'inbound') say('Pickup inbound. Hold the line!', 3); }
   const M = TUNING.mission, p = sim.phase === 'objective' ? sim.progress : sim.phase === 'hold' ? sim.phaseTime / M.hold : 0;
-  $('bar').hidden = !p; $('bar').firstElementChild.style.transform = `scaleX(${p})`;
-  sim.squad.forEach((m, i) => { const el = $('pips').children[i]; el.style.setProperty('--hp', `${Math.max(0, m.hp)}%`); el.classList.toggle('out', !m.alive); });
-  for (const k of WKEYS) { const w = sim.weapons[k], W = TUNING.weapons[k], ready = W.heatPerShot ? 1 - w.heat : w.reload > 0 ? 1 - w.reload / W.reload : w.ammo / W.mag; const wait = w.locked || w.reload > 0; wbtn.querySelector('span').children[WKEYS.indexOf(k)].classList.toggle('off', wait); if (k === g.weapon) { wbtn.querySelector('u').style.transform = `scaleX(${ready})`; wbtn.classList.toggle('wait', wait); } }
+  if ($('bar').hidden !== !p) $('bar').hidden = !p; css($('bar').firstElementChild, 'transform', `scaleX(${p.toFixed(3)})`);
+  sim.squad.forEach((m, i) => { const el = $('pips').children[i]; css(el, '--hp', `${Math.round(Math.max(0, m.hp))}%`); el.classList.toggle('out', !m.alive); });
+  for (const k of WKEYS) { const w = sim.weapons[k], W = TUNING.weapons[k], ready = W.heatPerShot ? 1 - w.heat : w.reload > 0 ? 1 - w.reload / W.reload : w.ammo / W.mag; const wait = w.locked || w.reload > 0; wbtn.querySelector('span').children[WKEYS.indexOf(k)].classList.toggle('off', wait); if (k === g.weapon) { css(wbtn.querySelector('u'), 'transform', `scaleX(${ready.toFixed(2)})`); wbtn.classList.toggle('wait', wait); } }
   const ap = sim.aimPoint, near = (list, r) => ap && list.some((e) => Math.hypot(e.x - ap.x, e.z - ap.z) < r);
   const cls = near(sim.alive.filter((m) => !m.aboard), TUNING.weapons[g.weapon].splash) ? 'friend' : near(sim.enemies, 2.6) ? 'on' : '';
-  $('cross').className = `cross ${cls}${g.time < g.hitUntil ? ' hit' : ''}`; text('warn', cls === 'friend' ? 'Squad in blast area' : '');
+  const mark = `cross ${cls}${g.time < g.hitUntil ? ' hit' : ''}`; if ($('cross').className !== mark) $('cross').className = mark; text('warn', cls === 'friend' ? 'Squad in blast area' : '');
   if (ap) { const o = stage.toSim(org, fwd).origin; text('s-range', `${Math.round(Math.hypot(ap.x - o.x, ap.y - o.y, ap.z - o.z))} m`); }
-  g.kick *= 0.8; $('cross').style.setProperty('--kick', `${-g.kick}px`);
+  g.kick = g.kick < 0.5 ? 0 : g.kick * 0.45; css($('cross'), '--kick', `${-g.kick.toFixed(1)}px`);
 }
 // Left-right position of a battlefield point as the player sees it, for panning sound.
 function side(x, z) {
@@ -203,21 +206,23 @@ function frame(dt) {
   const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) ap.decompose(root.position, root.quaternion, new THREE.Vector3());
   org.setFromMatrixPosition(camera.matrixWorld); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld);
   if (sight) { sight.track(dt, camera, g.mode === 'play' ? TUNING.weapons[g.weapon].zoom : 1, TUNING.aim.steadyTau); org.copy(sight.pos); fwd.set(0, 0, -1).applyQuaternion(sight.quat); tracker.gain = 1 / sight.zoom; }
+  if (stage && sight) { const e = camera.projectionMatrix.elements; stage.look(sight.pos, sight.quat, Math.hypot(1 / e[0], 1 / e[5]) / sight.zoom, sight.target.height > 8 ? sight.target.height : 500); }
   if (g.mode === 'place') { placement.update(tracker.hit(), camera); placeTip(); }
   if (g.mode === 'record') { if (g.tracked && !g.paused && recorder.update(dt, org, fwd)) { const ok = store.set('gunship.poses', recorder.data(tracker.kind)); g.mode = 'over'; modal(ok ? 'Recording saved' : 'Recording too large to save', [para(ok ? 'Quit to the first screen, then open Measure on this phone to download it.' : 'Free some browser storage and try again.')], [['Record again', launch], ['Quit', quit, true]]); } text('task', 'Follow the target'); text('detail', `${Math.ceil(60 - recorder.t)} s left`); }
   if (stage) {
     const running = g.mode === 'play' && !g.paused && g.tracked && $('turn').hidden;
     if (g.mode === 'play' && !g.tracked) say('Tracking lost. Point at the play area.', 0.5, true);
     if (running) {
-      log.add(dt, sim.enemies.length); g.acc = Math.min(0.1, g.acc + dt);
+      log.add(dt, sim.enemies.length); g.acc = Math.min(0.05, g.acc + dt); // never more than three steps: catching up must not make a slow frame slower
+      if (quality.add(dt)) { sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
       if (g.what === 'stress') stress();
-      while (g.acc >= DT && !sim.outcome) { g.acc -= DT; const ray = stage.toSim(org, fwd); sim.step({ ...ray, trigger: g.trigger || g.tap, weapon: g.weapon }); g.tap = false; }
-      stage.update(dt); events(); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim) hud();
-    }
+      const ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; sim.step({ ...ray, trigger: g.trigger || g.tap, weapon: g.weapon }); g.tap = false; }
+      stage.update(dt); events(); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.06; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
+    } else stage.update(0); // paused: nothing moves, but what is in view still changes
   }
   // When the sight covers the screen there is no need to draw the battlefield behind it as well.
-  if (stage) { sun.position.copy(SUN).applyQuaternion(stage.root.quaternion); stage.root.visible = true; const grain = stage.clip.uGrain, was = grain.value; grain.value = 0; const full = sight.draw(camera, [tracker?.room]); grain.value = was; stage.root.visible = !full; }
-  if ($('debug').checked) { $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }
+  if (stage) { sun.position.copy(SUN).applyQuaternion(stage.root.quaternion); stage.root.visible = true; const full = sight.draw(camera, [tracker?.room]); stage.root.visible = !full; }
+  if ($('debug').checked) { $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}${sight ? `\npicture ${sight.target.width}x${sight.target.height}, level ${quality.level}${quality.auto ? ' auto' : ''}, ${Math.round((sight.drawn?.tris ?? 0) / 1000)}k triangles` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }
 }
 function stress() {
   for (const m of sim.squad) m.hp = 1e6; if (sim.phase === 'insert') sim.phaseTime = Math.max(sim.phaseTime, 13);

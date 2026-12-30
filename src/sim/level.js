@@ -298,16 +298,18 @@ export function canSee(L, ax, az, bx, bz) {
   for (let k = 1; k < n; k++) { const c = cellOf(ax + (bx - ax) * k / n, az + (bz - az) * k / n); if (c >= 0 && L.tall[c]) return false; }
   return true;
 }
+const QUEUE = new Int32Array(MAP.w * MAP.h);
 // Walking distance, in cells, from everywhere to one point. Enemies go downhill on it.
 export function flowField(L, x, z, out, block = L.block) {
   const { w, h } = MAP, start = cellOf(x, z); out.fill(65535); if (start < 0) return out;
-  const queue = new Int32Array(w * h); let head = 0, tail = 0; queue[tail++] = start; out[start] = 0;
+  const queue = QUEUE, size = w * h; let head = 0, tail = 0; queue[tail++] = start; out[start] = 0;
+  // Spreads outwards one step at a time, so the first distance written to a cell is already the shortest.
   while (head < tail) {
-    const c = queue[head++], i = c % w, j = (c / w) | 0, d = out[c] + 1;
-    if (i > 0 && !block[c - 1] && out[c - 1] > d) { out[c - 1] = d; queue[tail++] = c - 1; }
-    if (i < w - 1 && !block[c + 1] && out[c + 1] > d) { out[c + 1] = d; queue[tail++] = c + 1; }
-    if (j > 0 && !block[c - w] && out[c - w] > d) { out[c - w] = d; queue[tail++] = c - w; }
-    if (j < h - 1 && !block[c + w] && out[c + w] > d) { out[c + w] = d; queue[tail++] = c + w; }
+    const c = queue[head++], d = out[c] + 1, i = c % w; let n;
+    if (i > 0 && out[n = c - 1] === 65535 && !block[n]) { out[n] = d; queue[tail++] = n; }
+    if (i < w - 1 && out[n = c + 1] === 65535 && !block[n]) { out[n] = d; queue[tail++] = n; }
+    if ((n = c - w) >= 0 && out[n] === 65535 && !block[n]) { out[n] = d; queue[tail++] = n; }
+    if ((n = c + w) < size && out[n] === 65535 && !block[n]) { out[n] = d; queue[tail++] = n; }
   }
   return out;
 }

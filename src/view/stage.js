@@ -1,13 +1,14 @@
 // Draws the simulation inside the play area. The stage sits on the real surface and never moves;
 // the world slides beneath it, and shaders discard anything outside the play area.
 import * as THREE from '../../vendor/three.module.js';
-import { COLOR, build, geometry, heat } from './models.js';
+import { COLOR, build, coarse, geometry, heat } from './models.js';
 import { CLIPS, RIG_GLSL, bones, frameOf, rigTexture } from './rig.js';
 import { coastAt, COMPOUND, OBJECTIVE, heightAt, noise, ROAD, ROADS, FIELDS, MAP, STEP, footprint, toWorld } from '../sim/level.js';
 import { makeRng } from '../sim/rng.js';
-import { Puffs } from './puffs.js';
+import { Puffs, send } from './puffs.js';
 
 export const SUN = new THREE.Vector3(1.6, 2.1, 1.1).normalize(); // towards the light, in battlefield directions
+const NEAR = 5, CELL = { squad: 0.07, hostile: 0.07, armour: 0.14, 'armour-top': 0.12, soft: 0.12, 'soft-top': 0.09, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
 const LAMPS = 4, TALL = { tree: 8, tree2: 7, pine: 10, poplar: 13, bush: 1.6, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 5 }; // rough heights for shadows
 const LIFT = 0.012; // terrain sits this far above the real surface, in real metres
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
@@ -16,6 +17,13 @@ const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (t, a, b) => Math.max(a, Math.min(b, t));
 const S0 = (kind) => kind !== 'bush' && kind !== 'fence'; // raises dust when flattened
 const DYNAMIC = { squad: 14, hostile: 110 };
+// Tiling noise, so weathering costs one texture lookup instead of several layers of arithmetic per pixel.
+let grit = null;
+function noiseTexture() {
+  if (grit) return grit; const n = 256, r = makeRng(77), d = new Uint8Array(n * n * 4), grid = Array.from({ length: 2 }, () => Float32Array.from({ length: 4096 }, () => r.next())), s = (t) => t * t * (3 - 2 * t);
+  for (let y = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, o += 4) { const i = x >> 2, j = y >> 2, fx = s((x & 3) / 4), fy = s((y & 3) / 4), at = (g, a, b) => g[((b & 63) << 6) | (a & 63)]; for (let k = 0; k < 2; k++) { const g = grid[k], a = at(g, i, j) + (at(g, i + 1, j) - at(g, i, j)) * fx, b = at(g, i, j + 1) + (at(g, i + 1, j + 1) - at(g, i, j + 1)) * fx; d[o + k] = 255 * (a + (b - a) * fy); } d[o + 2] = 255 * r.next(); d[o + 3] = 255; }
+  grit = new THREE.DataTexture(d, n, n); grit.wrapS = grit.wrapT = THREE.RepeatWrapping; grit.magFilter = THREE.LinearFilter; grit.minFilter = THREE.LinearMipmapLinearFilter; grit.generateMipmaps = true; grit.needsUpdate = true; return grit;
+}
 // The pieces a body can break into: which bones, the piece's middle before posing, and the bone that carries it.
 const PIECES = [{ keep: [1, 3, 4], at: [0.03, 1.28, 0], bone: 1 }, { keep: [2], at: [0, 1.68, 0], bone: 2 }, { keep: [5, 6], at: [-0.2, 1.17, 0], bone: 5 }, { keep: [8, 9, 10], at: [0.1, 0.5, 0], bone: 8 }, { keep: [0, 11, 12, 13], at: [-0.06, 0.62, 0], bone: 11 }, { keep: [7], at: [0, 0, 0.1], bone: 7 }].map((p) => ({ ...p, mask: p.keep.reduce((m, b) => m + 2 ** b, 0) })); // most soldiers drawn at once, fallen ones included
 export class Stage {
@@ -24,53 +32,70 @@ export class Stage {
     this.root = new THREE.Group();
     this.scaled = new THREE.Group(); this.scaled.scale.setScalar(1 / this.k); this.scaled.position.y = LIFT; this.root.add(this.scaled);
     this.world = new THREE.Group(); this.scaled.add(this.world);
-    this.clip = { uArea: { value: new THREE.Matrix4() }, uHalf: { value: new THREE.Vector2(sizeX / 2, sizeZ / 2) }, uFade: { value: options.edge === 'fade' ? 0.09 * Math.min(sizeX, sizeZ) : 0 }, uGrain: { value: this.thermal ? 0.09 : 0 }, uTime: { value: 0 },
+    this.clip = { uArea: { value: new THREE.Matrix4() }, uHalf: { value: new THREE.Vector2(sizeX / 2, sizeZ / 2) }, uFade: { value: options.edge === 'fade' ? 0.09 * Math.min(sizeX, sizeZ) : 0 }, uNoise: { value: noiseTexture() },
       uLamp: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) }, uReach: { value: new Array(LAMPS).fill(1) }, uGlow: { value: this.thermal ? new THREE.Color(1, 1, 1) : new THREE.Color(1, 0.62, 0.3) }, uLit: { value: 0 } }; this.lamps = [];
     // Double sided, so buildings cut by the play area's edge show their insides instead of vanishing.
     this.mat = this.clipped(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), 'worn');
+    // Most scenery is nowhere near the edge. It needs no cutting and no back faces, which lets the graphics chip skip what is hidden.
+    this.matIn = this.clipped(new THREE.MeshLambertMaterial({ vertexColors: true }), 'worn', true);
+    this.eye = null; this.lods = []; this.pxPerMetre = 99; this.wide = 9;
     const warm = () => this.thermal ? new THREE.MeshBasicMaterial({ vertexColors: true }) : new THREE.MeshLambertMaterial({ vertexColors: true });
     this.unit = this.clipped(warm(), 'unit'); this.people = this.clipped(warm(), 'people'); this.clip.uRig = { value: rigTexture() };
     this.fxMat = new THREE.MeshBasicMaterial({ color: 0xffffff }); this.models = {};
     this.pool = {}; this.still = []; this.stillAt = null; this.corpses = []; this.tracers = []; this.fires = []; this.scars = []; this.boom = 0; this.euler = new THREE.Euler(0, 0, 0, 'YXZ');
     this.terrain(); this.units(); this.effects(); this.frame();
   }
-  model(name) { return (this.models[name] ??= geometry(name, this.thermal, name === 'squad' || name === 'hostile')); }
+  model(name) {
+    if (this.models[name]) return this.models[name]; const g = this.models[name] = geometry(name, this.thermal, name === 'squad' || name === 'hostile'), cell = CELL[name] ?? 0.18; g.computeBoundingSphere();
+    this.lods.push({ g, cell, full: g.index, low: coarse(g, cell) }); return g;
+  }
+  // Where the sight is looking from, in battlefield metres. Nothing outside its view is handed over for drawing.
+  look(pos, quat, tan, height) {
+    this.root.updateMatrixWorld(); const inv = (this.inv ??= new THREE.Matrix4()).copy(this.root.matrixWorld).invert(), c = this.sim.center, e = (this.eye ??= new THREE.Vector3()).copy(pos).applyMatrix4(inv), d = (this.dir ??= new THREE.Vector3()).set(0, 0, -1).applyQuaternion(quat).transformDirection(inv);
+    e.set(e.x * this.k + c.x, (e.y - LIFT) * this.k, e.z * this.k + c.z); this.wide = tan; const px = height / (2 * tan * 0.42) / Math.max(20, Math.hypot(e.x - c.x, e.y, e.z - c.z)); this.pxPerMetre = px;
+    for (const l of this.lods) { const low = l.cell * px < (l.g.index === l.low ? 3.6 : 3); l.g.index = low ? l.low : l.full; }
+  }
+  // Is a ball at x, y, z inside the round cone that holds the whole picture? pad widens the cone.
+  seen(x, y, z, r, pad = 0) {
+    if (!this.eye) return true; const e = this.eye, d = this.dir, a = x - e.x, b = y - e.y, c = z - e.z, along = a * d.x + b * d.y + c * d.z; if (along < -r) return false;
+    const t = this.wide + pad, side = Math.max(0, along) * t + r * Math.sqrt(1 + t * t); return a * a + b * b + c * c - along * along < side * side;
+  }
   // Cuts a material off at the edge of the play area. kind: 'people' adds the skeleton, 'unit' rounds off
   // warm shapes in the thermal view, 'worn' weathers walls and roofs, 'ground' adds fine grass and grit.
-  clipped(mat, kind = '') {
+  // inside: for things that never reach the edge, so nothing is cut.
+  clipped(mat, kind = '', inside = false) {
     const people = kind === 'people', lit = mat.isMeshLambertMaterial, rim = (people || kind === 'unit') && !lit;
     mat.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, this.clip); let vs = sh.vertexShader;
       if (people) { vs = vs.replace('#include <common>', '#include <common>\n' + RIG_GLSL).replace('void main() {', 'void main() {\n mat4 rigM = rigMatrix(); vec3 rigN = normalize(mat3(rigM) * normal); vGone = rigGone();').replace('#include <beginnormal_vertex>', 'vec3 objectNormal = rigN;').replace('#include <begin_vertex>', 'vec3 transformed = (rigM * vec4(position, 1.0)).xyz;'); }
-      sh.vertexShader = vs.replace('#include <common>', '#include <common>\nuniform mat4 uArea; varying vec3 vArea; varying vec3 vCity; varying float vRim;')
+      sh.vertexShader = vs.replace('#include <common>', `#include <common>
+uniform mat4 uArea; varying vec3 vArea; varying vec3 vCity; varying float vRim; varying float vLamp;
+uniform vec4 uLamp[${LAMPS}]; uniform float uReach[${LAMPS}]; uniform float uLit;`)
         .replace('#include <project_vertex>', `#include <project_vertex>
           vec4 areaP = vec4(transformed, 1.0); vec3 areaN = ${people ? 'rigN' : 'normal'};
           #ifdef USE_INSTANCING
             areaP = instanceMatrix * areaP; areaN = mat3(instanceMatrix) * areaN;
           #endif
-          vCity = areaP.xyz; vec4 areaW = modelMatrix * areaP; vArea = (uArea * areaW).xyz; vRim = abs(dot(normalize(mat3(modelMatrix) * areaN), normalize(cameraPosition - areaW.xyz)));`);
-      const paint = { worn: 'float w1 = nse(vCity.xz * 0.45 + vCity.y * 0.7), w2 = nse(vec2(vCity.x + vCity.z, vCity.y * 0.35) * 1.9); diffuseColor.rgb *= 0.80 + 0.26 * w1 + 0.16 * w2;',
-        ground: 'vec2 gp = vCity.xz; float g1 = nse(gp * 0.16), g2 = nse(gp * 0.9 + g1 * 3.0), g3 = nse(gp * 3.1); diffuseColor.rgb *= 0.66 + 0.22 * g1 + 0.26 * g2 + 0.24 * g3;', heat: 'diffuseColor.a *= smoothstep(0.02, 0.4, vColor.r);' }[kind] ?? '';
+          vCity = areaP.xyz; vec4 areaW = modelMatrix * areaP; vArea = (uArea * areaW).xyz; vRim = abs(dot(normalize(mat3(modelMatrix) * areaN), normalize(cameraPosition - areaW.xyz))); vLamp = 0.0;
+          ${kind === 'ground' ? '' : `if (uLit > 0.0) { // explosions and fires light up what is around them
+            vec3 ln = normalize(mat3(uArea) * mat3(modelMatrix) * areaN);
+            for (int i = 0; i < ${LAMPS}; i++) { vec3 to = uLamp[i].xyz - vArea; float d = length(to) / uReach[i]; vLamp += uLamp[i].w * (0.35 + 0.65 * max(0.0, dot(ln, normalize(to)))) * max(0.0, 1.0 - d * d) / (1.0 + 7.0 * d * d); }
+          }`}`);
+      const paint = { worn: 'vec3 w1 = texture2D(uNoise, (vCity.xz * 0.45 + vCity.y * 0.7) / 64.0).rgb; diffuseColor.rgb *= 0.80 + 0.26 * w1.r + 0.16 * w1.b;',
+        ground: 'float g1 = texture2D(uNoise, vCity.xz * 0.0025).g; vec3 g2 = texture2D(uNoise, (vCity.xz * 0.9 + g1 * 3.0) / 64.0).rgb; diffuseColor.rgb *= 0.66 + 0.22 * g1 + 0.26 * g2.r + 0.24 * g2.b;', heat: 'diffuseColor.a *= smoothstep(0.02, 0.4, vColor.r);' }[kind] ?? '';
       if (people) sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'varying float vGone;\nvoid main() {\n if (vGone > 0.5) discard;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-uniform vec2 uHalf; uniform float uFade; uniform float uGrain; uniform float uTime; varying vec3 vArea; varying vec3 vCity; varying float vRim;
-uniform vec4 uLamp[${LAMPS}]; uniform float uReach[${LAMPS}]; uniform vec3 uGlow; uniform float uLit;
-float hsh(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.13); }
-float nse(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hsh(i), hsh(i + vec2(1.0, 0.0)), f.x), mix(hsh(i + vec2(0.0, 1.0)), hsh(i + vec2(1.0, 1.0)), f.x), f.y); }`)
+uniform vec2 uHalf; uniform float uFade; uniform sampler2D uNoise; varying vec3 vArea; varying vec3 vCity; varying float vRim; varying float vLamp;
+uniform vec4 uLamp[${LAMPS}]; uniform float uReach[${LAMPS}]; uniform vec3 uGlow; uniform float uLit;`)
         .replace('#include <color_fragment>', `#include <color_fragment>\n${paint}${rim ? ` diffuseColor.rgb *= (0.34 + 0.66 * vRim) * ${people ? '1.95' : '1.7'};` : ''}`)
         .replace('#include <dithering_fragment>', `#include <dithering_fragment>
-          if (uLit > 0.0) { // explosions and fires light up what is around them
-            vec3 ln = normalize(cross(dFdx(vArea), dFdy(vArea))); float sum = 0.0;
-            for (int i = 0; i < ${LAMPS}; i++) { vec3 to = uLamp[i].xyz - vArea; float d = length(to) / uReach[i]; sum += uLamp[i].w * (0.35 + 0.65 * max(0.0, dot(ln, normalize(to)))) * max(0.0, 1.0 - d * d) / (1.0 + 7.0 * d * d); }
-            gl_FragColor.rgb += diffuseColor.rgb * uGlow * sum;
-          }
-gl_FragColor.rgb += (fract(sin(dot(floor(gl_FragCoord.xy * 0.5) + fract(uTime) * 91.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * uGrain;`)
-        .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+          ${kind === 'ground' ? `float sum = 0.0; if (uLit > 0.0) for (int i = 0; i < ${LAMPS}; i++) { vec3 to = (uLamp[i].xyz - vArea) / uReach[i]; float d2 = dot(to, to); sum += uLamp[i].w * 0.8 * max(0.0, 1.0 - d2) / (1.0 + 7.0 * d2); } gl_FragColor.rgb += diffuseColor.rgb * uGlow * sum;` : 'gl_FragColor.rgb += diffuseColor.rgb * uGlow * vLamp;'}`)
+        .replace('#include <clipping_planes_fragment>', inside ? '' : `#include <clipping_planes_fragment>
           vec2 inset = uHalf - abs(vArea.xz); float edgeD = min(inset.x, inset.y);
           if (edgeD < 0.0) discard;
           if (uFade > 0.0) { float n = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715)))); if (edgeD / uFade < n) discard; }`);
     };
-    mat.customProgramCacheKey = () => `area-clip-${kind}-${rim}`;
+    mat.customProgramCacheKey = () => `area-clip-${kind}-${rim}-${inside}`;
     return mat;
   }
   inst(name, geo, mat, count, parent = this.world) {
@@ -80,22 +105,36 @@ gl_FragColor.rgb += (fract(sin(dot(floor(gl_FragCoord.xy * 0.5) + fract(uTime) *
   }
   put(im, i, x, y, z, yaw = 0, sx = 1, sy = sx, sz = sx) { im.setMatrixAt(i, m4.compose(v.set(x, y, z), q.setFromAxisAngle(up, yaw), s3.set(sx, sy, sz))); }
 
-  // Scenery that never moves. Only what lies near the play area is handed to the graphics chip.
-  // spots: [{ x, z, m, tint }]
-  scenery(name, geo, mat, spots, reach = 8) {
-    const im = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length)); im.frustumCulled = false; im.count = 0; im.setColorAt(0, col.set(0xffffff)); this.world.add(im); this.still.push({ im, spots, reach }); return im;
+  // Scenery that never moves. Only what the sight can see inside the play area is handed to the graphics chip.
+  // Each kind is drawn twice: pieces well inside the area, and pieces close enough to its edge to be cut.
+  scenery(geo, spots) {
+    const make = (mat) => { const im = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length)); im.frustumCulled = false; im.count = 0; im.visible = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); im.setColorAt(0, col.set(0xffffff)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); this.world.add(im); return im; };
+    const b = geo.boundingSphere, r = b.radius + b.center.length(); for (const p of spots) p.r = r * p.k; this.still.push({ inner: make(this.matIn), edge: make(this.mat), spots });
   }
   // A flattened object tips over in the direction it was hit, then lies still.
   topple(dt) {
     if (!this.falls.length) return; for (const f of this.falls) { f.t = Math.min(1, f.t + dt / f.time); const a = f.t * f.t, q = (this.q5 ??= new THREE.Quaternion()).setFromAxisAngle(f.axis, a * f.lean); m4.compose(v.set(f.x, f.y, f.z), q, s3.set(1, 1 - a * (1 - f.squash), 1)); f.spot.m.copy(m4).multiply(f.rest); }
     this.falls = this.falls.filter((f) => f.t < 1); this.stillAt = null;
   }
+  // Sorts out what to draw again once the view has turned or moved a little. The margins cover the time in between.
   refresh() {
-    const c = this.sim.center, h = this.sim.half; if (this.stillAt && Math.hypot(c.x - this.stillAt.x, c.z - this.stillAt.z) < 6) return; this.stillAt = { x: c.x, z: c.z };
-    for (const { im, spots, reach } of this.still) {
-      let n = 0; for (const p of spots) if (Math.abs(p.x - c.x) < h.x + reach + 6 && Math.abs(p.z - c.z) < h.z + reach + 6) { im.setMatrixAt(n, p.m); im.setColorAt(n++, p.tint); }
-      im.count = n; im.instanceMatrix.needsUpdate = im.instanceColor.needsUpdate = true;
+    const c = this.sim.center, h = this.sim.half, w = this.stillAt, e = this.eye, d = this.dir;
+    if (w && Math.hypot(c.x - w.x, c.z - w.z) < 4 && (!e || (w.e.distanceToSquared(e) < 16 && w.d.dot(d) > 0.9992 && this.wide <= w.wide && this.wide > w.wide * 0.8))) return;
+    this.stillAt = { x: c.x, z: c.z, e: e?.clone(), d: d?.clone(), wide: this.wide * 1.02 }; const pad = 0.045 * (1 + this.wide * this.wide) + this.wide * 0.02, cut = NEAR + this.clip.uFade.value * this.k;
+    for (const { inner, edge, spots } of this.still) {
+      let a = 0, b = 0; for (const p of spots) {
+        const gap = Math.max(Math.abs(p.x - c.x) - h.x, Math.abs(p.z - c.z) - h.z); if (gap > p.r + NEAR || !this.seen(p.x, p.m.elements[13], p.z, p.r + NEAR, pad)) continue;
+        if (gap < -p.r - cut) { inner.setMatrixAt(a, p.m); inner.setColorAt(a++, p.tint); } else { edge.setMatrixAt(b, p.m); edge.setColorAt(b++, p.tint); }
+      }
+      for (const [im, n] of [[inner, a], [edge, b]]) { im.count = n; im.visible = n > 0; if (n) { send(im.instanceMatrix, n); send(im.instanceColor, n); } }
     }
+    // The ground, square by square, in the same two halves.
+    const G = this.land, size = G.size, r = size * 0.75 + 3, i0 = Math.max(0, Math.floor((c.x - h.x - NEAR - MAP.x0) / size)), i1 = Math.min(G.nx - 1, Math.floor((c.x + h.x + NEAR - MAP.x0) / size)), j0 = Math.max(0, Math.floor((c.z - h.z - NEAR - MAP.z0) / size)), j1 = Math.min(G.nz - 1, Math.floor((c.z + h.z + NEAR - MAP.z0) / size)), A = G.inner.geometry.index, B = G.edge.geometry.index; let a = 0, b = 0;
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = MAP.x0 + (i + 0.5) * size, z = MAP.z0 + (j + 0.5) * size, p = j * (G.nx + 1) + i, q2 = p + G.nx + 1; if (!this.seen(x, G.pos[p * 3 + 1], z, r + NEAR, pad)) continue;
+      const inside = Math.max(Math.abs(x - c.x) - h.x, Math.abs(z - c.z) - h.z) < -size / 2 - cut, to = inside ? A.array : B.array; let o = inside ? a : b; to[o++] = p; to[o++] = q2; to[o++] = p + 1; to[o++] = p + 1; to[o++] = q2; to[o++] = q2 + 1; if (inside) a = o; else b = o;
+    }
+    for (const [m, n] of [[G.inner, a], [G.edge, b]]) { m.geometry.setDrawRange(0, n); m.visible = n > 0; if (n) send(m.geometry.index, n); }
   }
   // One map for the whole village: grass, strip fields, dirt roads, yards and the beach.
   groundTexture() {
@@ -147,15 +186,16 @@ gl_FragColor.rgb += (fract(sin(dot(floor(gl_FragCoord.xy * 0.5) + fract(uTime) *
     const L = this.sim.level, seaL = -0.6, step = STEP / MAP.cell, nx = MAP.w / step, nz = MAP.h / step, pos = new Float32Array((nx + 1) * (nz + 1) * 3), uv = new Float32Array((nx + 1) * (nz + 1) * 2), idx = [];
     for (let j = 0, p = 0; j <= nz; j++) for (let i = 0; i <= nx; i++, p++) { const x = MAP.x0 + i * MAP.cell * step, z = MAP.z0 + j * MAP.cell * step; pos.set([x, heightAt(x, z), z], p * 3); uv.set([i / nx, 1 - j / nz], p * 2); if (i < nx && j < nz) idx.push(p, p + nx + 1, p + 1, p + 1, p + nx + 1, p + nx + 2); }
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); gg.setIndex(idx); gg.computeVertexNormals();
-    const ground = new THREE.Mesh(gg, this.clipped(new THREE.MeshLambertMaterial({ map: this.groundTexture() }), 'ground')); ground.frustumCulled = false;
-    const sea = this.sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 460), this.clipped(new THREE.MeshLambertMaterial({ map: this.waveTexture() }))); sea.rotation.x = -Math.PI / 2; sea.position.set(0, seaL, 145 + 230);
-    this.world.add(ground, sea);
-    const white = new THREE.Color(0xffffff), at = (x, y, z, yaw, k, tint = white, sx = 1, sz = 1) => ({ x, z, tint, m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, yaw), new THREE.Vector3(k * sx, k, k * sz)) });
+    const map = this.groundTexture(), room = nx * nz * 6, half = (inside) => { const g = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv']) g.setAttribute(k, gg.attributes[k]); g.setIndex(new THREE.BufferAttribute(new Uint16Array(room), 1).setUsage(THREE.DynamicDrawUsage)); const m = new THREE.Mesh(g, this.clipped(new THREE.MeshLambertMaterial({ map }), 'ground', inside)); m.frustumCulled = false; m.renderOrder = 1; this.world.add(m); return m; };
+    this.land = { inner: half(true), edge: half(false), pos, nx, nz, size: MAP.cell * step };
+    const sea = this.sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 460), this.clipped(new THREE.MeshLambertMaterial({ map: this.waveTexture() }))); sea.rotation.x = -Math.PI / 2; sea.position.set(0, seaL, 145 + 230); sea.renderOrder = 2; // buildings, then ground, then water: whatever is already covered is skipped
+    this.world.add(sea);
+    const white = new THREE.Color(0xffffff), at = (x, y, z, yaw, k, tint = white, sx = 1, sz = 1) => ({ x, z, tint, k: k * Math.max(1, sx, sz), m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, yaw), new THREE.Vector3(k * sx, k, k * sz)) });
     const rng = makeRng(L.buildings.length * 13 + 5), by = {}, tone = (l, warm = 0) => new THREE.Color(l * (1 + warm), l, l * (1 - warm));
     for (const b of L.buildings) if (b.kind) (by[b.kind] ??= []).push(at(b.x, b.base, b.z, b.yaw, b.k, tone(b.shade * (this.thermal ? 1.05 : 1), this.thermal ? 0 : rng.range(-0.03, 0.06))));
     const PAINT = [0x7d8a94, 0xa8503c, 0xc9c2a8, 0x56663f, 0x8d8f90], green = ['tree', 'tree2', 'pine', 'poplar', 'bush'];
     this.spotOf = new Map(); this.falls = []; for (const p of L.props) { const spot = at(p.x, heightAt(p.x, p.z) - 0.1, p.z, p.yaw, p.k, p.kind === 'car' && !this.thermal ? new THREE.Color(PAINT[p.tint]) : green.includes(p.kind) ? tone(rng.range(0.75, 1.15), this.thermal ? 0 : rng.range(-0.08, 0.14)) : tone(rng.range(0.88, 1.08)), p.sx, p.sz); (by[p.kind] ??= []).push(spot); this.spotOf.set(p, spot); }
-    for (const [kind, spots] of Object.entries(by)) this.scenery(kind, this.model(kind), this.mat, spots, kind === 'church' ? 30 : 16);
+    for (const [kind, spots] of Object.entries(by)) this.scenery(this.model(kind), spots);
     { const o = OBJECTIVE, k = 1.35, y = heightAt(o.x, o.z) - 0.1; this.radar = new THREE.Mesh(this.model('radar'), this.mat); this.radar.position.set(o.x - Math.sin(o.yaw) * 1.4 * k, y + 6.7 * k, o.z - Math.cos(o.yaw) * 1.4 * k); this.radar.scale.setScalar(k); this.radar.frustumCulled = false; this.world.add(this.radar); }
     // Sagging wires between the poles.
     const wire = []; for (const [a, b] of L.wires) for (const o of [-0.93, 0.93]) { const end = (p) => new THREE.Vector3(p.x + Math.cos(p.yaw) * o, heightAt(p.x, p.z) + 8.4, p.z - Math.sin(p.yaw) * o), p = end(a), q2 = end(b); for (let i = 0; i < 6; i++) for (const j of [i, i + 1]) { const t = j / 6; wire.push(p.x + (q2.x - p.x) * t, p.y + (q2.y - p.y) * t - 4 * t * (1 - t) * 1.1, p.z + (q2.z - p.z) * t); } }
@@ -292,12 +332,12 @@ gl_FragColor.rgb += (fract(sin(dot(floor(gl_FragCoord.xy * 0.5) + fract(uTime) *
   update(dt) {
     const S = this.sim, P = this.pool, f = S.T.scale.figure; this.time += dt;
     this.root.updateMatrixWorld(); this.clip.uArea.value.copy(this.root.matrixWorld).invert();
-    this.clip.uTime.value = this.time; this.world.position.set(-S.center.x, 0, -S.center.z);
+    this.puffs.frozen = dt === 0; this.world.position.set(-S.center.x, 0, -S.center.z);
     this.refresh(); this.sea.material.map.offset.set(this.time * 0.006, Math.sin(this.time * 0.5) * 0.012); this.radar.rotation.y = this.time * 1.4;
     const n = {}, add = (name, ...a) => { const i = n[name] ?? 0; if (i >= P[name].cap) return; n[name] = i + 1; this.put(P[name], i, ...a); };
     const cooled = (age, span) => { const t = Math.min(1, age / span); return this.thermal ? 0.9 * (1 - t) ** 2 + 0.1 : 1 - t * 0.35; };
     // One soldier: matrix, tint, and which frames of the skeleton to show.
-    const figure = (kind, x, y, z, yaw, a, b, mix, twist, glow = 1) => { const i = n[kind] ?? 0, im = P[kind]; if (i >= im.cap) return; n[kind] = i + 1; this.put(im, i, x, y, z, yaw, f); im.setColorAt(i, col.setScalar(glow)); im.anim.setXYZW(i, a, b, mix, twist); im.part.setX(i, 0); };
+    const figure = (kind, x, y, z, yaw, a, b, mix, twist, glow = 1) => { const i = n[kind] ?? 0, im = P[kind]; if (i >= im.cap || !this.seen(x, y + 2, z, 4 * f)) return; n[kind] = i + 1; this.put(im, i, x, y, z, yaw, f); im.setColorAt(i, col.setScalar(glow)); im.anim.setXYZW(i, a, b, mix, twist); im.part.setX(i, 0); };
     // Picks a clip from what the simulation says a soldier is doing, and keeps the feet in step with the ground.
     const person = (kind, e) => {
       const A = (e.look ??= { x: e.x, z: e.z, leg: e.yaw, clip: 'aim', was: 0, mix: 1, step: Math.random(), pace: 0, idle: Math.random() }), dx = e.x - A.x, dz = e.z - A.z, d = Math.hypot(dx, dz); A.x = e.x; A.z = e.z;
@@ -311,7 +351,7 @@ gl_FragColor.rgb += (fract(sin(dot(floor(gl_FragCoord.xy * 0.5) + fract(uTime) *
     };
     // Vehicles lie on the slope and turn their guns separately from the hull.
     const vehicle = (type, x, z, hull, gun, glow, { lift = 0, wreck = null } = {}) => {
-      const i = n[type] ?? 0; if (i >= P[type].cap) return; n[type] = n[type + '-top'] = i + 1; const k = f * 0.86, r = 5, y = heightAt(x, z), nx = heightAt(x - r, z) - heightAt(x + r, z), nz = heightAt(x, z - r) - heightAt(x, z + r);
+      const i = n[type] ?? 0; if (i >= P[type].cap || !this.seen(x, heightAt(x, z) + 2, z, 9 * f + (wreck ? 24 : 0))) return; n[type] = n[type + '-top'] = i + 1; const k = f * 0.86, r = 5, y = heightAt(x, z), nx = heightAt(x - r, z) - heightAt(x + r, z), nz = heightAt(x, z - r) - heightAt(x, z + r);
       const Q = this.q1 ??= new THREE.Quaternion(), Q2 = this.q2 ??= new THREE.Quaternion(), T = type === 'armour' ? [0, 1.58, 0.15] : [0, 1.02, -1.2]; Q.setFromUnitVectors(up, v.set(nx, r * 2, nz).normalize()).multiply(Q2.setFromAxisAngle(up, hull)); if (lift) Q.multiply(Q2.setFromAxisAngle(s3.set(1, 0, 0), lift)); if (wreck) Q.multiply(Q2.setFromAxisAngle(s3.set(0, 0, 1), wreck.tip));
       P[type].setMatrixAt(i, m4.compose(v.set(x, y, z), Q, s3.setScalar(k))); P[type].setColorAt(i, col.setScalar(glow));
       const top = v.set(...T).multiplyScalar(k).applyQuaternion(Q), blown = !!wreck; if (blown) { const h = Math.min(1, wreck.age / 1.3); top.set(Math.sin(wreck.turn) * 8 * h, 1 + 22 * h * (1 - h), Math.cos(wreck.turn) * 8 * h); Q.setFromEuler(this.euler.set(h * 6.6, wreck.turn, 0)); } else Q.multiply(Q2.setFromAxisAngle(up, gun - hull));
@@ -382,14 +422,15 @@ gl_FragColor.rgb += (fract(sin(dot(floor(gl_FragCoord.xy * 0.5) + fract(uTime) *
     // The four strongest lights right now: blasts first, then burning wrecks.
     this.lamps = this.lamps.filter((l) => this.time - l.at < l.life); const lit = this.lamps.map((l) => ({ ...l, now: l.power * (1 - (this.time - l.at) / l.life) ** 1.6 })); for (const b of this.fires) lit.push({ x: b.x, y: b.y + 4, z: b.z, reach: 24, now: 0.75 + 0.2 * Math.sin(this.time * 17 + b.x) + 0.15 * Math.sin(this.time * 29 + b.z) });
     lit.sort((a, b) => b.now - a.now); this.clip.uLit.value = lit.length; for (let l = 0; l < LAMPS; l++) { const o = lit[l], u = this.clip.uLamp.value[l]; if (o) { u.set((o.x - S.center.x) / this.k, LIFT + o.y / this.k, (o.z - S.center.z) / this.k, o.now); this.clip.uReach.value[l] = o.reach / this.k; } else u.w = 0; }
+    if (this.edgeAt?.x !== S.center.x || this.edgeAt?.z !== S.center.z) { this.edgeAt = { x: S.center.x, z: S.center.z };
     const E = this.edge.geometry.attributes.position, A = E.array, N = this.edgeN; let w = 0;
     for (const [ax, az, bx, bz] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) for (let k = 0; k <= N; k++) {
       const x = (ax + (bx - ax) * k / N) * S.half.x, z = (az + (bz - az) * k / N) * S.half.z, y = Math.max(-0.6, heightAt(x + S.center.x, z + S.center.z));
       A[w++] = x; A[w++] = y; A[w++] = z; A[w++] = x; A[w++] = -LIFT * this.k * 0.6; A[w++] = z;
     }
-    E.needsUpdate = true;
+    E.needsUpdate = true; }
     n.tracer = i; n.missile = mi;
-    for (const k in P) { const im = P[k]; im.count = n[k] ?? 0; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true; if (im.anim) im.anim.needsUpdate = im.part.needsUpdate = true; }
+    for (const k in P) { const im = P[k], c = n[k] ?? 0; im.count = c; im.visible = c > 0; if (!c) continue; send(im.instanceMatrix, c); if (im.instanceColor) send(im.instanceColor, c); if (im.anim) { send(im.anim, c); send(im.part, c); } }
   }
   // Converts a real-world ray into battlefield space.
   toSim(origin, dir) {

@@ -77,9 +77,12 @@ export class Sim {
   }
   // Twice a second: refresh the way to the squad and who has a clear line of sight to it.
   navigate() {
-    if (this.time < this.flowAt) return; this.flowAt = this.time + 0.5;
+    if (this.time < this.flowAt) { // vehicles' routes wait for the next steps, so no single frame does all the work
+      const type = this.toMap?.pop(); if (type) flowField(this.level, this.center.x, this.center.z, this.ways[type], this.grid(type)); return;
+    }
+    this.flowAt = this.time + 0.5;
     const c = this.phase === 'insert' ? { x: this.level.route1[0][0], z: this.level.route1[0][1] } : this.center;
-    flowField(this.level, c.x, c.z, this.flow); for (const type of ['soft', 'armour']) if (this.enemies.some((e) => e.type === type)) flowField(this.level, c.x, c.z, this.ways[type], this.grid(type));
+    flowField(this.level, c.x, c.z, this.flow); this.toMap = ['soft', 'armour'].filter((type) => this.enemies.some((e) => e.type === type));
     for (const e of this.enemies) e.sees = canSee(this.level, e.x, e.z, this.center.x, this.center.z);
   }
   // Where each kind of enemy can go.

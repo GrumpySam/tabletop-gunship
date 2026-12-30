@@ -5,7 +5,7 @@ export class WebXRTracker {
   static async supported() { try { return !!(await navigator.xr?.isSessionSupported('immersive-ar')); } catch { return false; } }
   constructor(renderer, scene, camera, overlay) { Object.assign(this, { renderer, scene, camera, overlay }); this.kind = 'ar'; this.last = null; this.hitM = new THREE.Matrix4(); this.pose = new THREE.Matrix4(); }
   async start({ onFrame, onPose, onEnd }) {
-    const xr = this.renderer.xr; xr.enabled = true; xr.setReferenceSpaceType('local');
+    const xr = this.renderer.xr; xr.enabled = true; xr.setReferenceSpaceType('local'); xr.setFramebufferScaleFactor(0.7); // the camera picture is not affected, only what is drawn over it
     const session = this.session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test', 'dom-overlay'], optionalFeatures: ['anchors'], domOverlay: { root: this.overlay } });
     try {
       this.guard = (e) => e.preventDefault(); this.overlay.addEventListener('beforexrselect', this.guard);

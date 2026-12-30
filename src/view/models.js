@@ -20,6 +20,27 @@ export function geometry(name, thermal, rigged = false) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   if (rig) g.setAttribute('aRig', new THREE.BufferAttribute(rig, 3)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(blob, m.i, m.tris * 3).slice(), 1)); return g;
 }
+// A coarser set of triangles over the same corners, for when a model is only a few dozen pixels tall.
+// Corners in the same small cube (and on the same bone) become one. Each keeps the corner whose normal fits best.
+export function coarse(geo, cell) {
+  const P = geo.attributes.position.array, N = geo.attributes.normal.array, R = geo.attributes.aRig?.array, I = geo.index.array, n = P.length / 3, cube = new Map(), of = new Int32Array(n), pick = new Map(), mean = [];
+  for (let i = 0; i < n; i++) {
+    const bone = R ? (R[i * 3 + 2] > 0.5 ? R[i * 3 + 1] : R[i * 3]) : 0, key = `${Math.round(P[i * 3] / cell)},${Math.round(P[i * 3 + 1] / cell)},${Math.round(P[i * 3 + 2] / cell)},${bone}`; let c = cube.get(key); if (c === undefined) { cube.set(key, c = mean.length); mean.push([0, 0, 0, 0]); }
+    of[i] = c; const m = mean[c]; for (let k = 0; k < 3; k++) m[k] += P[i * 3 + k]; m[3]++;
+  }
+  const off = (i, p) => Math.hypot(P[i * 3] - p[0], P[i * 3 + 1] - p[1], P[i * 3 + 2] - p[2]), at = mean.map(() => [Infinity, 0, 0, 0]);
+  for (const m of mean) for (let k = 0; k < 3; k++) m[k] /= m[3];
+  for (let i = 0; i < n; i++) { const d = off(i, mean[of[i]]), a = at[of[i]]; if (d < a[0]) { a[0] = d; for (let k = 0; k < 3; k++) a[k + 1] = P[i * 3 + k]; } }
+  const side = (i) => { const x = N[i * 3], y = N[i * 3 + 1], z = N[i * 3 + 2], a = Math.abs(x), b = Math.abs(y), c = Math.abs(z); return a >= b && a >= c ? (x < 0 ? 0 : 1) : b >= c ? (y < 0 ? 2 : 3) : z < 0 ? 4 : 5; };
+  for (let i = 0; i < n; i++) { const key = of[i] * 6 + side(i), d = off(i, at[of[i]].slice(1)), p = pick.get(key); if (!p || d < p[0]) pick.set(key, [d, i]); }
+  const out = [], seen = new Set();
+  for (let t = 0; t < I.length; t += 3) {
+    const [a, b, c] = [I[t], I[t + 1], I[t + 2]], A = of[a], B = of[b], C = of[c]; if (A === B || B === C || A === C) continue;
+    const lo = Math.min(A, B, C), key = lo === A ? `${A},${B},${C}` : lo === B ? `${B},${C},${A}` : `${C},${A},${B}`; if (seen.has(key)) continue; seen.add(key);
+    for (const i of [a, b, c]) out.push(pick.get(of[i] * 6 + side(i))[1]);
+  }
+  return new THREE.BufferAttribute(new Uint16Array(out), 1);
+}
 // Plain boxes for the frame around the play area. parts: [w, h, d, x, y, z, colour]
 export function build(parts) {
   const pos = [], nor = [], col = [];
