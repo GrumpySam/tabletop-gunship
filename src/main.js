@@ -34,7 +34,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: !phone,
 renderer.setPixelRatio(Math.min(phone ? 1.25 : 2, devicePixelRatio));
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.01, 30);
 const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1.5, 3, 1); const sky = new THREE.HemisphereLight(0xffffff, 0x8a8d88, 1.7); scene.add(sky, sun);
-const audio = new Audio(iPhone), turned = new Turned(), log = new FrameLog();
+const audio = new Audio(iPhone), turned = new Turned(inViewer), log = new FrameLog();
 const g = { mode: 'home', what: 'mission', weapon: 'cannon', trigger: false, acc: 0, paused: false, tracked: true };
 let tracker, stage, sight, sim, placement, recorder;
 let duo = null, feed = null; // two players: the link to the other phone, and what the host sends it
@@ -50,7 +50,7 @@ function field(key) {
 }
 for (const k in OPTIONS) $(OPTIONS[k].test ? 'opts-test' : 'opts-main').append(field(k));
 $('debug').checked = query.has('debug');
-if (iPhone) { document.documentElement.classList.add('ios'); $('duo').hidden = true; $('turn').querySelector('p').textContent = 'The controls turn with it.'; }
+if (iPhone) { document.documentElement.classList.add('ios'); $('duo').hidden = true; $('turn').querySelector('p').textContent = 'The game is laid out for landscape. If the screen stays upright, turn off the rotation lock in Control Centre.'; }
 const version = document.querySelector('meta[name=version]')?.content ?? 'unknown'; $('version').textContent = `Version ${version}.`;
 let arReady = false, away = false; // away: an iPhone outside the viewer, where the AR button opens it
 (iPhone ? ready() : Promise.resolve('here')).then(async (state) => {
@@ -59,10 +59,21 @@ let arReady = false, away = false; // away: an iPhone outside the viewer, where 
     const why = elsewhere(); if (why?.sure) { away = 'link'; b.textContent = 'Copy the link for Safari'; }
     $('ar-note').textContent = why?.sure ? why.text : `iPhones need a small viewer for AR. Tap the button, then tap Open on the card that appears. Nothing is installed. ${why?.text ?? ''}`; return;
   }
-  if (ok && inViewer) $('ar-note').textContent = 'Tap Start in AR, allow the camera, then turn the phone sideways. The controls turn with it. No sound? Turn the volume up and silent mode off.';
+  if (ok && inViewer) $('ar-note').textContent = `Turn the phone sideways and keep it that way. Tap Start in AR and allow the camera. Version ${version}.`;
   if (!ok) { $('go-preview').classList.add('primary'); b.classList.remove('primary');
     $('ar-note').textContent = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : iPhone ? WHY[state] ?? WHY.silent : 'AR needs Chrome on an Android phone that supports Google Play Services for AR.'; }
 });
+// ---------- Sound test ----------
+// Only an ear can tell whether an iPhone lets the sound out, so the player says which of three ways can be heard. The game then uses that one.
+const WAYS = ['player', 'direct', 'file']; let way = 0, heard = [];
+if (inViewer) { $('ear').hidden = false; audio.mode = store.get('gunship.sound')?.mode ?? 'player'; }
+function tryWay(n) { way = n; audio.test(WAYS[n]); $('ear-go').hidden = true; $('ear-ask').hidden = false; $('ear-note').textContent = `Sound ${n + 1} of 3: a loud blast${n < 2 ? ', then a radio voice' : ''}. Do you hear it?`; }
+function tested(yes) {
+  heard[way] = `${way + 1} ${yes ? 'yes' : 'no'}`; if (!yes && way < 2) return tryWay(way + 1);
+  audio.stop(); audio.mode = yes && way < 2 ? WAYS[way] : 'player'; store.set('gunship.sound', { mode: audio.mode, test: heard.join(', ') }); $('ear-go').hidden = false; $('ear-ask').hidden = true; $('ear-go').textContent = 'Test the sound again';
+  $('ear-note').textContent = !yes ? 'None of the three came through. Check the volume buttons, silent mode and any headphones, then test again.' : way < 2 ? `Good. The game now uses sound ${way + 1}.` : 'Only sound 3 came through, and the game cannot use that one yet. The performance report mentions it.';
+}
+$('ear-go').onclick = () => { heard = []; tryWay(0); }; $('ear-yes').onclick = () => tested(true); $('ear-no').onclick = () => tested(false);
 const savedPoses = () => { $('save-record').hidden = !store.get('gunship.poses'); $('last-report').hidden = !store.get('gunship.report'); $('last-report').textContent = phone ? 'Share last performance report' : 'Copy last performance report'; }; savedPoses();
 
 async function begin(what, ar) {
@@ -87,7 +98,7 @@ function show(id) { for (const s of ['home', 'place', 'hud', 'modal']) $(s).hidd
 let smooth = null; // how the picture reaches the screen in AR
 function applySmooth() { tracker?.setDirect?.(!!smooth?.direct); }
 function clear() { smooth = null; if (tracker) { tracker.smooth = null; applySmooth(); } stage?.dispose(); stage = null; sight?.dispose(); sight = null; if (tracker) tracker.gain = 1; sim = null; recorder?.dispose(); recorder = null; placement?.dispose(); placement = null; }
-function goHome() { clear(); feed = null; g.waiting = false; duo?.set({ stage: 'lobby', area: null, game: null, fits: 0, paused: false }); audio.stop(); turned.reset(); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); savedPoses(); show('home'); lobby(); }
+function goHome() { clear(); feed = null; g.waiting = false; duo?.set({ stage: 'lobby', area: null, game: null, fits: 0, paused: false }); audio.stop(); turned.hand = false; g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); savedPoses(); show('home'); lobby(); }
 async function quit() { const t = tracker; if (!t) return goHome(); await t.stop(); if (tracker) goHome(); }
 
 // ---------- Placing the play area ----------
@@ -247,7 +258,7 @@ const para = (t) => { const p = document.createElement('p'); p.textContent = t; 
 // The report stays on this device until the player copies it.
 function perfReport() {
   const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), chip = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), model = navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? 'unknown', chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '?';
-  const report = log.report([['Version', version], ['Mode', tracker?.kind === 'ar' ? tracker.viewer ? `AR in the iPhone viewer (tracking: ${tracker.status || 'nothing reported'})` : 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(host() || guest() ? [['Two players', pairReport()]] : []), ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', inViewer ? 'Variant Launch viewer' : iPhone ? 'iPhone browser' : `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ...(tracker?.viewer ? [['Held', turned.report()], ['Sound', audio.report()]] : []), ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m, raised ${Math.round((g.area?.lift ?? 0) * 100)} cm`], ['Zoom', `${Object.values(TUNING.weapons).map((w) => zoomFor(w.zoom, g.up ?? TUNING.view.height, TUNING.view, TASTE[options.zoom]).toFixed(1)).join(' / ')} (${options.zoom}), phone about ${Math.round((g.up ?? 0) / stage.k * 100)} cm above the battlefield`], ...(tracker?.hold ? [['Steadiness', `${g.anchored ? 'pinned to the room' : 'NOT pinned'}, room scan ${tracker.scanned ? 'finished' : 'skipped'}, largest jump smoothed ${Math.round(tracker.hold.worst * 100)} cm`]] : [])]);
+  const report = log.report([['Version', version], ['Mode', tracker?.kind === 'ar' ? tracker.viewer ? `AR in the iPhone viewer (tracking: ${tracker.status || 'nothing reported'})` : 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(host() || guest() ? [['Two players', pairReport()]] : []), ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', inViewer ? 'Variant Launch viewer' : iPhone ? 'iPhone browser' : `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ...(tracker?.viewer ? [['Held', turned.report()], ['Sound', `${audio.report()}, sound test: ${store.get('gunship.sound')?.test ?? 'not done'}`]] : []), ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m, raised ${Math.round((g.area?.lift ?? 0) * 100)} cm`], ['Zoom', `${Object.values(TUNING.weapons).map((w) => zoomFor(w.zoom, g.up ?? TUNING.view.height, TUNING.view, TASTE[options.zoom]).toFixed(1)).join(' / ')} (${options.zoom}), phone about ${Math.round((g.up ?? 0) / stage.k * 100)} cm above the battlefield`], ...(tracker?.hold ? [['Steadiness', `${g.anchored ? 'pinned to the room' : 'NOT pinned'}, room scan ${tracker.scanned ? 'finished' : 'skipped'}, largest jump smoothed ${Math.round(tracker.hold.worst * 100)} cm`]] : [])]);
   store.set('gunship.report', report); return report;
 }
 const pairReport = () => { const t = [...duo.trips].sort((a, b) => a - b), at = (f) => t.length ? `${Math.round(t[Math.floor((t.length - 1) * f)])} ms` : 'not measured'; return `${duo.host ? 'created' : 'joined'}, ${duo.link.direct ? 'direct link' : 'through a relay'}, there and back ${at(0.5)} (slowest 5% ${at(0.95)}), dropped ${duo.drops} times${sim.me ? `, ${(sim.gaps.count / Math.max(1, sim.now() - sim.gaps.from)).toFixed(1)} updates a second, longest gap ${sim.gaps.longest.toFixed(1)} s, shown ${Math.round(sim.delay * 1000)} ms behind` : `, same map on both: ${duo.sameMap === undefined ? 'not checked' : duo.sameMap ? 'yes' : 'NO'}`}`; };
@@ -256,7 +267,7 @@ let phoneModel = ''; navigator.userAgentData?.getHighEntropyValues?.(['model', '
 const copyReport = (button, text) => shareText(button, 'Gunship performance report', text, phone);
 const REPORT = phone ? 'Share performance report' : 'Copy performance report', reportButton = () => [REPORT, (e) => copyReport(e.currentTarget, perfReport())];
 $('last-report').onclick = (e) => copyReport(e.currentTarget, store.get('gunship.report'));
-function pause() { g.paused = true; if (host() || guest()) duo.set({ paused: true }); setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], ...(smooth ? [[`Smoother view: turn ${smooth.direct ? 'off' : 'on'}`, () => { options.smooth = smooth.direct ? 'off' : 'on'; store.set('gunship.options', options); const box = document.querySelector('[data-option=smooth]'); if (box) box.value = options.smooth; startSmooth(); quality.again(quality.start); log.note(`smoother view turned ${options.smooth} by hand at ${Math.round(sim.time)} s`); resume(); }]] : []), reportButton(), ...(guest() ? [['Mark the corners again', startPlacing]] : [['Restart mission', launch], ['Move the play area', startPlacing]]), ...(tracker?.viewer ? [['Turn the buttons', () => turned.byHand()]] : []), ['Quit', quit]]); }
+function pause() { g.paused = true; if (host() || guest()) duo.set({ paused: true }); setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], ...(smooth ? [[`Smoother view: turn ${smooth.direct ? 'off' : 'on'}`, () => { options.smooth = smooth.direct ? 'off' : 'on'; store.set('gunship.options', options); const box = document.querySelector('[data-option=smooth]'); if (box) box.value = options.smooth; startSmooth(); quality.again(quality.start); log.note(`smoother view turned ${options.smooth} by hand at ${Math.round(sim.time)} s`); resume(); }]] : []), reportButton(), ...(guest() ? [['Mark the corners again', startPlacing]] : [['Restart mission', launch], ['Move the play area', startPlacing]]), ...(tracker?.viewer ? [['Flip the screen', () => turned.flip()], ['No sound? Try another way', (e) => { const n = audio.mode === 'player' ? 1 : 0; audio.test(WAYS[n]); store.set('gunship.sound', { ...store.get('gunship.sound'), mode: WAYS[n] }); e.currentTarget.textContent = `Now sound ${n + 1}. Tap to change`; }]] : []), ['Quit', quit]]); }
 function resume() { g.paused = false; if (host() || guest()) duo.set({ paused: false }); $('modal').hidden = true; }
 $('pause').onclick = pause;
 function finish() {
@@ -336,7 +347,7 @@ function events() {
 }
 
 // ---------- Frame ----------
-const portrait = matchMedia('(pointer: coarse) and (orientation: portrait)'); let upright = false; $('turn-skip').onclick = () => { upright = true; }; if (inViewer) for (const id of ['turn-hand', 'spin']) { $(id).hidden = false; $(id).onclick = () => turned.byHand(); }
+const portrait = matchMedia('(pointer: coarse) and (orientation: portrait)'); let upright = false; $('turn-skip').onclick = () => { upright = true; }; $('spin').hidden = !inViewer; $('spin').onclick = () => turned.flip();
 const fwd = new THREE.Vector3(), org = new THREE.Vector3();
 let drawCost = 0; // of the frame before
 const TASTE = { normal: 1, wide: 0.82, close: 1.2 };
@@ -348,7 +359,7 @@ function weaponZoom(dt) {
 function frame(dt) {
   const began = performance.now(); let ran = false;
   g.time = (g.time ?? 0) + dt; if (g.time > sayUntil) $('callout').classList.remove('on');
-  if (tracker?.viewer) { const e = camera.matrixWorld.elements; turned.update(dt, e[1], e[5], upright); if (sight) sight.side = !!turned.way; }
+  if (tracker?.viewer) { const e = camera.matrixWorld.elements; turned.update(dt, e[1]); if (sight) sight.side = !!turned.way; }
   if (iPhone) { audio.check(); if (audio.stuck === 4 && g.mode === 'play') say('The sound has stopped. Tap the screen', 3); }
   const turn = !upright && portrait.matches && !turned.way; if ($('turn').hidden === turn) $('turn').hidden = !turn;
   const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) { root.position.copy(ap.pos); root.quaternion.copy(ap.quat); root.position.y += g.area.lift; }

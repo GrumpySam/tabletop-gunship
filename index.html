@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2315191c'/><path d='M16 5v7M16 20v7M5 16h7M20 16h7' stroke='%23ffc23d' stroke-width='3'/></svg>">
 <link rel="stylesheet" href="src/style.css?v=80c2bed3">
 <!-- versions -->
-<meta name="version" content="5996de">
+<meta name="version" content="333f22">
 <script type="importmap">
 {
  "imports": {
@@ -16,7 +16,7 @@
   "./src/compass.js": "./src/compass.js?v=6665b1b5",
   "./src/framelog.js": "./src/framelog.js?v=a7eb7707",
   "./src/launch.js": "./src/launch.js?v=455e5206",
-  "./src/main.js": "./src/main.js?v=6b1fbaec",
+  "./src/main.js": "./src/main.js?v=771ac34b",
   "./src/net/feed.js": "./src/net/feed.js?v=208a7cba",
   "./src/net/link.js": "./src/net/link.js?v=9b785569",
   "./src/net/mirror.js": "./src/net/mirror.js?v=d68babad",
@@ -44,8 +44,8 @@
   "./src/track/viewer.js": "./src/track/viewer.js?v=9f5dd2d7",
   "./src/track/webxr.js": "./src/track/webxr.js?v=edbd66d4",
   "./src/tuning.js": "./src/tuning.js?v=b9ecdd13",
-  "./src/turned.js": "./src/turned.js?v=1b30886f",
-  "./src/view/audio.js": "./src/view/audio.js?v=05b431d3",
+  "./src/turned.js": "./src/turned.js?v=995c62ac",
+  "./src/view/audio.js": "./src/view/audio.js?v=716fbe1e",
   "./src/view/between.js": "./src/view/between.js?v=b76d5080",
   "./src/view/models.js": "./src/view/models.js?v=e1aaff40",
   "./src/view/noise.js": "./src/view/noise.js?v=022da0d1",
@@ -76,6 +76,7 @@
       <button id="go-ar" class="primary" disabled>Checking for AR</button>
       <button id="go-preview">Play without AR</button>
       <p id="ar-note" class="note"></p>
+      <div id="ear" hidden><button id="ear-go">Test the sound</button><p id="ear-note" class="note" role="status"></p><div id="ear-ask" class="row" hidden><button id="ear-yes" class="primary">I hear it</button><button id="ear-no">Nothing</button></div></div>
     <button id="last-report" hidden>Copy last performance report</button>
       <section id="duo"><h2>Two players</h2>
         <div id="duo-idle"><p class="note">Two phones over the same table, two gunships, one squad.</p>
@@ -100,7 +101,7 @@
     <div class="cross small"></div>
     <div class="tip" id="place-tip"></div>
     <div id="scan" hidden><i></i></div>
-    <button id="spin" hidden>Turn buttons</button>
+    <button id="spin" hidden>Flip screen</button>
     <div class="dock"><div id="sizer" hidden>
       <div class="step"><span>Width</span><button data-size="x,-0.05" aria-label="Narrower">−</button><b id="size-x"></b><button data-size="x,0.05" aria-label="Wider">+</button></div>
       <div class="step"><span>Depth</span><button data-size="z,-0.05" aria-label="Shallower">−</button><b id="size-z"></b><button data-size="z,0.05" aria-label="Deeper">+</button></div>
@@ -122,9 +123,9 @@
   </div>
 
   <div id="modal" class="screen shade" hidden><div class="sheet"><h1 id="m-title"></h1><div id="m-body"></div><div id="m-actions"></div></div></div>
-  <div id="turn" class="screen shade" hidden><div class="sheet"><h1>Turn your phone sideways</h1><p class="note">The game is laid out for landscape. If the screen stays upright, turn on auto-rotate.</p><button id="turn-hand" hidden>I have. Turn the buttons</button><button id="turn-skip">Play upright anyway</button></div></div>
+  <div id="turn" class="screen shade" hidden><div class="sheet"><h1>Turn your phone sideways</h1><p class="note">The game is laid out for landscape. If the screen stays upright, turn on auto-rotate.</p><button id="turn-skip">Play upright anyway</button></div></div>
   <pre id="stats" hidden></pre>
 </div>
-<script type="module" src="src/main.js?v=6b1fbaec"></script>
+<script type="module" src="src/main.js?v=771ac34b"></script>
 </body>
 </html>

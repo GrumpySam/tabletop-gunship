@@ -10,25 +10,30 @@ export function nothing(rate) {
 }
 export class Audio {
   // iPhone: silent mode mutes a page's sound unless the page counts as a player of music or film, and AR or a phone call can stop the sound for good.
-  constructor(iPhone = false) { this.last = {}; this.queue = []; this.quiet = 0; this.iPhone = iPhone; this.stuck = 0; this.renewed = 0; }
+  constructor(iPhone = false) { this.last = {}; this.queue = []; this.quiet = 0; this.iPhone = iPhone; this.mode = 'direct'; this.stuck = 0; this.renewed = 0; }
   start() {
     if (!this.ctx) {
       if (!(window.AudioContext ?? window.webkitAudioContext)) return; if (this.iPhone && navigator.audioSession) try { navigator.audioSession.type = 'playback'; } catch { /* older iPhone */ }
-      this.make(); const n = this.ctx.sampleRate; this.noise = this.ctx.createBuffer(1, n, n); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.load();
+      this.make(); const n = this.ctx.sampleRate; this.noise = this.ctx.createBuffer(1, n, n); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.ready = this.load();
     }
-    this.on = true; this.stuck = 0; this.heard = -1; this.ctx.resume().catch(() => {}); this.play();
+    this.on = true; this.stuck = 0; this.heard = -1; if (this.made !== this.mode) return this.renew(); this.ctx.resume().catch(() => {}); this.play();
   }
   make() {
-    const c = this.ctx = new (window.AudioContext ?? window.webkitAudioContext)(); this.pans = null; this.hum = null; this.gunAt = -9; this.quiet = 0; this.out = c.createGain(); this.out.gain.value = 0.5; this.out.connect(c.destination);
+    const c = this.ctx = new (window.AudioContext ?? window.webkitAudioContext)(); this.pans = null; this.hum = null; this.gunAt = -9; this.quiet = 0; this.out = c.createGain(); this.out.gain.value = 0.5;
+    // iPhone: three times as loud, with a limiter so that blasts do not crackle.
+    let end = this.out; if (this.iPhone) { this.out.gain.value = 1.5; end = c.createDynamicsCompressor(); end.threshold.value = -12; end.ratio.value = 12; end.attack.value = 0.003; end.release.value = 0.12; this.out.connect(end); } this.end = end;
+    // player: everything goes through an ordinary audio player instead of straight out. iPhones mute the straight way more readily.
+    this.stream = null; if (this.mode === 'player' && c.createMediaStreamDestination) { const d = c.createMediaStreamDestination(); end.connect(d); this.stream = d.stream; } else end.connect(c.destination); this.made = this.mode;
     // A narrow, slightly crushed channel makes the voices sound like a radio.
     const hi = c.createBiquadFilter(), lo = c.createBiquadFilter(), dirt = c.createWaveShaper(), g = c.createGain();
     hi.type = 'highpass'; hi.frequency.value = 420; lo.type = 'lowpass'; lo.frequency.value = 3100; dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.6)); g.gain.value = 0.85; hi.connect(lo).connect(dirt).connect(g).connect(this.out); this.radioIn = hi;
     if (this.iPhone) c.onstatechange = () => { if (this.on && this.ctx === c && c.state !== 'running') c.resume().catch(() => {}); };
   }
-  // An ordinary player running a silent file. Older iPhones need it to count the page as a player.
+  // The ordinary player. When it does not carry the sound itself it runs a silent file, because older iPhones need that to count the page as a player.
   play() {
-    if (!this.iPhone) return; if (!this.player) { const a = this.player = document.createElement('audio'); a.loop = true; a.disableRemotePlayback = true; a.setAttribute('x-webkit-airplay', 'deny'); a.src = nothing(this.ctx.sampleRate); }
-    if (this.player.paused) this.player.play().then(() => { this.refused = ''; }, (e) => { this.refused = e?.name ?? 'refused'; });
+    if (!this.iPhone) return; if (!this.player) { const a = this.player = document.createElement('audio'); a.loop = true; a.disableRemotePlayback = true; a.setAttribute('x-webkit-airplay', 'deny'); a.setAttribute('playsinline', ''); a.onpause = () => { if (this.on && !document.hidden) a.play().catch(() => {}); }; }
+    const a = this.player; if ((a.srcObject ?? null) !== this.stream) a.srcObject = this.stream; if (!this.stream && !a.src) a.src = nothing(this.ctx.sampleRate);
+    if (a.paused) a.play().then(() => { this.refused = ''; }, (e) => { this.refused = e?.name ?? 'refused'; });
   }
   // Call from a touch: only then may a stopped sound be started again.
   wake() {
@@ -36,13 +41,19 @@ export class Audio {
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
   // Start afresh when the sound cannot be brought back. The loaded clips are kept.
-  renew() { const old = this.ctx; this.make(); this.renewed++; this.stuck = 0; this.heard = -1; old.close().catch(() => {}); this.ctx.resume().catch(() => {}); this.rotor(); }
+  renew() { const old = this.ctx; this.make(); this.renewed++; this.stuck = 0; this.heard = -1; old.close().catch(() => {}); this.ctx.resume().catch(() => {}); this.rotor(); this.play(); }
+  // A blast and a radio voice, to find out by ear which way of playing works on this phone. Call from a tap. file: a plain sound file, without the game's own mixing.
+  async test(mode) {
+    if (mode === 'file') { this.stop(); const a = document.createElement('audio'); a.src = new URL('../../sounds/big-blast.mp3', import.meta.url).href; return a.play().catch(() => {}); }
+    const had = this.ctx && this.made === mode; this.mode = mode; this.start(); if (had) this.renew(); const c = this.ctx; await this.ready;
+    if (this.on && this.ctx === c) { this.clip('big-blast', 1); setTimeout(() => { if (this.on && this.ctx === c) this.clip('v-landed', 1); }, 1100); }
+  }
   // Looks once a second. The state can say "running" while nothing plays; the sound clock tells the truth.
   check() {
     if (!this.on || !this.ctx || performance.now() - (this.checked ?? 0) < 1000) return; this.checked = performance.now(); const c = this.ctx, t = c.currentTime; this.stuck = t > this.heard ? 0 : this.stuck + 1; this.heard = t;
     if (this.stuck === 2) (c.state === 'running' ? c.suspend() : Promise.resolve()).then(() => c.resume()).catch(() => {});
   }
-  report() { const c = this.ctx; if (!c) return 'not available'; return `${c.state}, ${this.stuck > 1 ? 'but silent' : 'playing'}, ${Object.keys(this.clips ?? {}).length} of ${this.total ?? '?'} clips loaded, page counts as ${navigator.audioSession?.type ?? 'unknown'}, silent player ${this.player ? this.player.paused ? `stopped ${this.refused ?? ''}` : 'on' : 'not used'}, restarts ${this.renewed}`; }
+  report() { const c = this.ctx; if (!c) return 'not available'; return `${this.stream ? 'through a player' : 'straight'}, ${c.state}, ${this.stuck > 1 ? 'but silent' : 'playing'}, ${Object.keys(this.clips ?? {}).length} of ${this.total ?? '?'} clips loaded, page counts as ${navigator.audioSession?.type ?? 'unknown'}, player ${this.player ? this.player.paused ? `stopped ${this.refused ?? ''}` : 'on' : 'not used'}, restarts ${this.renewed}`; }
   rest() { this.player?.pause(); }
   stop() { this.on = false; this.hush(); this.rest(); this.ctx?.suspend().catch(() => {}); }
   async load() {

@@ -78,13 +78,13 @@ The phones link directly when the network allows it. Otherwise messages go round
 
 ## iPhone
 
-Safari on iPhone gives web pages no AR. The game uses [Variant Launch](https://launch.variant3d.com/) instead: tapping **Open in the AR viewer** opens the same page in Variant's small viewer (an Apple App Clip) that has it, with nothing to install. **It has started and been played on a real iPhone. The two fixes that came out of that, sideways controls and sound, have only been tested in a stand-in on a computer.**
+Safari on iPhone gives web pages no AR. The game uses [Variant Launch](https://launch.variant3d.com/) instead: tapping **Open in the AR viewer** opens the same page in Variant's small viewer (an Apple App Clip) that has it, with nothing to install. **It has started and been played on a real iPhone. Lying sideways and the sound have been reworked since, and have only been tested on a computer with Variant's own code.**
 
 Good to know:
 
 - The viewer only opens from an ordinary Safari tab. In Chrome or inside another app, the page offers to copy its link instead.
-- Hold the phone sideways. The viewer's screen stays upright, so the game turns its own controls to match how the phone is held (`src/turned.js`). If it gets that wrong, **Turn buttons** on the marking screen, or **Turn the buttons** in the pause menu, turns them by hand.
-- The game asks the iPhone to treat its sound like music, which should play in silent mode too. If the sound stops, a tap on the screen starts it again. The performance report has a **Sound** line that says what state it was in.
+- The viewer's screen stays upright, so the game lies on its side there from the first screen on, like other landscape games (`src/turned.js`). Turn the phone to match. If it is the wrong way round in AR it flips by itself, and **Flip screen** does it by hand.
+- **Test the sound** on the first screen plays up to three sounds, each a different way, and asks which one you hear. The game then uses that way. In a mission, the pause menu has **No sound? Try another way**. The performance report says which way was used and what the test found.
 - Two players is switched off on iPhone for now.
 
 It is switched on for `grumpysam.github.io`. To serve the game from another address:
@@ -109,7 +109,7 @@ On iPhones and iPads, the page then loads Variant's script, which sends Variant 
 - `models/`: the finished models, made by `tools/build_models.py`
 - `src/track/`: AR tracking and the preview without AR. `webxr.js` is Android, `viewer.js` holds the iPhone's differences
 - `src/launch.js`: opens the iPhone viewer
-- `src/turned.js`: turns the controls when the phone is held sideways but its screen stays upright
+- `src/turned.js`: lays the page on its side in the iPhone viewer, whose screen stays upright
 - `src/net/`: the link between two phones. `link.js` connects them directly with [Trystero](https://github.com/dmotz/trystero), `relay.js` is the way round, `probe.js` works out why a direct link failed
 - `tools/stamp.mjs`: run `node tools/stamp.mjs` after any change to `src/`, before committing. It marks each file with its version in both pages, so a phone never mixes old and new files after an update. A test fails if it was forgotten. The start page and the performance report show the version
 - `tools/`: local server, balance runs, experiments, aim replay
