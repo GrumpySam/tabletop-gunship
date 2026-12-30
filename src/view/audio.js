@@ -39,6 +39,7 @@ export class Audio {
   tone(freq, len, vol, pan = 0) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner(); o.type = 'triangle'; o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); p.pan.value = pan; o.connect(g).connect(p).connect(this.out); o.start(t); o.stop(t + len); }
   radio() { if (!this.gate('radio', 250)) return; this.burst(5200, 0.07, 0.12); setTimeout(() => this.burst(4200, 0.05, 0.08), 110); }
   event(e, pan) {
+    if (e.type === 'crush' && this.gate('cr', 120)) this.burst(e.kind === 'fence' || e.kind === 'bush' ? 1500 : 480, 0.35, e.kind === 'fence' ? 0.18 : 0.4, pan);
     if (e.type === 'fire' && !this.clip({ cannon: 'cannon', rockets: 'rocket', atgm: 'missile' }[e.weapon], e.weapon === 'cannon' ? 0.55 : 0.7)) e.weapon === 'cannon' ? this.burst(1300, 0.12, 0.5) : e.weapon === 'rockets' ? this.burst(3400, 0.4, 0.4) : this.burst(1700, 0.8, 0.55);
     // Impacts are heard a beat after they are seen, as they would be from altitude.
     if (e.type === 'impact' && e.weapon === 'cannon' && this.gate('ci', 90)) this.burst(700, 0.16, 0.3, pan);

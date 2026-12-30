@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { runMission } from '../tools/run.mjs'; import { Sim, DT, halfExtents } from '../src/sim/sim.js'; import { TUNING } from '../src/tuning.js'; import { defaults, sanitise } from '../src/options.js'; import { MISSIONS, makeLevel, isBlocked, canSee, heightAt, toWorld } from '../src/sim/level.js';
+import { runMission } from '../tools/run.mjs'; import { Sim, DT, halfExtents } from '../src/sim/sim.js'; import { TUNING } from '../src/tuning.js'; import { defaults, sanitise } from '../src/options.js'; import { MISSIONS, makeLevel, isBlocked, canSee, heightAt, toWorld, footprint, touching, roadDist, strength, FOOT } from '../src/sim/level.js'; import { readFileSync } from 'node:fs';
 const fresh = (o = {}) => { const s = new Sim({ seed: 3, tuning: TUNING, options: { ...defaults(), ...o } }); while (s.phase === 'insert') s.step(null); s.enemies = []; s.nextWave = 1e9; s.level.props = []; s.level.buildings = []; s.level.block.fill(0); s.level.tall.fill(0); return s; };
 const down = (s, x, z, weapon, trigger = true) => ({ origin: { x, y: 60, z }, dir: { x: 0, y: -1, z: 0 }, weapon, trigger });
 const foe = (s, type, dx, dz) => { const e = { id: 9000 + s.enemies.length, type, x: s.center.x + dx, z: s.center.z + dz, yaw: 0, hp: TUNING.enemies[type].hp, cool: 99, range: 25, strafe: 1 }; s.enemies.push(e); return e; };
@@ -26,7 +26,7 @@ test('a rocket ripple destroys a vehicle', () => { const s = fresh(), e = foe(s,
 test('routes and landing points stay clear of buildings', () => { for (const m of Object.keys(MISSIONS)) for (let seed = 1; seed <= 20; seed++) { const L = makeLevel(m, seed); for (const line of [L.route1, L.route2]) for (let k = 1; k < line.length; k++) for (let t = 0; t <= 1; t += 0.05) { const x = line[k - 1][0] + (line[k][0] - line[k - 1][0]) * t, z = line[k - 1][1] + (line[k][1] - line[k - 1][1]) * t; assert.ok(!isBlocked(L, x, z), `${m} seed ${seed} blocked at ${x},${z}`); } } });
 test('enemies keep to the streets and buildings block sight and fire', () => {
   const s = new Sim({ seed: 7, tuning: TUNING, options: defaults() }); let seen = 0;
-  while (!s.outcome && s.time < 120) { s.step(null); for (const e of s.enemies) { seen++; assert.ok(!isBlocked(s.level, e.x, e.z)); } } assert.ok(seen > 0);
+  while (!s.outcome && s.time < 120) { s.step(null); for (const e of s.enemies) { seen++; assert.ok(!isBlocked(s.level, e.x, e.z, s.grid(e.type))); } } assert.ok(seen > 0);
   const L = makeLevel('boatIn', 7), near = L.buildings.filter((b) => Math.abs(b.x) < 200 && b.z > -300); assert.ok(near.length > 40);
   for (const b of near) assert.equal(canSee(L, ...toWorld(b, -b.hw - 4, 0), ...toWorld(b, b.hw + 4, 0)), false, `sees through ${b.x},${b.z}`);
   const f = fresh(); f.level.buildings = [{ x: f.center.x + 20, z: f.center.z, hw: 6, hd: 6, y0: 0, y1: 30 }];
@@ -68,3 +68,35 @@ test('the pickup is the hardest fight: more enemies, both kinds of vehicle, mort
   }
 });
 test('rounds meet the walls of a building that stands at an angle', () => { const f = fresh(), yaw = Math.PI / 4; f.level.buildings = [{ x: f.center.x, z: f.center.z, c: Math.cos(yaw), s: Math.sin(yaw), hw: 10, hd: 2, y0: 0, y1: 30 }]; const at = (u, v) => { const [x, z] = toWorld(f.level.buildings[0], u, v); return f.raycast({ x, y: 60, z }, { x: 0, y: -1, z: 0 }).y; }; assert.ok(Math.abs(at(8, 0) - 30) < 0.01); assert.ok(at(0, 8) < 25); });
+test('every soldier animation is sound, and the falls end on the ground', async () => {
+  const { CLIPS, bones } = await import('../src/view/rig.js');
+  for (const [name, c] of Object.entries(CLIPS)) for (let i = 0; i < c.n; i++) { const all = bones(c, i / (c.n - 1)); for (const m of all) assert.ok(m.elements.every(Number.isFinite), name); if (i === c.n - 1 && ['fall', 'drop', 'blown', 'tumble', 'flung', 'spin', 'jolt'].includes(name)) { const e = all[0].elements, hip = e[1] * 0 + e[5] * 0.95 + e[13]; assert.ok(hip > 0 && hip < 0.35, `${name} ends with the hips at ${hip}`); } }
+});
+test('a hit reports where the round landed, for wounds and kills', () => { const s = fresh(); s.enemies.length = 0; s.place('soldier', s.center.x + 20, s.center.z, 0); const e = s.enemies[0]; s.drain(); s.hurtEnemy(e, 1, 'cannon', { x: e.x - 1, z: e.z }); s.hurtEnemy(e, 999, 'cannon', { x: e.x - 1, z: e.z }); const ev = s.drain(); for (const t of ['struck', 'kill']) assert.equal(ev.find((o) => o.type === t).at.x, e.x - 1); });
+test('nothing on the map stands inside anything else, on a road, or in a crop', () => {
+  let things = 0, homes = 0; for (const m of Object.keys(MISSIONS)) for (let seed = 1; seed <= 12; seed++) {
+    const L = makeLevel(m, seed), all = [...L.buildings.filter((b) => b.kind), ...L.props].map((p) => ({ p, b: p.kind === 'pole' ? { ...footprint(p), hw: 0.3, hd: 0.3 } : footprint(p) })), grid = new Map(); things += all.length; homes += L.buildings.filter((b) => /house|barn/.test(b.kind)).length;
+    for (const o of all) { const r = Math.hypot(o.b.hw, o.b.hd); for (let i = Math.floor((o.b.x - r) / 40); i <= Math.floor((o.b.x + r) / 40); i++) for (let j = Math.floor((o.b.z - r) / 40); j <= Math.floor((o.b.z + r) / 40); j++) { const key = i + ',' + j, list = grid.get(key) ?? []; for (const q of list) assert.ok(!touching(o.b, q.b, -0.02), `${m} seed ${seed}: ${o.p.kind} and ${q.p.kind} overlap near ${o.b.x.toFixed(0)}, ${o.b.z.toFixed(0)}`); list.push(o); grid.set(key, list); } }
+    for (const { p, b } of all) { if (['wall', 'pole'].includes(p.kind) ||  Math.max(Math.abs(b.x), Math.abs(b.z)) < 29) continue; for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, 0]]) { const [x, z] = toWorld(b, u * b.hw, v * b.hd); assert.ok(roadDist(x, z) > 3.4, `${m} seed ${seed}: ${p.kind} on the road at ${x.toFixed(0)}, ${z.toFixed(0)}`); } }
+  }
+  assert.ok(things / 24 > 700, `only ${things / 24} things a map`); assert.ok(homes / 24 > 35, `only ${homes / 24} homes a map`);
+});
+test('the room each object reserves matches its model', () => {
+  const index = JSON.parse(readFileSync(new URL('../models/models.json', import.meta.url))), blob = readFileSync(new URL('../models/models.bin', import.meta.url));
+  for (const [kind, want] of Object.entries(FOOT)) { const m = index[kind], e = [1e9, -1e9, 1e9, -1e9]; for (let i = 0; i < m.verts; i++) { const x = blob.readFloatLE(m.v + i * 24), z = blob.readFloatLE(m.v + i * 24 + 8); e[0] = Math.min(e[0], x); e[1] = Math.max(e[1], x); e[2] = Math.min(e[2], z); e[3] = Math.max(e[3], z); } want.forEach((w, i) => assert.ok(i % 2 ? e[i] <= w + 0.02 : e[i] >= w - 0.02, `${kind}: ${e} against ${want}`)); }
+});
+test('neighbouring farms share one boundary fence', () => {
+  const L = makeLevel('boatIn', 6), F = L.props.filter((p) => p.kind === 'fence' || p.kind === 'brick'); assert.ok(F.length > 600);
+  let twins = 0; for (const a of F) for (const b of F) if (a !== b && Math.hypot(a.x - b.x, a.z - b.z) < 2.2 && Math.abs(Math.sin(a.yaw - b.yaw)) < 0.2) twins++; assert.ok(twins < F.length * 0.02, `${twins} doubled panels`);
+});
+test('tanks flatten walls and small trees, cars only fences', () => {
+  const run = (type, kind) => { const s = fresh(), p = { kind, x: 0, z: 0, k: 1, yaw: kind === 'fence' ? Math.PI / 2 : 0 }; s.phase = 'move1'; s.enemies = []; s.place(type, 0, -3, 0); const o = { p, b: footprint(p), need: strength(p) }; if (o.need <= (type === 'armour' ? 2 : 1)) s.crush(o, s.enemies[0]); return !!p.down; };
+  for (const kind of ['wall', 'brick', 'tree2', 'fence', 'pole']) assert.equal(run('armour', kind), true, 'tank ' + kind); assert.equal(run('soft', 'fence'), true); for (const kind of ['wall', 'brick', 'tree2', 'pole']) assert.equal(run('soft', kind), false, 'car ' + kind);
+  assert.equal(strength({ kind: 'tree', k: 1.4 }), 3); const down = { fence: 0, firm: 0 }, by = new Set();
+  for (let seed = 1; seed <= 3; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }); while (!s.outcome && s.time < 240) { for (const m of s.squad) m.hp = 100; s.step(null); for (const e of s.drain()) if (e.type === 'crush') { if (e.by === 'soft') assert.ok(['fence', 'bush'].includes(e.kind), 'a car crushed a ' + e.kind); e.kind === 'fence' ? down.fence++ : down.firm++; by.add(e.by); } } } assert.ok(down.fence > 3 && by.has('armour'), JSON.stringify(down));
+});
+test('in contact the squad takes cover and its two teams take turns to move', () => {
+  let covered = 0, held = 0, turns = [], through = 0, steps = 0;
+  for (let seed = 1; seed <= 4; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }); while (!s.outcome && s.time < 230) { for (const m of s.squad) m.hp = 100; s.step(null); for (const e of s.drain()) if (e.type === 'bound') turns.push(e.team); if (s.bound || s.phase === 'objective' || s.phase === 'hold') for (const m of s.squad) { steps++; if (s.inside(m.x, m.z, -0.2)) through++; if (!m.moving && !m.planting && s.enemies.length) { held++; if (m.post?.q) covered++; } } } }
+  assert.ok(turns.length > 12, turns.length + ' turns'); assert.ok(turns.filter((t, i) => i && t !== turns[i - 1]).length > turns.length * 0.7); assert.ok(covered / held > 0.4, `in cover ${(covered / held * 100).toFixed(0)}% of the time`); assert.ok(through / steps < 0.01, `${(through / steps * 100).toFixed(1)}% inside walls`);
+});

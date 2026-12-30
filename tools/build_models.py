@@ -327,6 +327,8 @@ m = model('well', .6, 1); m.cyl((0, 0, 0), (0, .85, 0), .7, .7, 0x9a968c, .5, 12
 m = model('watertower', .6, 3); m.cyl((0, -1, 0), (0, 11, 0), .95, .95, 0x9aa09c, .4, 14); m.cyl((0, 11, 0), (0, 12, 0), .95, 1.9, 0x8c928e, .42, 14); m.cyl((0, 12, 0), (0, 16.2, 0), 1.9, 1.9, 0x9aa09c, .46, 16); m.cyl((0, 16.2, 0), (0, 17.6, 0), 1.95, .2, 0x7a807c, .3, 16)
 for y in range(1, 16): m.box(.5, .05, .05, 0, y, 1.05 if y < 12 else 1.98, METAL, .4)
 W = 0xa9a598
+# A low brick garden wall with piers, coping stones and a few lost bricks. Same length as a fence panel.
+m = model('brick', .5, .8); m.box(.26, 1.15, 4.3, 0, .5, 0, 0x8f5a46, .5, bevel=.02); [m.box(.36, .1, 1.05, 0, 1.12, z, 0xa39c8c, .5, bevel=.02, rot=(0, .02 * i, 0)) for i, z in enumerate((-1.6, -.53, .54, 1.61))]; [m.box(.42, 1.5, .42, 0, .65, z, 0x865340, .5, bevel=.03) for z in (-1.98, 1.98)]; [m.box(.28, .14, .3, 0, .3 + .28 * (i % 3), -1.5 + i * .6, 0x9d6a53, .55) for i in range(6)]
 m = model('wall', .6, 1.6); m.box(4.1, 2.6, .3, 0, 1.2, 0, W, .55, bevel=.03); m.box(.42, 3.0, .5, 2.05, 1.3, 0, 0x96928a, .5, bevel=.04); [m.box(1.55, 1.7, .06, x, 1.3, s * .16, 0xb8b4a8, .6) for x in (-.95, .95) for s in (-1, 1)]; [m.cyl((-2, 2.75 + i * .22, 0), (2.1, 2.75 + i * .22, 0), .025, .025, METAL, .4, 4) for i in range(3)]
 m = model('container', .6, 1.8); m.box(2.44, 2.6, 6.1, 0, 1.3, 0, 0x6b4a3a, .42, bevel=.04); [m.box(2.52, 2.3, .16, 0, 1.3, -2.8 + i * .4, 0x5e4033, .5) for i in range(15)]; m.box(2.2, 2.3, .06, 0, 1.3, 3.06, 0x74523f, .48)
 m = model('sandbags', .7, .6)

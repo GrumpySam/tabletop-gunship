@@ -2,7 +2,7 @@ import * as THREE from '../vendor/three.module.js';
 import { TUNING } from './tuning.js';
 import { OPTIONS, sanitise } from './options.js';
 import { Sim, DT, halfExtents } from './sim/sim.js';
-import { Stage } from './view/stage.js';
+import { Stage, SUN } from './view/stage.js';
 import { Audio } from './view/audio.js';
 import { Sight } from './view/sight.js';
 import { loadModels } from './view/models.js';
@@ -20,7 +20,7 @@ const options = sanitise({ ...store.get('gunship.options'), ...Object.fromEntrie
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.01, 30);
-const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1.5, 3, 1); scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8d88, 1.7), sun);
+const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1.5, 3, 1); const sky = new THREE.HemisphereLight(0xffffff, 0x8a8d88, 1.7); scene.add(sky, sun);
 const audio = new Audio(), log = new FrameLog();
 const g = { mode: 'home', what: 'mission', weapon: 'cannon', trigger: false, acc: 0, kick: 0, paused: false, tracked: true };
 let tracker, stage, sight, sim, placement, recorder;
@@ -96,6 +96,7 @@ function launch() {
   const { metresPerMetre, half } = halfExtents(size.x, size.z, options.scale, TUNING.scale);
   sim = new Sim({ seed: Number(query.get('seed')) || (g.what === 'stress' ? 1 : 1 + Math.floor(Math.random() * 1e6)), tuning: TUNING, options: { ...options }, half });
   stage = new Stage(sim, { sizeX: size.x, sizeZ: size.z, metresPerMetre, options }); stage.root.position.copy(position); stage.root.quaternion.copy(quaternion); scene.add(stage.root);
+  if (options.look !== 'day') { sky.intensity = 1.05; sun.intensity = 2.5; } else { sky.intensity = 1.5; sun.intensity = 2.4; }
   sight = new Sight(renderer, scene, options.look !== 'day');
   if (tracker.room) tracker.room.visible = options.look !== 'full'; // in AR there is no virtual room to hide
   g.mode = 'play'; show('hud'); $('hud').classList.toggle('thermal', options.look !== 'day'); hudFor(true); say('Gunship, you are cleared in. Watch for our strobes.', 4);
@@ -215,8 +216,8 @@ function frame(dt) {
     }
   }
   // When the sight covers the screen there is no need to draw the battlefield behind it as well.
-  if (stage) { stage.root.visible = true; const grain = stage.clip.uGrain, was = grain.value; grain.value = 0; const full = sight.draw(camera, [tracker?.room]); grain.value = was; stage.root.visible = !full; }
-  if ($('debug').checked) { $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${renderer.info.render.calls}  tris ${renderer.info.render.triangles}` : ''}`; }
+  if (stage) { sun.position.copy(SUN).applyQuaternion(stage.root.quaternion); stage.root.visible = true; const grain = stage.clip.uGrain, was = grain.value; grain.value = 0; const full = sight.draw(camera, [tracker?.room]); grain.value = was; stage.root.visible = !full; }
+  if ($('debug').checked) { $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }
 }
 function stress() {
   for (const m of sim.squad) m.hp = 1e6; if (sim.phase === 'insert') sim.phaseTime = Math.max(sim.phaseTime, 13);

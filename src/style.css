@@ -74,3 +74,4 @@ details { border-bottom: 1px solid var(--line); padding: 4px 0; } details[open] 
 #weapon u { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; background: var(--amber); transform-origin: left; } #weapon.wait u { background: #8c8c8c; }
 .thermal #weapon { border: 1px solid #ffffff70; border-radius: 3px; }
 @media (orientation: landscape) and (max-height: 520px) { .shade .sheet h1 { font-size: 22px; margin-bottom: 4px; } #m-body p { margin: 4px 0; } #m-body td { padding: 3px 0; font-size: 14px; } #m-actions button { min-height: 44px; flex-basis: 28%; padding: 0 8px; } }
+#s-mode { display: none; } .thermal #s-mode { display: inline; }

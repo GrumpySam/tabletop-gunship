@@ -10,6 +10,8 @@ export const TUNING = {
     range: 85, damage: 9, interval: 0.9, accuracy: 0.13,
     regen: 1.2, regenDelay: 5, friendlyFire: 0.35,
     vs: { soldier: 1, soft: 0.35, armour: 0 },
+    // Cover stops this share of hits, and steadies the aim. In contact, teams take turns to run this far ahead.
+    cover: 0.5, steady: 1.35, bound: { lead: 11, reach: 13, least: 2, most: 5.5 },
     // Two of the squad carry launchers. They pick vehicles themselves and reload slowly.
     rpg: { carriers: [1, 4], cooldown: 16, range: 105, damage: 210, accuracy: 0.75, speed: 75 },
   },

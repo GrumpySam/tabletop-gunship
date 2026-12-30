@@ -48,6 +48,11 @@ const keyed = (keys) => (t) => {
 const FACE = { p: [0.05, 0.13, 0.35], pr: [1.5, 0.25, 0.1], sp: [0.02, 0.1, 0], hd: [1.25, 0.6], gun: [-0.55, 0.05, 1.0, 0, 1.1, 1.5], fl: [0.24, 0.08, -0.45, 1.5], fr: [-0.16, 0.08, -0.3, 1.4], kl: [0.7, -0.3, 0.3], kr: [-1, -0.2, 0.2], hl: [0.5, 0.05, 1.15], hr: [-0.4, 0.05, 0.75], hold: [0] };
 const BACK = { p: [0, 0.13, -0.45], pr: [-1.5, -0.2, 0], sp: [-0.03, 0.1, 0.1], hd: [-1.3, 0.5], gun: [0.6, 0.05, -0.5, 0, 0.6, 1.5], fl: [0.22, 0.09, 0.36, -0.9], fr: [-0.2, 0.12, 0.05, -0.4], kl: [0.3, 1, 0], kr: [-0.5, 1, 0], hl: [0.62, 0.05, -0.8], hr: [-0.5, 0.06, -0.55], hold: [0] };
 const AIM = { p: [0, 0.85, 0], pr: [0, 0.25, 0], sp: [0.14, 0.1, 0], hd: [0.05, -0.35], gun: [-0.09, 1.38, 0.24, 0.05, 0, 0] };
+// Thrown through the air: limbs loose, the whole body turning over once before it lands.
+const LOOSE = { p: [0, 0.95, 0], pr: [-0.3, 0.3, 0.2], sp: [-0.35, 0.3, 0.2], hd: [-0.4, 0.2], gun: [0.85, 1.5, 0.4, 1, 1, 1], fl: [0.42, 0.35, 0.35, -0.3], fr: [-0.3, 0.25, -0.4, 0.6], hl: [0.75, 1.7, -0.1], hr: [-0.7, 1.3, 0.35], hold: [0] };
+const LOOSE2 = { ...LOOSE, pr: [0.2, -0.2, -0.2], sp: [0.3, -0.3, -0.2], hd: [0.5, -0.3], fl: [0.3, 0.3, -0.3, 0.5], fr: [-0.42, 0.45, 0.4, -0.3], hl: [0.7, 1.2, 0.4], hr: [-0.75, 1.75, 0] };
+const turned = (axis, turns, from, to, lift = 0) => (t, pose) => { const k = smooth(Math.max(0, Math.min(1, (t - from) / (to - from)))), a = turns * Math.PI * 2 * k, p = V(...pose.p); return about(p.clone().add(V(0, lift * Math.sin(Math.PI * k), 0)), M().makeRotationAxis(axis, a), p); };
+const X = V(1, 0, 0), Y = V(0, 1, 0);
 export const CLIPS = {
   walk: { n: 32, stride: 1.36, f: gait(1.36, 0.62, 0.1, 0, (t) => ({ p: [wave(t) * 0.02, 0.84 + wave(t, 2, 0.1) * 0.018, 0], pr: [0.05, wave(t, 1, 0.25) * 0.09, wave(t) * 0.03], sp: [0.13, wave(t, 1, 0.75) * 0.13, 0], hd: [0.02, wave(t, 1) * 0.12], gun: [-0.06 + wave(t) * 0.012, 1.15 + wave(t, 2) * 0.012, 0.25, 0.42, 0.55, 0] })) },
   stalk: { n: 32, stride: 1.2, f: gait(1.2, 0.64, 0.08, 0, (t) => ({ p: [wave(t) * 0.015, 0.76 + wave(t, 2, 0.1) * 0.012, 0], pr: [0.1, wave(t, 1, 0.25) * 0.06, 0], sp: [0.2, 0.12, 0], hd: [0.05, -0.12], gun: [-0.09, 1.27 + wave(t, 2) * 0.008, 0.28, 0.05, 0, 0] })) },
@@ -58,20 +63,29 @@ export const CLIPS = {
   plant: { n: 40, f: (t) => ({ p: [0, 0.47, 0], pr: [0.25, 0, 0], sp: [0.5, wave(t) * 0.06, 0], hd: [0.55, 0], gun: [0.02, 0.98, -0.12, 1.35, 0.3, 0.6], fl: [0.14, 0.1, 0.26, 0], fr: [-0.15, 0.11, -0.4, 1], kr: [-0.1, -1, 0.65], hl: [0.12 + wave(t, 2) * 0.04, 0.42 + wave(t, 3) * 0.04, 0.55], hr: [-0.1 + wave(t, 3) * 0.05, 0.4 + wave(t, 2, 0.3) * 0.05, 0.52], hold: [0] }) },
   fall: { n: 30, once: 0.75, f: keyed([[0, AIM], [0.35, { ...AIM, p: [0, 0.55, 0.05], pr: [0.45, 0.2, 0.1], sp: [0.4, 0, 0], hd: [0.7, 0], gun: [-0.2, 0.75, 0.4, 0.8, 0.3, 0.4], hold: [0.6], fl: [0.14, 0.1, 0.05, 0.4], fr: [-0.14, 0.12, -0.25, 0.9], kr: [-0.2, -0.3, 1] }], [0.85, FACE], [1, { ...FACE, p: [0.05, 0.12, 0.38] }]]) },
   drop: { n: 30, once: 0.8, f: keyed([[0, AIM], [0.3, { ...AIM, p: [0, 0.7, -0.15], pr: [-0.45, 0.1, 0], sp: [-0.25, 0.2, 0.1], hd: [-0.5, 0], gun: [0.1, 1.3, 0.1, -0.7, 0.4, 0.5], hold: [0.4], fl: [0.14, 0.1, 0.2, 0], fr: [-0.14, 0.1, 0, 0] }], [0.8, BACK], [1, { ...BACK, p: [0, 0.12, -0.47] }]]) },
+  // whole: turns the finished pose as one piece.
+  tumble: { n: 44, once: 1.1, whole: turned(X, -1, 0.02, 0.76, 0.5), f: keyed([[0, AIM], [0.14, LOOSE], [0.5, LOOSE2], [0.8, BACK], [0.88, { ...BACK, p: [0, 0.24, -0.45], hl: [0.62, 0.3, -0.7], fl: [0.22, 0.3, 0.3, -0.9] }], [1, BACK]]) },
+  flung: { n: 44, once: 1.1, whole: turned(X, 1, 0.02, 0.76, 0.5), f: keyed([[0, AIM], [0.14, LOOSE2], [0.5, LOOSE], [0.8, FACE], [0.88, { ...FACE, p: [0.05, 0.22, 0.35], hr: [-0.4, 0.25, 0.7] }], [1, FACE]]) },
+  spin: { n: 34, once: 0.8, whole: turned(Y, 0.55, 0, 0.7), f: keyed([[0, AIM], [0.22, { ...AIM, p: [0, 0.8, -0.05], pr: [-0.25, 0.4, 0.3], sp: [-0.3, 0.7, 0.3], hd: [-0.3, 0.4], hl: [0.7, 1.4, -0.3], gun: [-0.35, 1.35, 0.2, -0.2, -0.8, 0.5], hold: [0.35] }], [0.5, { ...AIM, p: [0, 0.5, 0.05], pr: [0.6, 0.2, 0.3], sp: [0.35, 0.2, 0], hd: [0.6, 0], gun: [-0.5, 0.6, 0.4, 0.5, 0.5, 1], hold: [0], fl: [0.18, 0.1, -0.1, 0.5], fr: [-0.2, 0.12, -0.35, 0.9] }], [0.82, FACE], [1, { ...FACE, p: [0.05, 0.12, 0.38] }]]) },
+  jolt: { n: 40, once: 0.95, f: keyed([[0, AIM], [0.09, { ...AIM, sp: [-0.28, 0.3, 0.15], hd: [-0.3, 0.2], hold: [0.8] }], [0.17, { ...AIM, p: [0, 0.8, -0.06], sp: [0.25, -0.3, -0.1], hd: [0.4, -0.2], hold: [0.6] }], [0.26, { ...AIM, p: [0, 0.76, -0.12], pr: [-0.2, 0, 0], sp: [-0.4, 0.35, 0.2], hd: [-0.5, 0.3], hold: [0.3], hl: [0.65, 1.3, 0.1], hr: [-0.6, 1.2, 0.2] }], [0.5, { ...AIM, p: [0, 0.5, -0.25], pr: [-0.7, 0, 0.1], sp: [-0.2, 0.1, 0.1], hd: [-0.4, 0.2], hold: [0], hl: [0.6, 0.8, -0.4], hr: [-0.6, 0.7, -0.3], fl: [0.18, 0.1, 0.25, 0], fr: [-0.18, 0.1, 0.1, 0] }], [0.8, BACK], [1, { ...BACK, p: [0, 0.12, -0.47] }]]) },
+  hit: { n: 14, once: 0.32, f: keyed([[0, AIM], [0.3, { ...AIM, p: [0, 0.78, -0.08], pr: [-0.12, 0.3, 0.1], sp: [-0.3, 0.45, 0.2], hd: [-0.35, 0.2] }], [1, { ...AIM, p: [0, 0.78, 0], sp: [0.3, 0.1, 0] }]]) },
   blown: { n: 36, once: 1.05, f: keyed([[0, AIM], [0.3, { ...BACK, p: [0, 1.75, -0.5], pr: [-1.0, 0.6, 0.6], hl: [0.7, 2.1, -0.5], hr: [-0.6, 2.0, -0.2], fl: [0.35, 1.7, 0.2, -0.4], fr: [-0.3, 1.2, 0.15, 0.3], gun: [0.8, 2.0, 0.4, 1, 1, 1] }], [0.62, { ...BACK, p: [0, 0.22, -1.25], pr: [-1.7, 1.0, 0.2], fl: [0.2, 0.55, -0.5, -0.6], fr: [-0.2, 0.3, -0.45, 0], hl: [0.6, 0.35, -1.8], hr: [-0.5, 0.3, -1.6], gun: [1.3, 0.2, 0.9, 0, 2, 1.5] }], [0.85, { ...BACK, p: [0, 0.13, -1.4], pr: [-1.5, 0.9, 0], fl: [0.55, 0.09, -0.65, -0.9], fr: [0.2, 0.1, -0.55, -0.7], hl: [0.4, 0.05, -2.1], hr: [-0.6, 0.05, -1.7], gun: [1.4, 0.05, 1.0, 0, 2.2, 1.5] }], [1, { ...BACK, p: [0, 0.13, -1.4], pr: [-1.5, 0.9, 0], fl: [0.55, 0.09, -0.65, -0.9], fr: [0.2, 0.1, -0.55, -0.7], hl: [0.4, 0.05, -2.1], hr: [-0.6, 0.05, -1.7], gun: [1.4, 0.05, 1.0, 0, 2.2, 1.5] }]]) },
 };
 { let at = 0; for (const c of Object.values(CLIPS)) { c.start = at; at += c.n; } }
 export const FRAMES = Object.values(CLIPS).reduce((n, c) => n + c.n, 0);
 // phase: 0 to 1 through the clip.
 export const frameOf = (clip, phase) => { const c = CLIPS[clip]; return c.start + (c.once ? Math.round(Math.min(1, phase) * (c.n - 1)) : Math.floor((((phase % 1) + 1) % 1) * c.n) % c.n); };
+export function bones(clip, t) { const pose = clip.f(t), out = solve(pose); if (!clip.whole) return out; const g = clip.whole(t, { ...BASE, ...pose }); return out.map((m) => g.clone().multiply(m)); }
 let texture;
 export function rigTexture() {
   if (texture) return texture; const W = BONES * 3, data = new Float32Array(W * FRAMES * 4);
-  for (const c of Object.values(CLIPS)) for (let i = 0; i < c.n; i++) solve(c.f(c.once ? i / (c.n - 1) : i / c.n)).forEach((m, b) => { const e = m.elements; for (let r = 0; r < 3; r++) data.set([e[r], e[4 + r], e[8 + r], e[12 + r]], ((c.start + i) * W + b * 3 + r) * 4); });
+  for (const c of Object.values(CLIPS)) for (let i = 0; i < c.n; i++) bones(c, c.once ? i / (c.n - 1) : i / c.n).forEach((m, b) => { const e = m.elements; for (let r = 0; r < 3; r++) data.set([e[r], e[4 + r], e[8 + r], e[12 + r]], ((c.start + i) * W + b * 3 + r) * 4); });
   texture = new THREE.DataTexture(data, W, FRAMES, THREE.RGBAFormat, THREE.FloatType); texture.needsUpdate = true; return texture;
 }
 // aAnim: frame, frame to blend towards, blend, twist of the upper body towards the target.
-export const RIG_GLSL = `attribute vec3 aRig; attribute vec4 aAnim; uniform highp sampler2D uRig;
+// aPart: 0 draws the whole soldier, otherwise one bit per bone to keep. A broken body is drawn once per piece.
+export const RIG_GLSL = `attribute vec3 aRig; attribute vec4 aAnim; attribute float aPart; varying float vGone;
+float rigGone() { int m = int(aPart + 0.5), b = int((aRig.z > 0.5 ? aRig.y : aRig.x) + 0.5); return m == 0 || ((m >> b) & 1) == 1 ? 0.0 : 1.0; } uniform highp sampler2D uRig;
 mat4 rigBone(float bone, float frame) { int x = int(bone + 0.5) * 3, y = int(frame + 0.5); return transpose(mat4(texelFetch(uRig, ivec2(x, y), 0), texelFetch(uRig, ivec2(x + 1, y), 0), texelFetch(uRig, ivec2(x + 2, y), 0), vec4(0.0, 0.0, 0.0, 1.0))); }
 mat4 rigTurn(float bone) { float a = aAnim.w * (bone < 0.5 ? 0.35 : bone < 7.5 ? 1.0 : 0.0), c = cos(a), s = sin(a); return mat4(c, 0.0, -s, 0.0, 0.0, 1.0, 0.0, 0.0, s, 0.0, c, 0.0, 0.0, 0.0, 0.0, 1.0); }
 mat4 rigPart(float bone) { return rigTurn(bone) * (rigBone(bone, aAnim.x) * (1.0 - aAnim.z) + rigBone(bone, aAnim.y) * aAnim.z); }
