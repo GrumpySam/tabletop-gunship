@@ -45,16 +45,19 @@ function ended() {
 const EVERY = 50, SIZE = 450; let tie = null, l = null, timer = 0;
 $('code').value = new URLSearchParams(location.search).get('code')?.replace(/\D/g, '').slice(0, 4) ?? '';
 $('link').onclick = async () => {
-  if (tie) { finishLink(); await tie.close(); tie = null; $('link').textContent = 'Link'; return text('link-note', 'Not linked'); }
+  if (tie) { finishLink(); await tie.close(); tie = null; $('link').textContent = 'Link'; $('invite').hidden = true; return text('link-note', 'Not linked'); }
   const { Link, newCode } = await import('./net/link.js'); if (!/^\d{4}$/.test($('code').value)) $('code').value = newCode(); const code = $('code').value;
-  l = { began: performance.now(), pings: [], gaps: [], got: 0, bytes: 0, last: null, live: 'waiting', drops: 0 }; $('link').textContent = 'Unlink'; text('link-note', `Waiting for the other phone. Enter ${code} there.`); lines.link = `code entered, no other phone joined`;
+  l = { began: performance.now(), pings: [], gaps: [], got: 0, bytes: 0, last: null, live: 'waiting', drops: 0 }; $('link').textContent = 'Unlink'; $('invite').hidden = false; $('invite').textContent = INVITE; text('link-note', `Waiting for the other phone. Enter ${code} there and tap Link.`); const mine = l; setTimeout(() => { if (l === mine && !l.from && !l.failed && tie) text('link-note', `Still waiting. The other phone needs to show ${code}, with Link tapped.`); }, 20000); lines.link = `code entered, no other phone joined`;
   tie = new Link(code, {
-    join: async () => { l.after ??= (performance.now() - l.began) / 1000; l.from = performance.now(); l.last = null; clearInterval(timer); timer = setInterval(() => tie?.send(new Uint8Array(SIZE)), EVERY); beat(); },
+    join: async () => { l.failed = false; $('invite').hidden = true; l.after ??= (performance.now() - l.began) / 1000; l.from = performance.now(); l.last = null; clearInterval(timer); timer = setInterval(() => tie?.send(new Uint8Array(SIZE)), EVERY); beat(); },
     leave: () => { l.drops++; clearInterval(timer); finishLink(); l.live = 'other phone left'; text('link-note', 'The other phone left.'); },
     message: (d) => { const now = performance.now(); if (l.last !== null) l.gaps.push(now - l.last); l.last = now; l.got++; l.bytes += d.byteLength ?? 0; },
-    error: (e) => { lines.link = `failed: ${e}`; text('link-note', `Could not link (${e}).`); },
+    error: (e) => { if (tie?.peer) return; l.failed = true; lines.link = `failed: ${e}`; text('link-note', e === 'peer-connect-failed' ? 'The phones found each other, but could not connect directly. Put both on the same Wi-Fi with any VPN off, then unlink and link again.' : `Could not link (${e}). Unlink and link again.`); },
   });
 };
+const INVITE = 'Send this page to the other phone';
+// The address carries the code, so the other phone only has to tap Link.
+$('invite').onclick = (e) => { const u = new URL('check.html', location.href); u.searchParams.set('code', $('code').value); shareText(e.currentTarget, 'Phone check', u.href, phone); };
 async function beat() {
   while (tie?.peer) { const t = await tie.ping(); if (t !== null) l.pings.push(t); l.route ??= await tie.route().catch(() => null); finishLink(); l.live = `linked, ${ms(t)}`; text('link-note', `Linked, ${l.route ?? 'route not known'}. ${ms(mid(l.pings))} there and back.`); await new Promise((r) => setTimeout(r, 1000)); }
 }
