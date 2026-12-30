@@ -2,20 +2,52 @@ import { POINTS } from '../compass.js';
 // Recorded effects and squad voices from /sounds. Until a file has loaded, a synthesised sound stands in. Threat sounds are panned to where the threat is relative to the camera.
 const TAKES = { cannon: 4, rocket: 3, blast: 3, rifle: 3, shout: 3 }, ONE = ['missile', 'big-blast', 'vehicle-blast', 'rpg', 'rotor', 'mortar'];
 export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'freed', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound', 'smoke', 'frag', ...POINTS.map(([k]) => 'from-' + k)];
+// Half a second of nothing, as a sound file.
+export function nothing(rate) {
+  const n = Math.round(rate / 2), b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer), word = (at, s) => { for (let i = 0; i < 4; i++) b[at + i] = s.charCodeAt(i); };
+  word(0, 'RIFF'); v.setUint32(4, 36 + n, true); word(8, 'WAVE'); word(12, 'fmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true); v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true); word(36, 'data'); v.setUint32(40, n, true);
+  let s = ''; for (const x of b) s += String.fromCharCode(x); return 'data:audio/wav;base64,' + btoa(s);
+}
 export class Audio {
-  constructor() { this.last = {}; this.queue = []; this.quiet = 0; }
+  // iPhone: silent mode mutes a page's sound unless the page counts as a player of music or film, and AR or a phone call can stop the sound for good.
+  constructor(iPhone = false) { this.last = {}; this.queue = []; this.quiet = 0; this.iPhone = iPhone; this.stuck = 0; this.renewed = 0; }
   start() {
-    if (!this.ctx) { const C = window.AudioContext ?? window.webkitAudioContext; if (!C) return; this.ctx = new C(); const n = this.ctx.sampleRate; this.noise = this.ctx.createBuffer(1, n, n); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.out = this.ctx.createGain(); this.out.gain.value = 0.5; this.out.connect(this.ctx.destination); this.load(); }
-    this.on = true; this.ctx.resume();
+    if (!this.ctx) {
+      if (!(window.AudioContext ?? window.webkitAudioContext)) return; if (this.iPhone && navigator.audioSession) try { navigator.audioSession.type = 'playback'; } catch { /* older iPhone */ }
+      this.make(); const n = this.ctx.sampleRate; this.noise = this.ctx.createBuffer(1, n, n); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.load();
+    }
+    this.on = true; this.stuck = 0; this.heard = -1; this.ctx.resume().catch(() => {}); this.play();
   }
-  wake() { if (this.on && this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); }
-  stop() { this.on = false; this.hush(); this.ctx?.suspend(); }
+  make() {
+    const c = this.ctx = new (window.AudioContext ?? window.webkitAudioContext)(); this.pans = null; this.hum = null; this.gunAt = -9; this.quiet = 0; this.out = c.createGain(); this.out.gain.value = 0.5; this.out.connect(c.destination);
+    // A narrow, slightly crushed channel makes the voices sound like a radio.
+    const hi = c.createBiquadFilter(), lo = c.createBiquadFilter(), dirt = c.createWaveShaper(), g = c.createGain();
+    hi.type = 'highpass'; hi.frequency.value = 420; lo.type = 'lowpass'; lo.frequency.value = 3100; dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.6)); g.gain.value = 0.85; hi.connect(lo).connect(dirt).connect(g).connect(this.out); this.radioIn = hi;
+    if (this.iPhone) c.onstatechange = () => { if (this.on && this.ctx === c && c.state !== 'running') c.resume().catch(() => {}); };
+  }
+  // An ordinary player running a silent file. Older iPhones need it to count the page as a player.
+  play() {
+    if (!this.iPhone) return; if (!this.player) { const a = this.player = document.createElement('audio'); a.loop = true; a.disableRemotePlayback = true; a.setAttribute('x-webkit-airplay', 'deny'); a.src = nothing(this.ctx.sampleRate); }
+    if (this.player.paused) this.player.play().then(() => { this.refused = ''; }, (e) => { this.refused = e?.name ?? 'refused'; });
+  }
+  // Call from a touch: only then may a stopped sound be started again.
+  wake() {
+    if (!this.on || !this.ctx) return; this.play(); if (this.iPhone && this.stuck > 2) return this.renew();
+    if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
+  }
+  // Start afresh when the sound cannot be brought back. The loaded clips are kept.
+  renew() { const old = this.ctx; this.make(); this.renewed++; this.stuck = 0; this.heard = -1; old.close().catch(() => {}); this.ctx.resume().catch(() => {}); this.rotor(); }
+  // Looks once a second. The state can say "running" while nothing plays; the sound clock tells the truth.
+  check() {
+    if (!this.on || !this.ctx || performance.now() - (this.checked ?? 0) < 1000) return; this.checked = performance.now(); const c = this.ctx, t = c.currentTime; this.stuck = t > this.heard ? 0 : this.stuck + 1; this.heard = t;
+    if (this.stuck === 2) (c.state === 'running' ? c.suspend() : Promise.resolve()).then(() => c.resume()).catch(() => {});
+  }
+  report() { const c = this.ctx; if (!c) return 'not available'; return `${c.state}, ${this.stuck > 1 ? 'but silent' : 'playing'}, ${Object.keys(this.clips ?? {}).length} of ${this.total ?? '?'} clips loaded, page counts as ${navigator.audioSession?.type ?? 'unknown'}, silent player ${this.player ? this.player.paused ? `stopped ${this.refused ?? ''}` : 'on' : 'not used'}, restarts ${this.renewed}`; }
+  rest() { this.player?.pause(); }
+  stop() { this.on = false; this.hush(); this.rest(); this.ctx?.suspend().catch(() => {}); }
   async load() {
     this.clips = {};
-    // A narrow, slightly crushed channel makes the voices sound like a radio.
-    const c = this.ctx, hi = c.createBiquadFilter(), lo = c.createBiquadFilter(), dirt = c.createWaveShaper(), g = c.createGain();
-    hi.type = 'highpass'; hi.frequency.value = 420; lo.type = 'lowpass'; lo.frequency.value = 3100; dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.6)); g.gain.value = 0.85; hi.connect(lo).connect(dirt).connect(g).connect(this.out); this.radioIn = hi;
-    const names = [...Object.entries(TAKES).flatMap(([k, n]) => Array.from({ length: n }, (_, i) => `${k}-${i + 1}`)), ...ONE, ...LINES.map((l) => 'v-' + l)];
+    const c = this.ctx, names = [...Object.entries(TAKES).flatMap(([k, n]) => Array.from({ length: n }, (_, i) => `${k}-${i + 1}`)), ...ONE, ...LINES.map((l) => 'v-' + l)]; this.total = names.length;
     await Promise.all(names.map(async (n) => { try { const r = await fetch(new URL(`../../sounds/${n}.mp3`, import.meta.url)); if (r.ok) this.clips[n] = await c.decodeAudioData(await r.arrayBuffer()); } catch { /* the synthesised sound stays in use */ } }));
     this.rotor();
   }

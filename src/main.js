@@ -18,6 +18,7 @@ import { WebXRTracker } from './track/webxr.js';
 import { ViewerTracker } from './track/viewer.js';
 import { iPhone, inViewer, ready, open, elsewhere, WHY } from './launch.js';
 import { Smooth } from './track/smooth.js';
+import { Turned } from './turned.js';
 import * as between from './view/between.js';
 import { Mirror } from './net/mirror.js';
 import { Feed } from './net/feed.js';
@@ -33,7 +34,7 @@ const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: !phone,
 renderer.setPixelRatio(Math.min(phone ? 1.25 : 2, devicePixelRatio));
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.01, 30);
 const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1.5, 3, 1); const sky = new THREE.HemisphereLight(0xffffff, 0x8a8d88, 1.7); scene.add(sky, sun);
-const audio = new Audio(), log = new FrameLog();
+const audio = new Audio(iPhone), turned = new Turned(), log = new FrameLog();
 const g = { mode: 'home', what: 'mission', weapon: 'cannon', trigger: false, acc: 0, paused: false, tracked: true };
 let tracker, stage, sight, sim, placement, recorder;
 let duo = null, feed = null; // two players: the link to the other phone, and what the host sends it
@@ -49,7 +50,7 @@ function field(key) {
 }
 for (const k in OPTIONS) $(OPTIONS[k].test ? 'opts-test' : 'opts-main').append(field(k));
 $('debug').checked = query.has('debug');
-if (iPhone) { document.documentElement.classList.add('ios'); $('duo').hidden = true; $('turn').querySelector('p').textContent = 'The game is laid out for landscape. If the screen stays upright, turn off the rotation lock in Control Centre.'; }
+if (iPhone) { document.documentElement.classList.add('ios'); $('duo').hidden = true; $('turn').querySelector('p').textContent = 'The controls turn with it.'; }
 let arReady = false, away = false; // away: an iPhone outside the viewer, where the AR button opens it
 (iPhone ? ready() : Promise.resolve('here')).then(async (state) => {
   const ok = await WebXRTracker.supported(), b = $('go-ar'); arReady = ok; away = !ok && state === 'open'; b.disabled = !ok && !away; b.textContent = ok ? 'Start in AR' : away ? 'Open in the AR viewer' : 'AR not available here';
@@ -57,7 +58,7 @@ let arReady = false, away = false; // away: an iPhone outside the viewer, where 
     const why = elsewhere(); if (why?.sure) { away = 'link'; b.textContent = 'Copy the link for Safari'; }
     $('ar-note').textContent = why?.sure ? why.text : `iPhones need a small viewer for AR. Tap the button, then tap Open on the card that appears. Nothing is installed. ${why?.text ?? ''}`; return;
   }
-  if (ok && inViewer) $('ar-note').textContent = 'Tap Start in AR, allow the camera, then hold the phone sideways. No sound? Turn off silent mode.';
+  if (ok && inViewer) $('ar-note').textContent = 'Tap Start in AR, allow the camera, then turn the phone sideways. The controls turn with it. No sound? Turn the volume up and silent mode off.';
   if (!ok) { $('go-preview').classList.add('primary'); b.classList.remove('primary');
     $('ar-note').textContent = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : iPhone ? WHY[state] ?? WHY.silent : 'AR needs Chrome on an Android phone that supports Google Play Services for AR.'; }
 });
@@ -85,7 +86,7 @@ function show(id) { for (const s of ['home', 'place', 'hud', 'modal']) $(s).hidd
 let smooth = null; // how the picture reaches the screen in AR
 function applySmooth() { tracker?.setDirect?.(!!smooth?.direct); }
 function clear() { smooth = null; if (tracker) { tracker.smooth = null; applySmooth(); } stage?.dispose(); stage = null; sight?.dispose(); sight = null; if (tracker) tracker.gain = 1; sim = null; recorder?.dispose(); recorder = null; placement?.dispose(); placement = null; }
-function goHome() { clear(); feed = null; g.waiting = false; duo?.set({ stage: 'lobby', area: null, game: null, fits: 0, paused: false }); audio.stop(); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); savedPoses(); show('home'); lobby(); }
+function goHome() { clear(); feed = null; g.waiting = false; duo?.set({ stage: 'lobby', area: null, game: null, fits: 0, paused: false }); audio.stop(); turned.set(0); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); savedPoses(); show('home'); lobby(); }
 async function quit() { const t = tracker; if (!t) return goHome(); await t.stop(); if (tracker) goHome(); }
 
 // ---------- Placing the play area ----------
@@ -236,7 +237,7 @@ addEventListener('keyup', (e) => { if (e.code === 'Space') setFire(false); });
 addEventListener('blur', () => setFire(false));
 // iPhones silence the page after a phone call or a permission question, and only let it start again as a finger lifts.
 for (const e of ['pointerdown', 'pointerup', 'touchend']) addEventListener(e, () => audio.wake(), { passive: true });
-document.addEventListener('visibilitychange', () => { if (document.hidden && g.mode === 'play' && !g.paused) pause(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && g.mode === 'play' && !g.paused) pause(); if (document.hidden) audio.rest(); else audio.wake(); });
 
 // ---------- Modal ----------
 function modal(title, body, actions) { $('m-title').textContent = title; $('m-body').replaceChildren(...body); $('m-actions').replaceChildren(...actions.map(([t, f, p]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; if (p) b.className = 'primary'; return b; })); $('modal').hidden = false; }
@@ -245,7 +246,7 @@ const para = (t) => { const p = document.createElement('p'); p.textContent = t; 
 // The report stays on this device until the player copies it.
 function perfReport() {
   const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), chip = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), model = navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? 'unknown', chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '?';
-  const report = log.report([['Mode', tracker?.kind === 'ar' ? tracker.viewer ? `AR in the iPhone viewer (tracking: ${tracker.status || 'nothing reported'})` : 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(host() || guest() ? [['Two players', pairReport()]] : []), ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', inViewer ? 'Variant Launch viewer' : iPhone ? 'iPhone browser' : `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m, raised ${Math.round((g.area?.lift ?? 0) * 100)} cm`], ['Zoom', `${Object.values(TUNING.weapons).map((w) => zoomFor(w.zoom, g.up ?? TUNING.view.height, TUNING.view, TASTE[options.zoom]).toFixed(1)).join(' / ')} (${options.zoom}), phone about ${Math.round((g.up ?? 0) / stage.k * 100)} cm above the battlefield`], ...(tracker?.hold ? [['Steadiness', `${g.anchored ? 'pinned to the room' : 'NOT pinned'}, room scan ${tracker.scanned ? 'finished' : 'skipped'}, largest jump smoothed ${Math.round(tracker.hold.worst * 100)} cm`]] : [])]);
+  const report = log.report([['Mode', tracker?.kind === 'ar' ? tracker.viewer ? `AR in the iPhone viewer (tracking: ${tracker.status || 'nothing reported'})` : 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(host() || guest() ? [['Two players', pairReport()]] : []), ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', inViewer ? 'Variant Launch viewer' : iPhone ? 'iPhone browser' : `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ...(tracker?.viewer ? [['Held', turned.way ? 'sideways, controls turned by the game' : innerWidth > innerHeight ? 'sideways' : 'upright'], ['Sound', audio.report()]] : []), ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m, raised ${Math.round((g.area?.lift ?? 0) * 100)} cm`], ['Zoom', `${Object.values(TUNING.weapons).map((w) => zoomFor(w.zoom, g.up ?? TUNING.view.height, TUNING.view, TASTE[options.zoom]).toFixed(1)).join(' / ')} (${options.zoom}), phone about ${Math.round((g.up ?? 0) / stage.k * 100)} cm above the battlefield`], ...(tracker?.hold ? [['Steadiness', `${g.anchored ? 'pinned to the room' : 'NOT pinned'}, room scan ${tracker.scanned ? 'finished' : 'skipped'}, largest jump smoothed ${Math.round(tracker.hold.worst * 100)} cm`]] : [])]);
   store.set('gunship.report', report); return report;
 }
 const pairReport = () => { const t = [...duo.trips].sort((a, b) => a - b), at = (f) => t.length ? `${Math.round(t[Math.floor((t.length - 1) * f)])} ms` : 'not measured'; return `${duo.host ? 'created' : 'joined'}, ${duo.link.direct ? 'direct link' : 'through a relay'}, there and back ${at(0.5)} (slowest 5% ${at(0.95)}), dropped ${duo.drops} times${sim.me ? `, ${(sim.gaps.count / Math.max(1, sim.now() - sim.gaps.from)).toFixed(1)} updates a second, longest gap ${sim.gaps.longest.toFixed(1)} s, shown ${Math.round(sim.delay * 1000)} ms behind` : `, same map on both: ${duo.sameMap === undefined ? 'not checked' : duo.sameMap ? 'yes' : 'NO'}`}`; };
@@ -269,7 +270,8 @@ function finish() {
 // ---------- HUD ----------
 let sayUntil = 0;
 const dial = new Dial($('dial')), inv = new THREE.Quaternion(), ahead = new THREE.Vector3(), above = new THREE.Vector3();
-function turnDial() { inv.copy(stage.root.quaternion).invert().multiply(sight.quat); dial.update(facing(ahead.set(0, 0, -1).applyQuaternion(inv), above.set(0, 1, 0).applyQuaternion(inv)), g.time); }
+const top = (v) => turned.way ? v.set(turned.way, 0, 0) : v.set(0, 1, 0); // the way the player sees as up in the picture
+function turnDial() { inv.copy(stage.root.quaternion).invert().multiply(sight.quat); dial.update(facing(ahead.set(0, 0, -1).applyQuaternion(inv), top(above).applyQuaternion(inv)), g.time); }
 function say(text, secs = 2.6, bad = false) { const c = $('callout'); if (c.textContent !== text || g.time > sayUntil) audio.radio(); c.textContent = text; c.className = bad ? 'on bad' : 'on'; sayUntil = g.time + secs; }
 function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = $('dial').hidden = !play; dial.clear(); audio.hush(); $('bar').hidden = true; $('mates').hidden = !play || !(host() || guest()); pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
 const shown = new WeakMap(), css = (el, k, v) => { let was = shown.get(el); if (!was) shown.set(el, was = {}); if (was[k] !== v) { was[k] = v; el.style.setProperty(k, v); } }; // only touch the page when something changed
@@ -294,7 +296,7 @@ function hud() {
 }
 // Left-right position of a battlefield point as the player sees it, for panning sound.
 function side(x, z) {
-  const d = new THREE.Vector3(x - sim.center.x, 0, z - sim.center.z).applyQuaternion(stage.root.quaternion), f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion); f.y = 0; if (f.lengthSq() < 0.01) f.set(0, 1, 0).applyQuaternion(camera.quaternion).setY(0); f.normalize();
+  const d = new THREE.Vector3(x - sim.center.x, 0, z - sim.center.z).applyQuaternion(stage.root.quaternion), f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion); f.y = 0; if (f.lengthSq() < 0.01) top(f).applyQuaternion(camera.quaternion).setY(0); f.normalize();
   const ahead = d.dot(f), right = d.x * -f.z + d.z * f.x, l = Math.hypot(ahead, right) || 1;
   return { pan: Math.max(-1, Math.min(1, right / l)) };
 }
@@ -345,11 +347,13 @@ function weaponZoom(dt) {
 function frame(dt) {
   const began = performance.now(); let ran = false;
   g.time = (g.time ?? 0) + dt; if (g.time > sayUntil) $('callout').classList.remove('on');
-  const turn = !upright && portrait.matches; if ($('turn').hidden === turn) $('turn').hidden = !turn;
+  if (tracker?.viewer) { const e = camera.matrixWorld.elements; turned.update(dt, e[1], e[5], upright); if (sight) sight.side = !!turned.way; }
+  if (iPhone) { audio.check(); if (audio.stuck === 4 && g.mode === 'play') say('The sound has stopped. Tap the screen', 3); }
+  const turn = !upright && portrait.matches && !turned.way; if ($('turn').hidden === turn) $('turn').hidden = !turn;
   const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) { root.position.copy(ap.pos); root.quaternion.copy(ap.quat); root.position.y += g.area.lift; }
   org.setFromMatrixPosition(camera.matrixWorld); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld);
   if (sight) { sight.track(dt, camera, g.mode === 'play' ? weaponZoom(dt) : 1, TUNING.aim); org.copy(sight.pos); fwd.set(0, 0, -1).applyQuaternion(sight.quat); tracker.gain = 1 / sight.zoom; }
-  if (stage && sight) { const e = camera.projectionMatrix.elements; stage.look(sight.pos, sight.quat, Math.hypot(1 / e[0], 1 / e[5]) / sight.zoom, sight.target.height > 8 ? sight.target.height : 500); }
+  if (stage && sight) { const e = camera.projectionMatrix.elements; stage.look(sight.pos, sight.quat, Math.hypot(1 / e[0], 1 / e[5]) / sight.zoom, sight.target.height > 8 ? Math.min(sight.target.width, sight.target.height) : 500); }
   if (g.mode === 'place') {
     if (placement.scan && g.tracked) { const p = tracker.hit(); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld); if (placement.scan.add(camera.position, fwd, p)) { placement.scan = null; tracker.scanned = true; placeUi(); } }
     placement.follow(ap); placement.update(tracker.hit(), camera); placeTip(); }
@@ -381,5 +385,5 @@ function stress() {
   g.trigger = true; if (Math.floor(g.time) % 3 === 0) pick('rockets'); else pick('cannon');
   if (g.time > 45) { sim.finish('done'); }
 }
-if (query.has('debug')) window.game = { duo: () => duo, feed: () => feed, g, audio, sight: () => sight, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
+if (query.has('debug')) window.game = { turned, duo: () => duo, feed: () => feed, g, audio, sight: () => sight, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
 loadModels().catch(() => {}); // start early; begin() waits for it and reports any failure
