@@ -1,4 +1,6 @@
 :root { --ink: #f3f2ec; --dim: #b4b9ba; --panel: #15191ce8; --line: #ffffff2e; --amber: #ffc23d; --blue: #3f8cff; --red: #ff6a55; --safe-b: max(10px, env(safe-area-inset-bottom)); --safe-t: max(8px, env(safe-area-inset-top)); --edge: 6px; }
+/* iPhone on its side: clear of the notch and the round corners. */
+@media (orientation: landscape) { .ios { --edge: max(6px, calc(env(safe-area-inset-left) - 12px), calc(env(safe-area-inset-right) - 12px)); } }
 a { color: var(--amber); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html.through, html.through body { background: transparent !important; }

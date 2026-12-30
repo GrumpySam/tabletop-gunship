@@ -80,6 +80,13 @@ The phones link directly when the network allows it. Otherwise messages go round
 
 Safari on iPhone gives web pages no AR. The game uses [Variant Launch](https://launch.variant3d.com/) instead: tapping **Open in the AR viewer** opens the same page in Variant's small viewer (an Apple App Clip) that has it, with nothing to install. **This has only been tested in a stand-in on a computer, not yet on a real iPhone.**
 
+Good to know:
+
+- The viewer only opens from an ordinary Safari tab. In Chrome or inside another app, the page offers to copy its link instead.
+- Hold the phone sideways. If the screen stays upright, turn off the rotation lock.
+- Silent mode silences the game.
+- Two players is switched off on iPhone for now.
+
 It is switched on for `grumpysam.github.io`. To serve the game from another address:
 
 1. In the Launch dashboard, authorise that address, or use a Launch project of your own.

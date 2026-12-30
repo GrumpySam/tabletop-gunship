@@ -16,7 +16,7 @@ import { FrameLog } from './framelog.js';
 import { DesktopTracker } from './track/desktop.js';
 import { WebXRTracker } from './track/webxr.js';
 import { ViewerTracker } from './track/viewer.js';
-import { iPhone, inViewer, ready, open, WHY } from './launch.js';
+import { iPhone, inViewer, ready, open, elsewhere, WHY } from './launch.js';
 import { Smooth } from './track/smooth.js';
 import * as between from './view/between.js';
 import { Mirror } from './net/mirror.js';
@@ -49,10 +49,15 @@ function field(key) {
 }
 for (const k in OPTIONS) $(OPTIONS[k].test ? 'opts-test' : 'opts-main').append(field(k));
 $('debug').checked = query.has('debug');
+if (iPhone) { document.documentElement.classList.add('ios'); $('duo').hidden = true; $('turn').querySelector('p').textContent = 'The game is laid out for landscape. If the screen stays upright, turn off the rotation lock in Control Centre.'; }
 let arReady = false, away = false; // away: an iPhone outside the viewer, where the AR button opens it
 (iPhone ? ready() : Promise.resolve('here')).then(async (state) => {
   const ok = await WebXRTracker.supported(), b = $('go-ar'); arReady = ok; away = !ok && state === 'open'; b.disabled = !ok && !away; b.textContent = ok ? 'Start in AR' : away ? 'Open in the AR viewer' : 'AR not available here';
-  if (away) { $('ar-note').textContent = 'iPhones need a small viewer for AR. Tap the button, then tap Open. Nothing is installed.'; return; }
+  if (away) {
+    const why = elsewhere(); if (why?.sure) { away = 'link'; b.textContent = 'Copy the link for Safari'; }
+    $('ar-note').textContent = why?.sure ? why.text : `iPhones need a small viewer for AR. Tap the button, then tap Open on the card that appears. Nothing is installed. ${why?.text ?? ''}`; return;
+  }
+  if (ok && inViewer) $('ar-note').textContent = 'Tap Start in AR, allow the camera, then hold the phone sideways. No sound? Turn off silent mode.';
   if (!ok) { $('go-preview').classList.add('primary'); b.classList.remove('primary');
     $('ar-note').textContent = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : iPhone ? WHY[state] ?? WHY.silent : 'AR needs Chrome on an Android phone that supports Google Play Services for AR.'; }
 });
@@ -69,7 +74,8 @@ async function begin(what, ar) {
   try { await screen.orientation?.lock?.('landscape'); } catch { /* prompt covers it */ }
   startPlacing();
 }
-$('go-ar').onclick = () => away ? open({ ...options, ...Object.fromEntries(query) }) : begin('mission', true); $('go-preview').onclick = () => begin('mission', false);
+async function copyLink() { const u = location.origin + location.pathname; try { await navigator.clipboard.writeText(u); $('go-ar').textContent = 'Copied. Paste it in Safari'; } catch { $('ar-note').textContent = `Open this address in Safari: ${u}`; } }
+$('go-ar').onclick = () => away === 'link' ? copyLink() : away ? open({ ...options, ...Object.fromEntries(query) }) : begin('mission', true); $('go-preview').onclick = () => begin('mission', false);
 $('go-stress').onclick = () => begin('stress', arReady); $('go-record').onclick = () => begin('record', arReady);
 $('save-record').onclick = () => {
   const a = document.createElement('a'), url = URL.createObjectURL(new Blob([localStorage.getItem('gunship.poses')], { type: 'application/json' }));
@@ -143,7 +149,7 @@ $('duo-join').onclick = () => { const code = $('duo-code').value.trim(); if (/^\
 $('duo-code').onkeydown = (e) => { if (e.key === 'Enter') $('duo-join').click(); };
 $('duo-leave').onclick = () => { const old = duo; duo = null; lobby(); old?.close(); };
 $('duo-invite').onclick = (e) => { const u = new URL(location.pathname, location.href); u.searchParams.set('code', duo.code); shareText(e.currentTarget, 'Tabletop Gunship, two players', u.href, phone); };
-if (/^\d{4}$/.test(query.get('code') ?? '')) { $('duo-code').value = query.get('code'); if (!iPhone || inViewer) pair('guest', query.get('code')); } // came in by a link from the other phone
+if (/^\d{4}$/.test(query.get('code') ?? '')) { if (iPhone) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Two players does not work on iPhone yet, but you can play on your own.'; $('ar-note').after(p); } else { $('duo-code').value = query.get('code'); pair('guest', query.get('code')); } } // came in by a link from the other phone
 // This phone's area is marked. The host tells the other phone where it lies; the mission starts once both are ready.
 function offer() {
   if (host()) { const f = placement.frame(); if (!f) return; duo.areas = (duo.areas ?? Math.floor(Math.random() * 9e5)) + 1; g.waiting = true; duo.set({ stage: 'ready', area: { n: duo.areas, ...f } }); }
@@ -228,7 +234,8 @@ $('app').addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('keydown', (e) => { if (g.mode !== 'play' || e.repeat) return; if (e.code === 'Space') { e.preventDefault(); setFire(true); } const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (i >= 0) pick(WKEYS[i]); if (e.code === 'Escape') g.paused ? resume() : pause(); });
 addEventListener('keyup', (e) => { if (e.code === 'Space') setFire(false); });
 addEventListener('blur', () => setFire(false));
-addEventListener('pointerdown', () => audio.wake()); // iPhones silence the page after a phone call or a permission question
+// iPhones silence the page after a phone call or a permission question, and only let it start again as a finger lifts.
+for (const e of ['pointerdown', 'pointerup', 'touchend']) addEventListener(e, () => audio.wake(), { passive: true });
 document.addEventListener('visibilitychange', () => { if (document.hidden && g.mode === 'play' && !g.paused) pause(); });
 
 // ---------- Modal ----------

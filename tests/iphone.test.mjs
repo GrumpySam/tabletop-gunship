@@ -15,3 +15,12 @@ test('in the iPhone viewer positions come from where the viewer keeps them up to
   assert.equal(v.pinned(frame, 'ref'), null); v.xrAnchor = anchor; assert.equal(v.pinned(frame, 'ref'), 'corrected'); delete anchor.modelMatrix; assert.equal(v.pinned(frame, 'ref'), 'first');
   frame.trackedAnchors.clear(); assert.equal(v.pinned(frame, 'ref'), null);
 });
+
+test('the page knows where the AR viewer cannot open, and only blocks the button when that is certain', async () => {
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'navigator'); Object.defineProperty(globalThis, 'navigator', { value: { userAgent: 'iPhone', platform: 'iPhone', maxTouchPoints: 5 }, configurable: true });
+  try {
+    const { elsewhere } = await import('../src/launch.js'), safari = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1';
+    assert.equal(elsewhere('safari', safari), null); assert.equal(elsewhere(null, safari), null); assert.equal(elsewhere('launch-viewer', 'Variant Launch'), null);
+    assert.equal(elsewhere('ios-chrome', safari.replace('Version/18.0', 'CriOS/140.0')).sure, true); assert.equal(elsewhere('wk-instagram', safari).sure, true); assert.equal(elsewhere('private-safari', safari).sure, false); assert.equal(elsewhere('wkwebview', safari).sure, false);
+  } finally { Object.defineProperty(globalThis, 'navigator', was); }
+});
