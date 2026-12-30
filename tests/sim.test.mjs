@@ -48,6 +48,21 @@ test('enemies keep to the streets and buildings block sight and fire', () => {
   const p = f.raycast({ x: f.center.x + 20, y: 60, z: f.center.z }, { x: 0, y: -1, z: 0 }); assert.ok(Math.abs(p.y - 30) < 0.01, 'rounds stop on the roof');
 });
 test('the ground undulates and drops to the shore', () => { const hs = []; for (let x = -100; x <= 100; x += 10) for (let z = -120; z <= 40; z += 10) hs.push(heightAt(x, z)); assert.ok(Math.max(...hs) - Math.min(...hs) > 5); assert.ok(heightAt(0, 170) < 0); });
+test('compass directions match the battlefield, and the dial knows which way is up', async () => {
+  const { point, facing, POINTS } = await import('../src/compass.js'), name = (x, z) => POINTS[point(x, z)][0]; assert.deepEqual([name(0, -5), name(5, -5), name(5, 0), name(5, 5), name(0, 5), name(-5, 5), name(-5, 0), name(-5, -5)], ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']);
+  assert.ok(Math.abs(facing({ x: 0, y: -1, z: 0 }, { x: 1, y: 0, z: 0 }) - Math.PI / 2) < 1e-9, 'straight down, top of the picture to the east'); assert.ok(Math.abs(facing({ x: 0, y: -0.7, z: -0.7 }, { x: 0, y: 0.7, z: -0.7 })) < 1e-9);
+});
+test('voice lines wait their turn and are never cut off', async () => {
+  const { Audio, LINES } = await import('../src/view/audio.js'), fs = await import('node:fs'); for (const l of LINES) assert.ok(fs.existsSync(new URL(`../sounds/v-${l}.mp3`, import.meta.url)), l);
+  const a = new Audio(), said = [], real = globalThis.setTimeout; let now = 0, timer = null; globalThis.setTimeout = (f, ms) => { timer = { f, at: now + ms / 1000 }; return 1; };
+  try {
+    a.burst = () => {}; a.gate = () => true; a.radioIn = {}; a.clips = Object.fromEntries(LINES.map((l) => ['v-' + l, { l, duration: 2 }])); a.ctx = { get currentTime() { return now; }, createBufferSource: () => ({ connect() {}, start(t) { said.push([this.buffer.l, t]); }, stop() { assert.fail('cut off'); } }) };
+    const run = (to) => { while (now < to) { now += 0.05; if (timer && timer.at <= now) { const f = timer.f; timer = null; f(); } } };
+    a.bark('vehicle', 3, 'from-ne'); assert.equal(a.bark('mags'), false, 'chatter does not wait'); a.bark('hit', 2); a.bark('freed', 5); a.bark('freed', 5); run(15);
+    assert.deepEqual(said.map((s) => s[0]), ['vehicle', 'from-ne', 'freed'], 'most important next, no repeats, and stale news is dropped'); for (let i = 1; i < said.length; i++) assert.ok(said[i][1] >= said[i - 1][1] + 2 - 1e-9, 'no overlap');
+    a.bark('hit', 2); a.bark('down', 4); run(25); assert.deepEqual(said.slice(3).map((s) => s[0]), ['hit', 'down']);
+  } finally { globalThis.setTimeout = real; }
+});
 test('the gunsight zooms out when the battlefield is raised or larger, and always covers the screen', async () => {
   const { zoomFor } = await import('../src/view/sight.js'), W = TUNING.weapons, V = TUNING.view, up = (lift, side) => (1.4 - lift) * TUNING.scale.span / side, all = (h, t) => ['cannon', 'rockets', 'atgm'].map((k) => zoomFor(W[k].zoom, h, V, t));
   assert.ok(Math.abs(all(up(0, 0.9))[0] - W.cannon.zoom) < 0.02, 'unchanged on the floor'); const table = all(up(0.45, 1)); console.log('zoom at 45 cm', table, 'at 75 cm', all(up(0.75, 1))); assert.ok(table[0] < W.cannon.zoom * 0.8 && table[0] > W.cannon.zoom * 0.65);

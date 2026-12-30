@@ -1,7 +1,7 @@
 // Draws the simulation inside the play area. The stage sits on the real surface and never moves;
 // the world slides beneath it, and shaders discard anything outside the play area.
 import * as THREE from '../../vendor/three.module.js';
-import { COLOR, build, coarse, geometry, heat } from './models.js';
+import { COLOR, build, coarse, topside, panel, pine, geometry, heat } from './models.js';
 import { CLIPS, framesOf, bones, frameOf, rigTexture } from './rig.js';
 import { coastAt, COMPOUND, OBJECTIVE, heightAt, noise, ROAD, ROADS, FIELDS, MAP, STEP, footprint, toWorld } from '../sim/level.js';
 import { makeRng } from '../sim/rng.js';
@@ -10,7 +10,7 @@ import { LAMPS, light, paint, PEAK, SUN } from './paint.js';
 import { noiseTexture } from './noise.js';
 export { SUN };
 
-const NEAR = 5, TILE = 58, CELL = { squad: 0.14, hostile: 0.14, armour: 0.24, 'armour-top': 0.2, soft: 0.2, 'soft-top': 0.13, tree: 0.9, tree2: 0.9, poplar: 0.75, pine: 0.75, bush: 0.6, bale: 0.4, sandbags: 0.3, car: 0.25, objective: 0.3, crates: 0.25, brick: 0.4, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
+const NEAR = 5, TILE = 100, CELL = { squad: 0.14, hostile: 0.14, armour: 0.24, 'armour-top': 0.2, soft: 0.2, 'soft-top': 0.13, tree: 1.35, tree2: 1.35, poplar: 1.2, bush: 0.9, bale: 0.4, sandbags: 0.3, car: 0.25, objective: 0.3, crates: 0.25, brick: 0.4, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
 const TALL = { tree: 8, tree2: 7, pine: 10, poplar: 13, bush: 1.6, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 5 }; // rough heights for shadows
 const LIFT = 0.012; // terrain sits this far above the real surface, in real metres
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
@@ -40,7 +40,8 @@ export class Stage {
     this.terrain(); this.units(); this.effects(); this.frame();
   }
   model(name) {
-    if (this.models[name]) return this.models[name]; const g = this.models[name] = geometry(name, this.thermal, name === 'squad' || name === 'hostile'), cell = CELL[name] ?? 0.18; g.computeBoundingSphere();
+    if (this.models[name]) return this.models[name]; const simple = { fence: panel, pine }[name]; if (simple) { const g = this.models[name] = simple(geometry(name, this.thermal)); g.computeBoundingSphere(); this.lods.push({ g, cell: 1, full: g.index, low: g.index }); return g; }
+    const g = this.models[name] = geometry(name, this.thermal, name === 'squad' || name === 'hostile'), cell = CELL[name] ?? 0.18; g.computeBoundingSphere();
     this.lods.push({ g, cell, full: g.index, low: coarse(g, cell) }); return g;
   }
   // Where the sight is looking from, in battlefield metres. Nothing outside its view is handed over for drawing.
@@ -67,7 +68,7 @@ export class Stage {
   village(by) {
     const tiles = new Map(), S = this, n3 = new THREE.Matrix3(), p3 = new THREE.Vector3(), rough = noiseTexture().image.data;
     for (const [kind, spots] of Object.entries(by)) {
-      const g = this.model(kind), lod = this.lods.find((l) => l.g === g); this.lods.splice(this.lods.indexOf(lod), 1); g.index = lod.low; const at = new Map(), ids = [], idx = Array.from(lod.low.array, (i) => { let k = at.get(i); if (k === undefined) { at.set(i, k = ids.length); ids.push(i); } return k; });
+      const g = this.model(kind), lod = this.lods.find((l) => l.g === g); this.lods.splice(this.lods.indexOf(lod), 1); g.index = lod.low = topside(g, lod.low); const at = new Map(), ids = [], idx = Array.from(lod.low.array, (i) => { let k = at.get(i); if (k === undefined) { at.set(i, k = ids.length); ids.push(i); } return k; });
       for (const p of spots) { const key = Math.floor(p.x / TILE) + ',' + Math.floor(p.z / TILE); let t = tiles.get(key); if (!t) tiles.set(key, t = { parts: [], verts: 0, count: 0 }); t.parts.push([p, g, ids, idx]); t.verts += ids.length; t.count += idx.length; p.kind = kind; }
     }
     this.tiles = []; this.near = new THREE.Group(); this.near.matrixAutoUpdate = false; this.world.add(this.near);
@@ -223,7 +224,7 @@ export class Stage {
     this.edgeN = 64; const quads = []; for (let s = 0; s < 4; s++) for (let i = 0; i < this.edgeN; i++) { const a = (s * (this.edgeN + 1) + i) * 2; quads.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
     const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(4 * (this.edgeN + 1) * 6), 3).setUsage(THREE.DynamicDrawUsage)); eg.setIndex(quads);
     this.edge = new THREE.Mesh(eg, new THREE.MeshBasicMaterial({ color: this.thermal ? 0x232423 : 0x6d675c, side: THREE.DoubleSide })); this.edge.frustumCulled = false; this.scaled.add(this.edge);
-    this.root.add(base, new THREE.Mesh(rim, new THREE.MeshBasicMaterial({ vertexColors: true })));
+    this.root.add(base, new THREE.Mesh(rim, new THREE.MeshBasicMaterial({ vertexColors: true })), this.compass(x, z));
   }
   lamp(x, y, z, power, reach, life) { this.lamps.push({ x, y, z, power, reach, life, at: this.time }); if (this.lamps.length > 40) this.lamps.shift(); }
   // Where a hit throws its heat: a splash on the ground pointing away from the round, and loose drops.
@@ -407,7 +408,7 @@ export class Stage {
     let mi = 0;
     for (const p of S.lobs) if (mi < P.missile.cap && S.time >= p.at) { const o = S.lobAt(p); q.setFromAxisAngle(up, this.time * 9); P.missile.setMatrixAt(mi++, m4.compose(v.set(o.x, o.y, o.z), q, s3.set(0.6, 0.6, 0.2))); if (p.kind === 'launcher' || p.kind === 'smoke') this.puffs.add(o.x, o.y, o.z, { r: [0.18, 0.5], life: 0.5, alpha: 0.35, shade: [0.85, 0.6] }); }
     // Smoke screens: slow, wide, overlapping puffs for as long as the cloud lasts.
-    for (const s of S.smokes) if (S.inView(s.x, s.z, 1.05) && S.time < s.until - 3) { s.puffs = (s.puffs ?? 0) + dt * 13; while (s.puffs >= 1) { s.puffs--; const R0 = S.T.squad.smoke.radius * Math.min(1, 0.25 + (S.time - s.at) / 2.5), a = Math.random() * 6.3, d = Math.sqrt(Math.random()) * R0 * 0.75, x = s.x + Math.cos(a) * d, z = s.z + Math.sin(a) * d; this.puffs.add(x, heightAt(x, z) + 1.2, z, { vx: 0.5, vy: 0.45, r: [1.6, 4.4], life: 3.4, alpha: 0.6, shade: this.thermal ? [0.85, 0.68] : [0.95, 0.85] }); } }
+    for (const s of S.smokes) if (S.inView(s.x, s.z, 1.05) && S.time < s.until - 3) { s.puffs = (s.puffs ?? 0) + dt * 12; while (s.puffs >= 1) { s.puffs--; const R0 = S.T.squad.smoke.radius * Math.min(1, 0.25 + (S.time - s.at) / 2.5), a = Math.random() * 6.3, d = Math.sqrt(Math.random()) * R0 * 0.75, x = s.x + Math.cos(a) * d, z = s.z + Math.sin(a) * d; this.puffs.add(x, heightAt(x, z) + 1.2, z, { vx: 0.5, vy: 0.5, r: [2.2, 5.6], life: 4, alpha: 0.5, shade: this.thermal ? [0.72 + Math.random() * 0.16, 0.62 + Math.random() * 0.14] : [0.78, 0.76] }); } }
     for (const s of S.rpgs) if (s.dir && mi < P.missile.cap) { q.setFromUnitVectors(fwd, v.set(s.dir.x, s.dir.y, s.dir.z)); P.missile.setMatrixAt(mi++, m4.compose(v.set(s.pos.x, s.pos.y, s.pos.z), q, s3.setScalar(0.7))); this.puffs.add(s.pos.x, s.pos.y, s.pos.z, { r: [0.5, 1.5], life: 1.3, alpha: 0.45, shade: [0.95, 0.55] }); }
     for (const s of S.shots) {
       // Rounds start beside the camera. Scale them by distance so the zoomed sight does not fill with one.
@@ -431,6 +432,13 @@ export class Stage {
     for (const k in P) { const im = P[k], c = n[k] ?? 0; im.count = c; im.visible = c > 0; if (!c) continue; send(im.instanceMatrix, c); if (im.instanceColor) send(im.instanceColor, c); if (im.anim) { send(im.anim, c); send(im.part, c); } }
   }
   // Converts a real-world ray into battlefield space.
+  // N, E, S and W lying just outside the edges, all in one mesh. They read the right way up from the side the area was marked from.
+  compass(x, z) {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const c = cv.getContext('2d'); c.font = '700 58px sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = '#fff'; ['N', 'E', 'S', 'W'].forEach((t, i) => c.fillText(t, 32 + i * 64, 35));
+    const s = Math.min(0.12, Math.max(0.05, Math.min(x, z) * 0.09)), h = s / 2, gap = h + 0.03, pos = [], uv = [], idx = []; [[0, -z / 2 - gap], [x / 2 + gap, 0], [0, z / 2 + gap], [-x / 2 - gap, 0]].forEach(([a, b], i) => { pos.push(a - h, LIFT, b - h, a + h, LIFT, b - h, a + h, LIFT, b + h, a - h, LIFT, b + h); uv.push(i / 4, 1, (i + 1) / 4, 1, (i + 1) / 4, 0, i / 4, 0); const k = i * 4; idx.push(k, k + 2, k + 1, k, k + 3, k + 2); });
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+    return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  }
   toSim(origin, dir) {
     this.root.updateWorldMatrix(true, false); const inv = this.clip.uArea.value.copy(this.root.matrixWorld).invert();
     const o = origin.clone().applyMatrix4(inv), d = dir.clone().transformDirection(inv), c = this.sim.center;

@@ -70,6 +70,8 @@ details { border-bottom: 1px solid var(--line); padding: 4px 0; } details[open] 
 #weapon { position: absolute; left: var(--edge); bottom: var(--safe-b); width: 100px; min-height: 52px; padding: 5px 4px 9px; background: var(--panel); overflow: hidden; line-height: 1.15; border-radius: 6px; }
 #weapon b { display: block; font-size: 14px; white-space: nowrap; }
 #weapon span { display: flex; justify-content: center; gap: 5px; margin-top: 5px; } #weapon i { width: 12px; height: 5px; background: var(--ink); opacity: .45; border-radius: 1px; } #weapon i.sel { opacity: 1; width: 20px; } #weapon i.off { background: none; border: 1px solid var(--ink); }
+#weapon small { display: block; font-size: 11px; font-weight: 400; margin-top: 2px; opacity: .85; white-space: nowrap; }
+#dial { position: absolute; right: var(--edge); top: calc(var(--safe-t) + 62px); width: 76px; height: 76px; pointer-events: none; } #dial .face { fill: #0b0d0eb0; stroke: #ffffff80; stroke-width: 2; } #dial text { fill: #fff; font-size: 19px; font-weight: 600; text-anchor: middle; dominant-baseline: central; } #dial .north { fill: var(--amber); } #dial .you { fill: #fff; } #dial .wedge { fill: none; } #dial .wedge.on { fill: #ff4b33; }
 #weapon u { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; background: var(--amber); transform-origin: left; } #weapon.wait u { background: #8c8c8c; }
 .thermal #weapon { border: 1px solid #ffffff70; border-radius: 3px; }
 @media (orientation: landscape) and (max-height: 520px) { .shade .sheet h1 { font-size: 22px; margin-bottom: 4px; } #m-body p { margin: 4px 0; } #m-body td { padding: 3px 0; font-size: 14px; } #m-actions button { min-height: 44px; flex-basis: 28%; padding: 0 8px; } }

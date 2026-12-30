@@ -1,15 +1,16 @@
+import { POINTS } from '../compass.js';
 // Recorded effects and squad voices from /sounds. Until a file has loaded, a synthesised sound stands in. Threat sounds are panned to where the threat is relative to the camera.
 const TAKES = { cannon: 4, rocket: 3, blast: 3, rifle: 3, shout: 3 }, ONE = ['missile', 'big-blast', 'vehicle-blast', 'rpg', 'rotor', 'mortar'];
-export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'freed', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound'];
+export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'freed', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound', 'smoke', 'frag', ...POINTS.map(([k]) => 'from-' + k)];
 export class Audio {
-  constructor() { this.last = {}; }
+  constructor() { this.last = {}; this.queue = []; this.quiet = 0; }
   start() {
     if (!this.ctx) { const C = window.AudioContext ?? window.webkitAudioContext; if (!C) return; this.ctx = new C(); const n = this.ctx.sampleRate; this.noise = this.ctx.createBuffer(1, n, n); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.out = this.ctx.createGain(); this.out.gain.value = 0.5; this.out.connect(this.ctx.destination); this.load(); }
     this.ctx.resume();
   }
-  stop() { this.ctx?.suspend(); }
+  stop() { this.hush(); this.ctx?.suspend(); }
   async load() {
-    this.clips = {}; this.quiet = 0; this.rank = 0;
+    this.clips = {};
     // A narrow, slightly crushed channel makes the voices sound like a radio.
     const c = this.ctx, hi = c.createBiquadFilter(), lo = c.createBiquadFilter(), dirt = c.createWaveShaper(), g = c.createGain();
     hi.type = 'highpass'; hi.frequency.value = 420; lo.type = 'lowpass'; lo.frequency.value = 3100; dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.6)); g.gain.value = 0.85; hi.connect(lo).connect(dirt).connect(g).connect(this.out); this.radioIn = hi;
@@ -30,13 +31,19 @@ export class Audio {
     const b = this.clips?.['cannon-1']; if (!b) return false; const c = this.ctx, now = c.currentTime, beat = 0.05, next = (this.gunAt ?? -9) + beat, t = next > now - 0.04 && next < now + 0.09 ? Math.max(next, now) : now + 0.012;
     this.gunAt = t; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = 1.12 + Math.random() * 0.03; g.gain.setValueAtTime(0.42, t); g.gain.exponentialRampToValueAtTime(0.02, t + 0.3); s.connect(g).connect(this.out); s.start(t); s.stop(t + 0.31); return true;
   }
-  // One voice at a time. A more important line cuts off a less important one.
-  bark(line, rank = 1) {
-    const b = this.clips?.['v-' + line]; if (!b) return false; const c = this.ctx, t = c.currentTime;
-    if (t < this.quiet && rank <= this.rank) return false; if (rank < 3 && !this.gate('v-' + line, 9000)) return false;
-    try { this.voice?.stop(); } catch { /* already finished */ }
-    this.burst(5200, 0.07, 0.12); const s = this.voice = c.createBufferSource(); s.buffer = b; s.connect(this.radioIn); s.start(t + 0.08); this.quiet = t + b.duration + 0.5; this.rank = rank; return true;
+  // One voice at a time, and a line is never cut off. Lines wait their turn, the most important first; one that has waited too long is no longer true and is dropped.
+  // Chatter (rank 1) does not wait. then: a second clip that belongs to the line, such as a direction.
+  bark(line, rank = 1, then = null) {
+    const all = [line, then].filter(Boolean).map((l) => this.clips?.['v-' + l]).filter(Boolean), key = 'v-' + line + (then ?? ''); if (!this.clips?.['v-' + line]) return false; const now = this.ctx.currentTime;
+    if (this.queue.some((q) => q.key === key) || (rank < 2 && (now < this.quiet || this.queue.length))) return false; if (rank < 3 && !this.gate(key, 9000)) return false;
+    this.queue.push({ key, all, rank, by: now + (rank >= 4 ? 10 : 6) }); this.queue.sort((a, b) => b.rank - a.rank); this.queue.length = Math.min(this.queue.length, 4); this.speak(); return true;
   }
+  speak() {
+    clearTimeout(this.timer); const c = this.ctx, now = c.currentTime; this.queue = this.queue.filter((q) => q.by > now); if (!this.queue.length) return;
+    if (now >= this.quiet) { let t = now + 0.08; this.burst(5200, 0.07, 0.12); for (const b of this.queue.shift().all) { const s = c.createBufferSource(); s.buffer = b; s.connect(this.radioIn); s.start(t); t += b.duration; } this.quiet = t + 0.3; }
+    if (this.queue.length) this.timer = setTimeout(() => this.speak(), Math.max(50, (this.quiet - now) * 1000 + 20));
+  }
+  hush() { clearTimeout(this.timer); this.queue = []; }
   gate(k, ms) { const t = performance.now(); if (t - (this.last[k] ?? -1e9) < ms) return false; this.last[k] = t; return true; }
   burst(freq, len, vol, pan = 0) {
     if (!this.ctx) return; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
@@ -47,7 +54,7 @@ export class Audio {
   radio() { if (!this.gate('radio', 250)) return; this.burst(5200, 0.07, 0.12); setTimeout(() => this.burst(4200, 0.05, 0.08), 110); }
   event(e, pan) {
     if (e.type === 'lob' && e.kind === 'launcher') this.burst(520, 0.14, 0.35, pan);
-    if (e.type === 'smoke') this.burst(2600, 0.9, 0.12, pan);
+    if (e.type === 'smoke') { this.burst(900, 0.12, 0.3, pan); this.burst(5200, 2.4, 0.2, pan); } // a pop, then the hiss
     if (e.type === 'crush' && this.gate('cr', 120)) this.burst(e.kind === 'fence' || e.kind === 'bush' ? 1500 : 480, 0.35, e.kind === 'fence' ? 0.18 : 0.4, pan);
     if (e.type === 'fire' && e.weapon === 'cannon' && this.gun()) return;
     if (e.type === 'fire' && !this.clip({ cannon: 'cannon', rockets: 'rocket', atgm: 'missile' }[e.weapon], e.weapon === 'cannon' ? 0.55 : 0.7)) e.weapon === 'cannon' ? this.burst(1300, 0.12, 0.5) : e.weapon === 'rockets' ? this.burst(3400, 0.4, 0.4) : this.burst(1700, 0.8, 0.55);

@@ -4,6 +4,7 @@ import { OPTIONS, sanitise } from './options.js';
 import { Sim, DT, halfExtents } from './sim/sim.js';
 import { Stage } from './view/stage.js';
 import { Audio } from './view/audio.js';
+import { Dial, POINTS, point, facing } from './compass.js';
 import { Sight, zoomFor } from './view/sight.js';
 import { Quality } from './view/quality.js';
 import { loadModels } from './view/models.js';
@@ -186,8 +187,10 @@ function finish() {
 
 // ---------- HUD ----------
 let sayUntil = 0;
+const dial = new Dial($('dial')), inv = new THREE.Quaternion(), ahead = new THREE.Vector3(), above = new THREE.Vector3();
+function turnDial() { inv.copy(stage.root.quaternion).invert().multiply(sight.quat); dial.update(facing(ahead.set(0, 0, -1).applyQuaternion(inv), above.set(0, 1, 0).applyQuaternion(inv)), g.time); }
 function say(text, secs = 2.6, bad = false) { const c = $('callout'); if (c.textContent !== text || g.time > sayUntil) audio.radio(); c.textContent = text; c.className = bad ? 'on bad' : 'on'; sayUntil = g.time + secs; }
-function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = !play; $('bar').hidden = true; pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
+function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = $('dial').hidden = !play; dial.clear(); audio.hush(); $('bar').hidden = true; pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
 const shown = new WeakMap(), css = (el, k, v) => { let was = shown.get(el); if (!was) shown.set(el, was = {}); if (was[k] !== v) { was[k] = v; el.style.setProperty(k, v); } }; // only touch the page when something changed
 const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Reach the captured pilot', null], objective: ['Freeing the pilot', 'Hold them off'], move2: ['Get the pilot out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
@@ -205,7 +208,7 @@ function hud() {
   const ap = sim.aimPoint, near = (list, r) => ap && list.some((e) => Math.hypot(e.x - ap.x, e.z - ap.z) < r);
   const cls = near(sim.alive.filter((m) => !m.aboard), TUNING.weapons[g.weapon].splash) ? 'friend' : '';
   const mark = `cross ${cls}`; if ($('cross').className !== mark) $('cross').className = mark; text('warn', cls === 'friend' ? 'Squad in blast area' : '');
-  if (g.zoom) text('s-zoom', `${g.zoom.toFixed(1)}×`);
+  turnDial(); if (g.zoom) text('s-zoom', `${g.zoom.toFixed(1)}×`);
   if (ap) { const o = stage.toSim(org, fwd).origin; text('s-range', `${Math.round(Math.hypot(ap.x - o.x, ap.y - o.y, ap.z - o.z))} m`); }
 }
 // Left-right position of a battlefield point as the player sees it, for panning sound.
@@ -218,11 +221,15 @@ function events() {
   const buzz = (p) => { if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(p); };
   for (const e of sim.drain()) {
     stage.handle(e); const s = e.x !== undefined ? side(e.x, e.z) : e.from ? side(e.from.x, e.from.z) : { pan: 0 };
-    audio.event(e, e.type === 'contact' ? 0 : s.pan); // contact calls never give away a direction
-    if (e.type === 'contact' && e.kind !== 'soldier') { audio.bark(e.kind === 'armour' ? 'armour' : 'vehicle', 2); say(e.kind === 'armour' ? 'Armour inbound! Need an ATGM' : 'Vehicle inbound', 2.2); }
+    audio.event(e, e.type === 'contact' ? 0 : s.pan); // the direction is told in words, and only for vehicles
+    if (e.type === 'contact' && e.kind !== 'soldier') { // only vehicles are called out with a direction; soldiers still have to be spotted
+      const i = point(e.x - sim.center.x, e.z - sim.center.z), [key, name] = POINTS[i]; dial.call(i, g.time); audio.bark(e.kind === 'armour' ? 'armour' : 'vehicle', 3, 'from-' + key); say(`${e.kind === 'armour' ? 'Armour' : 'Vehicle'} from the ${name}`, 4);
+    }
     if (e.type === 'fire') { sight.jolt({ cannon: 0.9, rockets: 4, atgm: 7 }[e.weapon]); if (e.weapon !== 'cannon') buzz(e.weapon === 'rockets' ? 22 : 60); else if (g.time > (g.buzzAt ?? 0)) { buzz(12); g.buzzAt = g.time + 0.12; } }
     if (e.type === 'impact' && (e.weapon === 'rockets' || e.weapon === 'atgm')) { sight.jolt(e.weapon === 'atgm' ? 9 : 3.5); if (e.weapon === 'atgm') buzz(120); }
     if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') { audio.bark('hit', 2); say(e.kind === 'armour' ? 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8); }
+    if (e.type === 'lob' && e.kind === 'smoke') { audio.bark('smoke', 3); say('Squad is popping smoke', 2.4); }
+    if (e.type === 'lob' && e.kind === 'grenade') audio.bark('frag', 2);
     if (e.type === 'down') { audio.bark('down', 4); say('Man down, man down', 3, true); buzz([80, 60, 80]); }
     if (e.type === 'friendly') { audio.bark('check', 3) ; say('Check fire! That is us', 2, true); }
     if (e.type === 'ricochet') say('Rounds bouncing off armour', 1.4, true);

@@ -41,6 +41,35 @@ export function coarse(geo, cell) {
   }
   return new THREE.BufferAttribute(new Uint16Array(out), 1);
 }
+// Leaves out faces that point at the ground. The helicopter never sees them.
+export function topside(geo, index) {
+  const P = geo.attributes.position.array, I = index.array, out = [];
+  for (let t = 0; t < I.length; t += 3) {
+    const [a, b, c] = [I[t] * 3, I[t + 1] * 3, I[t + 2] * 3], ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, l = Math.hypot(nx, ny, nz); if (l > 1e-6 && ny / l > -0.8) out.push(I[t], I[t + 1], I[t + 2]);
+  }
+  return new THREE.BufferAttribute(new Uint16Array(out), 1);
+}
+// A fence panel as a thin solid board with a worn top edge and one post: 16 triangles in place of ten separate planks.
+// Solid on purpose. See-through textures cost a phone more than these few triangles do. Colours come from the full model.
+export function panel(full) {
+  const F = full.attributes.color.array, mean = [0, 0, 0]; for (let i = 0; i < F.length; i++) mean[i % 3] += F[i] * 3 / F.length;
+  const pos = [], nor = [], col = [], quad = (n, pts, l) => { for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(...pts[i]); nor.push(...n); const k = l * (pts[i][1] < 0.2 ? 0.7 : 1); col.push(mean[0] * k, mean[1] * k, mean[2] * k); } };
+  const w = 0.05, zs = [-2.15, 0.1, 2.15], top = [1.12, 1.02, 1.2];
+  for (let i = 0; i < 2; i++) { const a = zs[i], b = zs[i + 1], p = top[i], q = top[i + 1], y = -0.2, l = i ? 0.94 : 1.06; quad([1, 0, 0], [[w, y, b], [w, y, a], [w, p, a], [w, q, b]], l); quad([-1, 0, 0], [[-w, y, a], [-w, y, b], [-w, q, b], [-w, p, a]], l); quad([0, 1, 0], [[-w, p, a], [-w, q, b], [w, q, b], [w, p, a]], l * 1.1); }
+  const r = 0.09, h = 1.5, z = 2.15; quad([1, 0, 0], [[r, 0, z + r], [r, 0, z - r], [r, h, z - r], [r, h, z + r]], 0.8); quad([-1, 0, 0], [[-r, 0, z - r], [-r, 0, z + r], [-r, h, z + r], [-r, h, z - r]], 0.8);
+  const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); g.setIndex(new THREE.BufferAttribute(Uint16Array.from({ length: pos.length / 3 }, (_, i) => i), 1)); return g;
+}
+// A pine as three stacked cones, 21 triangles. The trunk is hidden from above.
+export function pine(full) {
+  const F = full.attributes.color.array, mean = [0, 0, 0]; for (let i = 0; i < F.length; i++) mean[i % 3] += F[i] * 3 / F.length;
+  const pos = [], nor = [], col = [], n = 7;
+  for (const [y, h, r, turn, l] of [[0.7, 3.6, 1.95, 0, 0.85], [2.9, 3.4, 1.45, 0.4, 1], [5.1, 3.5, 0.95, 0.9, 1.2]]) for (let i = 0; i < n; i++) {
+    const at = (j) => { const a = j / n * Math.PI * 2 + turn, w = r * (j % n % 2 ? 0.86 : 1.06); return [Math.sin(a) * w, y - (j % n % 2 ? 0 : 0.18), Math.cos(a) * w]; }, m = (i + 0.5) / n * Math.PI * 2 + turn, s = Math.hypot(h, r);
+    for (const [p, k] of [[at(i), 0.7], [at(i + 1), 0.7], [[0, y + h, 0], 1.25]]) { pos.push(...p); nor.push(Math.sin(m) * h / s, r / s, Math.cos(m) * h / s); col.push(mean[0] * k * l, mean[1] * k * l, mean[2] * k * l); }
+  }
+  const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); g.setIndex(new THREE.BufferAttribute(Uint16Array.from({ length: pos.length / 3 }, (_, i) => i), 1)); return g;
+}
 // Plain boxes for the frame around the play area. parts: [w, h, d, x, y, z, colour]
 export function build(parts) {
   const pos = [], nor = [], col = [];

@@ -42,6 +42,8 @@ Then tap **Start in AR**, turn the phone sideways, and follow the short room sca
 
 Ticks on the weapon button show which weapons are ready. The zoom eases out when the battlefield is raised or larger, so it does not feel too close; **Gunsight zoom** on the first screen makes it wider or closer. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
 
+Enemy vehicles are called out by compass direction, by voice and on the dial at the top right. N, E, S and W stand around the play area; north is the far side from where you marked it. Soldiers arrive unannounced. The squad also calls out when it throws smoke or a hand grenade. Radio lines wait their turn, so they do not cut each other off.
+
 Rockets and missiles lean slightly towards an enemy close to where you aimed, to make up for hand shake. The autocannon fires 20 rounds a second and barely does.
 
 Your squad is marked by flashing strobes. Two of them carry rocket launchers, with six rockets between them. They leave each vehicle to you for 14 seconds before firing on it, and call out when the rockets are gone. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy.
