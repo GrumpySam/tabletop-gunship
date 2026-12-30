@@ -6,7 +6,7 @@ These need a real phone or real people. Nothing on this page has been done yet.
 
 1. **Size.** Set a play area to 1.00 m wide and measure it with a tape. Pass: within 3 cm.
 2. **Staying put.** Mark a corner with tape, walk around the area once, and check the corner again. Pass: it has not visibly moved.
-3. **Frame rate.** Under "Measure on this phone", run the heavy fight. Pass: 30 fps or better, with few frames over 33 ms.
+3. **Frame rate.** Under "Measure on this phone", run the heavy fight. Also watch the last stand at the pickup, which draws about 260,000 triangles. Pass: 30 fps or better, with few frames over 33 ms.
 4. **Controls.** Hold Fire while tapping the weapon button. Pass: both respond, and the phone stays in landscape.
 5. **Aim recording.** Record once standing and once seated, downloading each. Then on the computer:
 

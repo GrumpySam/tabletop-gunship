@@ -1,8 +1,8 @@
 # Tabletop Gunship
 
-A greybox AR game. Mark out a play area on a table or floor, and a special forces squad crosses a hilly Eastern European village while the terrain slides beneath them. Your phone is the attack helicopter: move it to look around, and keep the squad alive.
+An AR game with an early-2000s military look. Mark out a play area on a table or floor, and a special forces squad crosses a hilly Eastern European village while the terrain slides beneath them. Your phone is the attack helicopter: move it to look around, and keep the squad alive.
 
-All shapes and wording are original placeholders. The sounds and voices were generated with ElevenLabs (see `sounds/README.md`). The gunsight view takes its mood from gunship missions in military shooters, and uses no material from any of them.
+The models are original, built by a Blender script (`tools/build_models.py`). Soldier movement is worked out in code. The sounds and voices were generated with ElevenLabs (see `sounds/README.md`). The gunsight view takes its mood from gunship missions in military shooters, and uses no material from any of them.
 
 ## Play on an Android phone
 
@@ -44,7 +44,11 @@ Ticks on the weapon button show which weapons are ready. Zooming in fills the sc
 
 All rounds lean slightly towards an enemy close to where you aimed, to make up for hand shake.
 
-Your squad is marked by flashing strobes. Two of them carry rocket launchers and fire at vehicles by themselves, about every 16 seconds. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy. Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
+Your squad is marked by flashing strobes. Two of them carry rocket launchers and fire at vehicles by themselves, about every 16 seconds. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy.
+
+The pickup is a last stand: groups close in from all sides with vehicles and mortars, then charge. The director does not hold back there, apart from skipping a group when the squad is taking very heavy damage. The pickup's door guns help as it lands.
+
+Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
 
 ## iPhone
 
@@ -56,12 +60,19 @@ Safari on iPhone has no WebXR, so AR does not run there. **Play without AR** sho
 - `src/options.js`: player choices and design comparisons
 - `src/sim/`: the mission, seeded and independent of the browser
 - `src/sim/level.js`: the village, its hills, and how enemies find their way through it
-- `src/view/`: drawing and sound
+- `src/view/`: drawing and sound. `rig.js` holds the soldiers' skeleton and movement
+- `models/`: the finished models, made by `tools/build_models.py`
 - `src/track/`: AR tracking and the preview without AR
 - `tools/`: local server, balance runs, experiments, aim replay
 
 `npm test` runs the tests, `npm run balance` the 200-mission balance check, and `npm run experiments` the design comparisons. None of them need an install. Add `?debug` to the address for frame rate and tracking details, or `?seed=5` to repeat a mission.
 
-To add an insertion method such as a parachute or truck, add an entry to `TRANSPORTS` in `src/sim/level.js`, a shape in `src/view/models.js` and its name to the craft list in `src/view/stage.js`, then use it in `MISSIONS`.
+To add an insertion method such as a parachute or truck, add an entry to `TRANSPORTS` in `src/sim/level.js`, a shape in `tools/build_models.py` and its name to the craft list in `src/view/stage.js`, then use it in `MISSIONS`.
+
+To rebuild the models after changing the script, run this with Blender 5.2:
+
+```
+blender --background --factory-startup --python-exit-code 1 --python tools/build_models.py -- models
+```
 
 Three.js is included in `vendor/` under its MIT licence.

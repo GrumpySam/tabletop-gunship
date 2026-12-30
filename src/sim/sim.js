@@ -1,6 +1,6 @@
 // Deterministic mission simulation. No rendering, no browser, no clock: same seed and inputs, same result.
 import { makeRng } from './rng.js';
-import { makeLevel, TRANSPORTS, MAP, PEAK, heightAt, flowField, downhill, canSee, isBlocked, cellOf, cellCentre } from './level.js';
+import { makeLevel, toLocal, toWorld, OBJECTIVE, TRANSPORTS, MAP, PEAK, heightAt, flowField, downhill, canSee, isBlocked, cellOf, cellCentre } from './level.js';
 import { Aimer } from './aim.js';
 
 export const DT = 1 / 60;
@@ -20,6 +20,7 @@ export class Sim {
     this.heading = 0; this.leg = 1; this.progress = 0; this.outcome = null;
     this.nextWave = tuning.director.first; this.lastAngle = 0; this.greeted = false; this.contact = false;
     this.mood = 'build'; this.pain = 0; this.easeUntil = 0; this.builtFrom = tuning.mission.insert; this.lastArmour = -99; this.lastAlive = tuning.squad.count;
+    this.shells = []; this.doorCool = 0; this.finale = null;
     this.trigger = false; this.flow = new Uint16Array(MAP.w * MAP.h); this.flowAt = -1;
     const { insert } = this.level;
     this.center = { x: insert.from[0], z: insert.from[1] };
@@ -51,7 +52,8 @@ export class Sim {
     this.mission(dt);
     this.moveSquad(dt);
     this.navigate();
-    this.director();
+    if (this.phase === 'hold' || this.phase === 'board') this.lastStand(dt); else this.director();
+    this.flyShells();
     for (const e of this.enemies) this.enemy(e, dt);
     this.enemies = this.enemies.filter((e) => e.hp > 0 && Math.hypot(e.x - this.center.x, e.z - this.center.z) < 300);
     this.flyRpgs(dt);
@@ -75,7 +77,7 @@ export class Sim {
       const t = clamp01(this.phaseTime / M.insert);
       this.drive(L.insert.from, L.insert.to, ease(t), L.insert.kind, 1 - ease(t));
       this.center.x = this.transport.x; this.center.z = this.transport.z;
-      if (t > 0.6 && !this.greeted) { this.greeted = true; this.spawnGroup(3, 0, 0, Math.atan2(L.route1[1][0] - L.insert.to[0], L.route1[1][1] - L.insert.to[1])); }
+      if (t > 0.6 && !this.greeted) { this.greeted = true; this.spawnGroup(3, 0, 0, Math.atan2(L.route1[4][0] - L.insert.to[0], L.route1[4][1] - L.insert.to[1])); }
       if (t >= 1) {
         for (const s of this.squad) { s.aboard = false; s.x = this.transport.x + this.rng.range(-2, 2); s.z = this.transport.z + this.rng.range(-2, 2); }
         this.path = [L.insert.to, ...L.route1]; this.leg = 1;
@@ -88,6 +90,7 @@ export class Sim {
         this.drive(L.insert.to, L.insert.from, t * t, L.insert.kind, t);
         if (t >= 1) this.transport.visible = false;
       }
+      if (this.phase === 'move2' && !this.detonated && this.phaseTime >= M.detonate) { this.detonated = true; this.emit('detonate', { x: OBJECTIVE.x, z: OBJECTIVE.z }); }
       if (this.walk(dt)) {
         if (this.phase === 'move1') this.setPhase('objective');
         else this.setPhase('hold');
@@ -131,7 +134,7 @@ export class Sim {
   moveSquad(dt) {
     const S = this.T.squad;
     const c = Math.cos(this.heading), s = Math.sin(this.heading);
-    const ring = this.phase === 'objective' || this.phase === 'hold'; // all-round defence while stationary
+    const planter = this.alive[0], ring = this.phase === 'objective' || this.phase === 'hold'; // all-round defence while stationary
     this.squad.forEach((m, i) => {
       if (m.aboard) { m.x = this.transport.x; m.z = this.transport.z; return; }
       if (!m.alive) return;
@@ -139,6 +142,7 @@ export class Sim {
       if (ring) { fx = Math.sin(out) * 7; fz = Math.cos(out) * 7; } else { fx += Math.sin(this.time * 0.35 + i * 2.1) * 0.7; fz += Math.cos(this.time * 0.27 + i * 1.3); }
       let tx = this.center.x + (fx * c + fz * s), tz = this.center.z + (-fx * s + fz * c);
       if (this.phase === 'board') { tx = this.transport.x; tz = this.transport.z; }
+      m.planting = this.phase === 'objective' && m === planter; if (m.planting) { tx = OBJECTIVE.x - 5; tz = OBJECTIVE.z - 1.5; }
       const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz);
       const v = Math.min(d / dt, S.speed * 1.7, d * 3 + 0.2);
       m.moving = d > 0.25;
@@ -149,6 +153,8 @@ export class Sim {
         if (!S.vs[e.type] || !e.sees || !this.inView(e.x, e.z)) continue;
         const r = Math.hypot(e.x - m.x, e.z - m.z); if (r < best) { best = r; target = e; }
       }
+      if (m.planting && !m.moving) { m.yaw = Math.atan2(OBJECTIVE.x - m.x, OBJECTIVE.z - m.z); m.crouch = true; return; }
+      m.target = target ? target.id : 0;
       if (target) m.yaw = Math.atan2(target.x - m.x, target.z - m.z); else if (m.moving) m.yaw = this.heading; else if (ring) m.yaw = out + this.heading;
       m.crouch = !m.moving && this.phase !== 'board';
       if (this.time >= m.rpgAt) this.fireRpg(m);
@@ -206,6 +212,43 @@ export class Sim {
     const men = Math.max(armour || soft ? 2 : D.group[0], Math.min(D.group[1], Math.floor(room - armour * D.cost.armour - soft * D.cost.soft), D.maxAlive - count));
     this.nextWave = this.rng.range(...D.gap); this.spawnGroup(men, soft, armour);
   }
+  // Hold until the pickup arrives: groups from all sides, vehicles on a timetable, mortars, then a charge.
+  lastStand(dt) {
+    const D = this.T.director, F = this.T.finale;
+    for (const p of this.pending) if (p.at <= this.time) this.place('soldier', p.x, p.z, 1.2);
+    this.pending = this.pending.filter((p) => p.at > this.time);
+    this.pain *= Math.exp(-dt / D.painFade);
+    const f = (this.finale ??= { next: 0.5, sent: 0, mortar: F.mortar.first, from: this.time }), t = this.time - f.from;
+    const count = this.enemies.length + this.pending.length, vehicles = this.enemies.filter((e) => e.type !== 'soldier').length;
+    if (f.sent < F.vehicles.length && t >= F.vehicles[f.sent][0]) { const kind = F.vehicles[f.sent][1]; if (vehicles < F.maxVehicles) this.spawnGroup(0, kind === 'soft' ? 1 : 0, kind === 'armour' ? 1 : 0); f.sent++; }
+    if (t >= f.next) {
+      f.next = t + this.rng.range(...F.gap);
+      if (count < F.maxAlive && this.pain < F.mercy) this.spawnGroup(Math.min(F.maxAlive - count, this.rng.int(...F.group)), 0, 0);
+    }
+    if (!f.rush && t >= F.rush) { f.rush = true; this.emit('rush'); }
+    if (t >= f.mortar && this.phase === 'hold') {
+      const M = F.mortar, a = this.rng.range(0, Math.PI * 2), r = this.rng.range(M.near, M.far); f.mortar = t + this.rng.range(...M.gap);
+      const x = this.center.x + Math.sin(a) * r, z = this.center.z + Math.cos(a) * r; this.shells.push({ x, z, at: this.time + M.warn }); this.emit('incoming', { x, z });
+    }
+    // Door guns or deck guns open up as the pickup comes in.
+    const G = F.doorGuns, tr = this.transport; this.doorCool -= dt;
+    if (tr.visible && this.doorCool <= 0) {
+      let best = G.range, e = null; for (const o of this.enemies) { if (o.type === 'armour' || o.hp <= 0 || !this.inView(o.x, o.z)) continue; const d = Math.hypot(o.x - tr.x, o.z - tr.z); if (d < best) { best = d; e = o; } }
+      if (e && this.inView(tr.x, tr.z)) {
+        this.doorCool = G.interval; const hit = this.rng.next() < G.accuracy, off = () => (hit ? 0 : this.rng.range(-3, 3));
+        this.emit('tracer', { from: { x: tr.x, y: Math.max(0, heightAt(tr.x, tr.z)) + tr.y + 3, z: tr.z }, to: { x: e.x + off(), y: heightAt(e.x, e.z) + 1, z: e.z + off() }, side: 'door' }); if (hit) this.hurtEnemy(e, G.damage, null);
+      }
+    }
+  }
+  flyShells() {
+    const M = this.T.finale.mortar; if (!this.shells.length) return;
+    this.shells = this.shells.filter((s) => {
+      if (this.time < s.at) return true; if (!this.inView(s.x, s.z)) return false;
+      this.emit('impact', { x: s.x, y: heightAt(s.x, s.z), z: s.z, weapon: 'mortar' });
+      for (const m of this.squad) { const r = Math.hypot(m.x - s.x, m.z - s.z); if (r < M.splash) this.hurtSquad(m, M.damage * (1 - (r / M.splash) * 0.6)); }
+      return false;
+    });
+  }
   openNear(x, z) {
     const outside = (p) => !this.inView(p[0], p[1]);
     for (let r = 0; r <= 4; r++) for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
@@ -218,9 +261,9 @@ export class Sim {
   // A doorway: open ground beside a building, out of the squad's sight.
   door(from, anywhere) {
     const [near, far] = this.T.director.doors, L = this.level;
-    const list = L.buildings.filter((b) => { const d = Math.hypot(b.x - from.x, b.z - from.z); return d > near && d < far && (anywhere || this.inView(b.x, b.z, 0.95)); });
+    const list = L.buildings.filter((b) => { const d = Math.hypot(b.x - from.x, b.z - from.z); return d > near && d < far && b.kind && (anywhere || this.inView(b.x, b.z, 0.95)); });
     for (let i = 0; i < 14 && list.length; i++) {
-      const b = list[this.rng.int(0, list.length - 1)], s = this.rng.int(0, 3), x = b.x + [b.hw + 4, -b.hw - 4, 0, 0][s], z = b.z + [0, 0, b.hd + 4, -b.hd - 4][s], c = cellOf(x, z);
+      const b = list[this.rng.int(0, list.length - 1)], s = this.rng.int(0, 3), [x, z] = toWorld(b, [b.hw + 4, -b.hw - 4, 0, 0][s], [0, 0, b.hd + 4, -b.hd - 4][s]), c = cellOf(x, z);
       if (c >= 0 && !L.block[c] && this.flow[c] < 120 && !canSee(L, x, z, from.x, from.z)) return [x, z];
     }
     return null;
@@ -269,13 +312,15 @@ export class Sim {
     const engaged = d < e.range && e.sees && this.inView(e.x, e.z, 0.9);
     if (engaged) e.sawAt = this.time;
     let vx = dx / d, vz = dz / d, speed = E.speed;
+    const rush = this.finale?.rush, standoff = rush ? this.T.finale.rushStandoff + (e.id % 5) * 4 : this.T.director.standoff + (e.id % 4) * 3;
     const foot = e.type === 'soldier', fleeing = foot && this.time < e.panic;
     // On foot: rush, stop, rush again.
-    if (foot && this.time > e.nextMove) { e.halt = !e.halt; e.nextMove = this.time + (e.halt ? this.rng.range(0.4, 1.3) : this.rng.range(2, 4.5)); }
+    if (foot && !rush && this.time > e.nextMove) { e.halt = !e.halt; e.nextMove = this.time + (e.halt ? this.rng.range(0.4, 1.3) : this.rng.range(2, 4.5)); }
     if (fleeing) { vx = e.fleeX; vz = e.fleeZ; speed *= 1.15; }
-    else if (engaged && foot && d < this.T.director.standoff) { vx = -vx + vz * 0.3 * e.strafe; vz = -vz - vx * 0.3 * e.strafe; speed *= 0.6; }
+    else if (engaged && foot && d < standoff) { vx = -vx + vz * 0.3 * e.strafe; vz = -vz - vx * 0.3 * e.strafe; speed *= 0.6; }
+    else if (engaged && rush && foot) { const w = 0.5 + (e.id % 3) * 0.35; [vx, vz] = [vx + vz * e.strafe * w, vz - vx * e.strafe * w]; speed *= 0.8; } // fan out and close in from the sides
     else if (engaged) { [vx, vz] = [vz * e.strafe, -vx * e.strafe]; speed *= e.type === 'soldier' ? 0.18 : 0.12; }
-    else { const next = downhill(this.level, this.flow, e.x, e.z); if (next) { vx = next[0] - e.x; vz = next[1] - e.z; const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l; } if (foot) { if (e.halt || this.time - (e.sawAt ?? -99) < 6) speed = 0; const lane = Math.sin(this.time * 0.6 + e.id * 2.4) * 0.35; [vx, vz] = [vx - vz * lane, vz + vx * lane]; } }
+    else { const next = downhill(this.level, this.flow, e.x, e.z); if (next) { vx = next[0] - e.x; vz = next[1] - e.z; const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l; } if (foot) { if (!rush && (e.halt || this.time - (e.sawAt ?? -99) < 6)) speed = 0;  const lane = Math.sin(this.time * 0.6 + e.id * 2.4) * 0.35 + ((e.id % 5) - 2) * 0.14; [vx, vz] = [vx - vz * lane, vz + vx * lane]; } }
     for (const o of this.enemies) {
       if (o === e) continue;
       const ox = e.x - o.x, oz = e.z - o.z, od = Math.hypot(ox, oz) || 0.01, need = E.radius + this.T.enemies[o.type].radius + 0.4;
@@ -286,8 +331,8 @@ export class Sim {
     if (!isBlocked(L, e.x + sx, e.z + sz)) { e.x += sx; e.z += sz; } else if (!isBlocked(L, e.x + sx, e.z)) e.x += sx; else if (!isBlocked(L, e.x, e.z + sz)) e.z += sz; else e.strafe *= -1;
     const face = engaged && !fleeing ? Math.atan2(dx, dz) : Math.atan2(vx, vz);
     e.yaw += Math.atan2(Math.sin(face - e.yaw), Math.cos(face - e.yaw)) * Math.min(1, dt * 5);
-    e.moving = fleeing || (!engaged && speed > 0) || (engaged && foot && d < this.T.director.standoff); e.crouch = foot && !e.moving;
-    e.cool -= dt;
+    e.moving = fleeing || (!engaged && speed > 0) || (engaged && foot && (rush || d < standoff)); e.crouch = foot && !e.moving;
+    e.cool -= dt; e.engaged = engaged; e.fleeing = fleeing;
     if (!engaged || fleeing || e.cool > 0) return;
     const targets = this.squad.filter((s) => s.alive && !s.aboard);
     if (!targets.length) return;
@@ -331,9 +376,10 @@ export class Sim {
       }
     }
     for (const b of this.level.buildings) {
-      if (Math.abs(b.x - this.center.x) - b.hw > this.half.x || Math.abs(b.z - this.center.z) - b.hd > this.half.z) continue;
+      const wide = b.hw + b.hd; if (Math.abs(b.x - this.center.x) - wide > this.half.x || Math.abs(b.z - this.center.z) - wide > this.half.z) continue;
+      const [ou, ov] = toLocal(b, o.x, o.z), bc = b.c ?? 1, bs = b.s ?? 0, du = d.x * bc - d.z * bs, dv = d.x * bs + d.z * bc;
       let near = 0, far = best;
-      for (const [p, v, lo, hi] of [[o.x, d.x, b.x - b.hw, b.x + b.hw], [o.y, d.y, b.y0, b.y1], [o.z, d.z, b.z - b.hd, b.z + b.hd]]) {
+      for (const [p, v, lo, hi] of [[ou, du, -b.hw, b.hw], [o.y, d.y, b.y0, b.y1], [ov, dv, -b.hd, b.hd]]) {
         if (Math.abs(v) < 1e-9) { if (p < lo || p > hi) { far = -1; break; } continue; }
         const a = (lo - p) / v, c = (hi - p) / v; near = Math.max(near, Math.min(a, c)); far = Math.min(far, Math.max(a, c)); if (near > far) break;
       }

@@ -33,7 +33,7 @@ export const TUNING = {
   // The director watches the fight and decides when, how many and what to send. Threat is counted in points.
   director: {
     first: 3, cost: { soldier: 1, soft: 3, armour: 5 },
-    threat: [8, 15],     // points it aims to keep on the map: squad in bad shape, squad in full health
+    threat: [6, 15],     // points it aims to keep on the map: squad in bad shape, squad in full health
     rampTime: 60,        // seconds to build from the low figure to the full one
     gap: [4, 7],         // shortest pause between groups
     group: [3, 5], maxAlive: 16, maxVehicles: 2,
@@ -43,9 +43,21 @@ export const TUNING = {
     softChance: 0.25, armourChance: 0.3, armourAfter: 45, armourGap: 35, armourHealth: 0.5, // no armour against a squad below half health
     spawnBeyondEdge: 14, doors: [85, 125], // infantry come out of buildings this far from the squad
     standoff: 58,        // soldiers fall back, still firing, when the squad gets closer than this
-    intensity: { move1: 1, objective: 1.15, move2: 1.1, hold: 1.2 },
+    intensity: { move1: 1, objective: 1.15, move2: 1.1 },
   },
-  mission: { insert: 14, plant: 38, hold: 26, transportLead: 11, board: 5, leave: 7 },
+  // The last stand at the pickup point. It replaces the director's usual pacing and does not back off.
+  finale: {
+    maxAlive: 24, maxVehicles: 3,
+    gap: [3, 4.4],       // pause between groups; each comes from a new direction
+    group: [4, 5],
+    vehicles: [[7, 'soft'], [15, 'armour'], [24, 'soft'], [31, 'armour'], [38, 'soft']], // seconds into the hold
+    rush: 28,            // from here soldiers stop holding back and charge
+    rushStandoff: 24,
+    mortar: { first: 5, gap: [1.7, 3.4], warn: 1.5, near: 9, far: 34, damage: 16, splash: 6 },
+    mercy: 230,          // recent damage above this skips a group
+    doorGuns: { interval: 0.11, damage: 16, accuracy: 0.4, range: 95 }, // the pickup covers the squad as it lands
+  },
+  mission: { insert: 14, plant: 38, detonate: 8, hold: 46, transportLead: 11, board: 5, leave: 7 },
   aim: { steadyTau: 0.045, // seconds of steadying per step of zoom, so magnified hand shake stays usable
     assistDeg: 1.2, smoothTau: 0.12 },
 };

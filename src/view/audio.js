@@ -1,6 +1,6 @@
 // Recorded effects and squad voices from /sounds. Until a file has loaded, a synthesised sound stands in. Threat sounds are panned to where the threat is relative to the camera.
-const TAKES = { cannon: 4, rocket: 3, blast: 3, rifle: 3, shout: 3 }, ONE = ['missile', 'big-blast', 'vehicle-blast', 'rpg', 'rotor'];
-export const LINES = ['contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'planted', 'pickup', 'aboard', 'spread'];
+const TAKES = { cannon: 4, rocket: 3, blast: 3, rifle: 3, shout: 3 }, ONE = ['missile', 'big-blast', 'vehicle-blast', 'rpg', 'rotor', 'mortar'];
+export const LINES = ['contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'planted', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound'];
 export class Audio {
   constructor() { this.last = {}; }
   start() {
@@ -42,10 +42,11 @@ export class Audio {
     if (e.type === 'fire' && !this.clip({ cannon: 'cannon', rockets: 'rocket', atgm: 'missile' }[e.weapon], e.weapon === 'cannon' ? 0.55 : 0.7)) e.weapon === 'cannon' ? this.burst(1300, 0.12, 0.5) : e.weapon === 'rockets' ? this.burst(3400, 0.4, 0.4) : this.burst(1700, 0.8, 0.55);
     // Impacts are heard a beat after they are seen, as they would be from altitude.
     if (e.type === 'impact' && e.weapon === 'cannon' && this.gate('ci', 90)) this.burst(700, 0.16, 0.3, pan);
-    if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { if (this.clip(e.weapon === 'atgm' ? 'big-blast' : 'blast', e.weapon === 'atgm' ? 1 : 0.7, pan, e.weapon === 'shell' ? 1.15 : 1)) return; this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
+    if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { if (this.clip(e.weapon === 'atgm' ? 'big-blast' : 'blast', e.weapon === 'atgm' ? 1 : 0.7, pan, e.weapon === 'shell' ? 1.15 : e.weapon === 'mortar' ? 0.85 : 1)) return; this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
     if (e.type === 'tracer' && this.gate('tr' + (e.side === 'squad'), 170) && !this.clip('rifle', e.side === 'squad' ? 0.2 : 0.14, pan, e.side === 'soft' ? 0.8 : 1)) this.burst(3200, 0.04, 0.06, pan);
     if (e.type === 'rpg') this.clip('rpg', 0.5, pan);
-    if (e.type === 'planted') this.clip('big-blast', 1);
+    if (e.type === 'detonate') { this.clip('big-blast', 1); setTimeout(() => this.clip('vehicle-blast', 0.9), 350); }
+    if (e.type === 'incoming' && !this.clip('mortar', 0.4, pan)) { const c = this.ctx; if (c) { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(420, t + 1.4); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.09, t + 1.2); g.gain.linearRampToValueAtTime(0.001, t + 1.45); o.connect(g).connect(this.out); o.start(t); o.stop(t + 1.5); } }
     if (e.type === 'kill' && e.kind !== 'soldier') setTimeout(() => this.clip('vehicle-blast', 0.8, pan), 200);
     if (e.type === 'panic' && this.gate('shout', 2600)) setTimeout(() => this.clip('shout', 0.28, pan), 250);
     if (e.type === 'dry') this.tone(180, 0.08, 0.25);

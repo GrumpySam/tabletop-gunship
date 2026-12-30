@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { runMission } from '../tools/run.mjs'; import { Sim, DT, halfExtents } from '../src/sim/sim.js'; import { TUNING } from '../src/tuning.js'; import { defaults, sanitise } from '../src/options.js'; import { MISSIONS, makeLevel, isBlocked, canSee, heightAt } from '../src/sim/level.js';
+import { runMission } from '../tools/run.mjs'; import { Sim, DT, halfExtents } from '../src/sim/sim.js'; import { TUNING } from '../src/tuning.js'; import { defaults, sanitise } from '../src/options.js'; import { MISSIONS, makeLevel, isBlocked, canSee, heightAt, toWorld } from '../src/sim/level.js';
 const fresh = (o = {}) => { const s = new Sim({ seed: 3, tuning: TUNING, options: { ...defaults(), ...o } }); while (s.phase === 'insert') s.step(null); s.enemies = []; s.nextWave = 1e9; s.level.props = []; s.level.buildings = []; s.level.block.fill(0); s.level.tall.fill(0); return s; };
 const down = (s, x, z, weapon, trigger = true) => ({ origin: { x, y: 60, z }, dir: { x: 0, y: -1, z: 0 }, weapon, trigger });
 const foe = (s, type, dx, dz) => { const e = { id: 9000 + s.enemies.length, type, x: s.center.x + dx, z: s.center.z + dz, yaw: 0, hp: TUNING.enemies[type].hp, cool: 99, range: 25, strafe: 1 }; s.enemies.push(e); return e; };
@@ -28,7 +28,7 @@ test('enemies keep to the streets and buildings block sight and fire', () => {
   const s = new Sim({ seed: 7, tuning: TUNING, options: defaults() }); let seen = 0;
   while (!s.outcome && s.time < 120) { s.step(null); for (const e of s.enemies) { seen++; assert.ok(!isBlocked(s.level, e.x, e.z)); } } assert.ok(seen > 0);
   const L = makeLevel('boatIn', 7), near = L.buildings.filter((b) => Math.abs(b.x) < 200 && b.z > -300); assert.ok(near.length > 40);
-  for (const b of near) assert.equal(canSee(L, b.x - b.hw - 4, b.z, b.x + b.hw + 4, b.z), false, `sees through ${b.x},${b.z}`);
+  for (const b of near) assert.equal(canSee(L, ...toWorld(b, -b.hw - 4, 0), ...toWorld(b, b.hw + 4, 0)), false, `sees through ${b.x},${b.z}`);
   const f = fresh(); f.level.buildings = [{ x: f.center.x + 20, z: f.center.z, hw: 6, hd: 6, y0: 0, y1: 30 }];
   const p = f.raycast({ x: f.center.x + 20, y: 60, z: f.center.z }, { x: 0, y: -1, z: 0 }); assert.ok(Math.abs(p.y - 30) < 0.01, 'rounds stop on the roof');
 });
@@ -60,3 +60,11 @@ test('the director backs off when the squad is hurt and presses when it is healt
   const s = new Sim({ seed: 2, tuning: TUNING, options: defaults() }); while (s.time < 30) { for (const m of s.squad) m.hp = 100; s.step(null); }
   s.hurtSquad(s.squad[0], 999); s.step(null); assert.equal(s.mood, 'ease'); const id = s.enemies.length + s.pending.length; for (let i = 0; i < 300; i++) { for (const m of s.squad) if (m.alive) m.hp = 100; s.step(null); } assert.ok(s.enemies.length + s.pending.length <= id, 'nobody new arrives while easing');
 });
+test('the pickup is the hardest fight: more enemies, both kinds of vehicle, mortars and a final rush', () => {
+  for (const mission of Object.keys(MISSIONS)) {
+    const s = new Sim({ seed: 4, tuning: TUNING, options: { ...defaults(), mission } }); let early = 0, late = 0; const seen = new Set();
+    while (!s.outcome && s.time < 400) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(null); s.pain = 0; const n = s.enemies.length; if (s.phase === 'hold') late = Math.max(late, n); else if (!s.finale) early = Math.max(early, n); for (const e of s.drain()) { if (e.weapon === 'mortar') seen.add('mortar'); if (e.type === 'rush') seen.add('rush'); if (e.type === 'contact' && s.finale) seen.add(e.kind); if (e.type === 'tracer' && e.side === 'door') seen.add('door'); if (e.type === 'detonate') seen.add('detonate'); } }
+    assert.equal(s.outcome, 'won'); assert.ok(late > early, `${late} against ${early}`); for (const k of ['mortar', 'rush', 'soft', 'armour', 'door', 'detonate']) assert.ok(seen.has(k), `${mission}: ${k}`);
+  }
+});
+test('rounds meet the walls of a building that stands at an angle', () => { const f = fresh(), yaw = Math.PI / 4; f.level.buildings = [{ x: f.center.x, z: f.center.z, c: Math.cos(yaw), s: Math.sin(yaw), hw: 10, hd: 2, y0: 0, y1: 30 }]; const at = (u, v) => { const [x, z] = toWorld(f.level.buildings[0], u, v); return f.raycast({ x, y: 60, z }, { x: 0, y: -1, z: 0 }).y; }; assert.ok(Math.abs(at(8, 0) - 30) < 0.01); assert.ok(at(0, 8) < 25); });

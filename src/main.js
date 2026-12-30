@@ -5,6 +5,7 @@ import { Sim, DT, halfExtents } from './sim/sim.js';
 import { Stage } from './view/stage.js';
 import { Audio } from './view/audio.js';
 import { Sight } from './view/sight.js';
+import { loadModels } from './view/models.js';
 import { Placement } from './placement.js';
 import { Recorder } from './recorder.js';
 import { FrameLog } from './framelog.js';
@@ -45,6 +46,7 @@ const savedPoses = () => $('save-record').hidden = !store.get('gunship.poses'); 
 async function begin(what, ar) {
   if (!ar && matchMedia('(pointer: coarse)').matches) await document.documentElement.requestFullscreen?.().catch(() => {});
   g.what = what; audio.start(); show(null);
+  try { await loadModels(); } catch (e) { goHome(); $('ar-note').textContent = `The models could not be loaded (${e.message}). Check the connection and try again.`; return; }
   tracker = ar ? new WebXRTracker(renderer, scene, camera, $('app')) : new DesktopTracker(renderer, scene, camera, $('look'));
   try { await tracker.start({ onFrame: frame, onPose: ({ tracked }) => { g.tracked = tracked; }, onEnd: goHome }); }
   catch (e) { goHome(); $('ar-note').textContent = `AR could not start (${e.name}). Check camera permission and that Google Play Services for AR is up to date.`; return; }
@@ -141,13 +143,14 @@ function finish() {
 let sayUntil = 0;
 function say(text, secs = 2.6, bad = false) { const c = $('callout'); if (c.textContent !== text || g.time > sayUntil) audio.radio(); c.textContent = text; c.className = bad ? 'on bad' : 'on'; sayUntil = g.time + secs; }
 function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = !play; $('bar').hidden = true; pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
-const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Move to the compound', null], objective: ['Planting the charge', 'Hold them off'], move2: ['Move to extraction', null], hold: ['Hold for pickup', 'Transport on its way'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
+const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Move to the compound', null], objective: ['Planting the charge', 'Hold them off'], move2: ['Move to extraction', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 function hud() {
   const [a, b] = TASK[sim.phase]; text('task', a);
   if (g.said !== sim.phase) { g.said = sim.phase; const line = { move1: 'landed', objective: 'objective', hold: 'pickup', leave: 'aboard' }[sim.phase]; if (line) audio.bark(line, 5); g.chatAt = g.time + 18; }
   if (g.time > (g.chatAt ?? 0)) { g.chatAt = g.time + 16 + Math.random() * 14; if (sim.phase === 'move1' || sim.phase === 'move2') audio.bark('spread'); }
   text('detail', b ?? `${Math.round(Math.hypot(sim.goal[0] - sim.center.x, sim.goal[1] - sim.center.z))} m to go${sim.contact ? ', slowed by contact' : ''}`);
+  if (sim.phase === 'hold' && g.barks?.length && sim.phaseTime > g.barks[0][0]) { const [, line] = g.barks.shift(); audio.bark(line, 4); if (line === 'inbound') say('Pickup inbound. Hold the line!', 3); }
   const M = TUNING.mission, p = sim.phase === 'objective' ? sim.progress : sim.phase === 'hold' ? sim.phaseTime / M.hold : 0;
   $('bar').hidden = !p; $('bar').firstElementChild.style.transform = `scaleX(${p})`;
   sim.squad.forEach((m, i) => { const el = $('pips').children[i]; el.style.setProperty('--hp', `${Math.max(0, m.hp)}%`); el.classList.toggle('out', !m.alive); });
@@ -179,6 +182,10 @@ function events() {
     if (e.type === 'ricochet') say('Rounds bouncing off armour', 1.4, true);
     if (e.type === 'overheat') say('Gun overheated', 1.6, true);
     if (e.type === 'planted') { audio.bark('planted', 5); say('Charge is set. Moving to pickup', 3); buzz(200); }
+    if (e.type === 'detonate') { say('Target destroyed', 2.4); g.kick = 16; buzz(220); }
+    if (e.type === 'phase' && e.phase === 'hold') { say('They are coming from everywhere. Danger close!', 4, true); g.barks = [[4, 'overrun'], [TUNING.mission.hold - TUNING.mission.transportLead + 1, 'inbound']]; }
+    if (e.type === 'rush') { audio.bark('charge', 4); say('They are charging! Give us everything', 3.4, true); }
+    if (e.type === 'impact' && e.weapon === 'mortar') { g.kick = Math.max(g.kick, 7); buzz(35); if (g.time > (g.mortarAt ?? 0)) { g.mortarAt = g.time + 14; say('Mortars on our position', 1.8, true); } }
     if (e.type === 'rpg') audio.bark('rpg', 2);
     // The first shots after a lull get a call. It never says where they came from.
     if (e.type === 'tracer') { if (e.side !== 'squad') { if (g.time - (g.shotAt ?? -99) > 14) audio.bark('contact', 2); else if (Math.random() < 0.01) audio.bark('fire'); g.shotAt = g.time; } else if (Math.random() < 0.006) audio.bark('mags'); }
@@ -218,3 +225,4 @@ function stress() {
   if (g.time > 45) { sim.finish('done'); }
 }
 if (query.has('debug')) window.game = { g, audio, sight: () => sight, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
+loadModels().catch(() => {}); // start early; begin() waits for it and reports any failure

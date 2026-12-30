@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Greybox WebXR AR game: support a special forces squad from a phone-sized attack helicopter.",
+  "description": "WebXR AR game: support a special forces squad from a phone-sized attack helicopter.",
   "scripts": {
     "start": "node tools/serve.mjs",
     "test": "node --test tests/*.test.mjs",
