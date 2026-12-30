@@ -13,7 +13,7 @@ export function synthetic(seed = 1, { wander = 0.55, tremor = 0.18, delay = 0.15
   }
   return { format: 'gunship-aim-1', source: 'SYNTHETIC', posture: 'none', rows };
 }
-export function replay(rec, mode, type = 'soldier', weapon = 'mg', k = TUNING.scale.span) {
+export function replay(rec, mode, type = 'soldier', weapon = 'cannon', k = TUNING.scale.span) {
   const E = TUNING.enemies[type], reach = TUNING.weapons[weapon].splash + E.radius * TUNING.scale.figure, aimer = new Aimer(mode, TUNING);
   const err = [], raws = [], outs = []; let hits = 0, prev = 0;
   for (const [t, ox, oy, oz, dx, dy, dz, tx, , tz] of rec.rows) {
@@ -27,7 +27,7 @@ export function replay(rec, mode, type = 'soldier', weapon = 'mg', k = TUNING.sc
   return { onTarget: hits / rec.rows.length, median: err[err.length >> 1], p90: err[Math.floor(err.length * 0.9)], lagMs: mode === 'smooth' ? Math.round(lag * 1000 * rec.rows.at(-1)[0] / rec.rows.length) : 0 };
 }
 export function report(rec) {
-  const out = [`Source: ${rec.source}, ${rec.posture}, ${rec.rows.length} frames`, '', '| Aiming | On target (infantry, 7.62) | Median error | Worst 10% error | Added lag |', '|---|---|---|---|---|'];
+  const out = [`Source: ${rec.source}, ${rec.posture}, ${rec.rows.length} frames`, '', '| Aiming | On target (infantry, autocannon) | Median error | Worst 10% error | Added lag |', '|---|---|---|---|---|'];
   for (const m of ['raw', 'smooth', 'assist']) { const r = replay(rec, m); out.push(`| ${m} | ${(r.onTarget * 100).toFixed(0)}% | ${r.median.toFixed(2)}° | ${r.p90.toFixed(2)}° | ${r.lagMs} ms |`); }
   return out.join('\n');
 }

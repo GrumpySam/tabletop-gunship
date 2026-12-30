@@ -27,6 +27,6 @@ Hand over the phone on the first screen and say only: "Keep the squad alive." Do
 | First weapon used on armour | | | |
 | Weapon used on armour the second time | | | |
 | Fired on the squad by mistake? | | | |
-| Noticed an enemy before it entered the area? How? | | | |
+| Lost sight of enemies behind buildings? Did they move to see? | | | |
 
-Pass: all three place the area, say where the squad is heading, and use a missile on armour by the second time.
+Pass: all three place the area, say where the squad is heading, and use the ATGM on armour by the second time.

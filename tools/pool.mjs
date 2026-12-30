@@ -34,6 +34,6 @@ function summarise(rs) {
   const mean = (a) => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null, sum = (k, g) => rs.reduce((x, r) => x + r.stats[k][g], 0);
   return { n, win: p, ci: [Math.max(0, mid - w), Math.min(1, mid + w)], winTime: mean(wins.map((r) => r.time)), survivors: mean(wins.map((r) => r.alive)),
     maxEnemies: Math.max(...rs.map((r) => r.maxEnemies)),
-    hitRate: Object.fromEntries(['mg', 'cannon', 'missile'].map((k) => [k, sum('shots', k) ? sum('hits', k) / sum('shots', k) : null])) };
+    hitRate: Object.fromEntries(['cannon', 'rockets', 'atgm'].map((k) => [k, sum('shots', k) ? sum('hits', k) / sum('shots', k) : null])) };
 }
 export const pct = (v) => v === null ? '-' : `${(v * 100).toFixed(0)}%`;

@@ -1,14 +1,16 @@
 # Tabletop Gunship
 
-A greybox AR game. Mark out a play area on a table or floor, and a special forces squad crosses it while the terrain slides beneath them. Your phone is the attack helicopter: move it to look around, and keep the squad alive.
+A greybox AR game. Mark out a play area on a table or floor, and a special forces squad crosses a hilly city while the terrain slides beneath them. Your phone is the attack helicopter: move it to look around, and keep the squad alive.
 
 All shapes, sounds and wording are original placeholders. The gunsight view takes its mood from gunship missions in military shooters, and uses no material from any of them.
 
 ## Play on an Android phone
 
+**Open https://grumpysam.github.io/tabletop-gunship/ in Chrome.** It updates by itself a minute or two after each push to `main`.
+
 You need Chrome on a phone that supports [Google Play Services for AR](https://developers.google.com/ar/devices).
 
-**From a computer over USB.** This works with a private repository.
+**From a computer over USB.** Use this to try changes before pushing them.
 
 1. On the phone, turn on Developer options, then USB debugging. Connect it by USB and accept the prompt.
 2. On the computer, start the game server:
@@ -22,8 +24,6 @@ You need Chrome on a phone that supports [Google Play Services for AR](https://d
 
 AR needs `https` or `localhost`, so opening the computer's network address on the phone will not work.
 
-**From GitHub Pages.** This needs a public repository or a paid GitHub plan, and the page itself is normally public. In the repository, open Settings, then Pages, and deploy from `main` and `/ (root)`. There is no build step.
-
 Then tap **Start in AR**, turn the phone sideways, and move it slowly over the surface until a marker appears. Set two corners along one edge, then the depth. **Use 1 m square** skips the corners.
 
 ## Controls
@@ -36,11 +36,11 @@ Then tap **Start in AR**, turn the phone sideways, and move it slowly over the s
 
 | Weapon | Use it on | Cost |
 |---|---|---|
-| 7.62 mm | Infantry | Overheats. Does nothing to armour |
-| 40 mm | Vehicles | 8 rounds, then a 5 second reload |
-| Missile | Armour | One shot, 11 second reload. Keep the crosshair on the target to steer it |
+| Autocannon | Infantry, and light damage to vehicles | Overheats. Does nothing to armour |
+| Rockets | Vehicles and groups | Unguided. Hold Fire to ripple all 12, then a 2.5 second reload |
+| ATGM | Armour | One shot, 5.5 second reload. Keep the crosshair on the target to steer it |
 
-Ticks on the weapon button show which weapons are ready. In the thermal view, your squad has rings and flashing strobes.
+Ticks on the weapon button show which weapons are ready. In the thermal view, your squad has rings and flashing strobes. Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see down the streets.
 
 ## iPhone
 
@@ -51,6 +51,7 @@ Safari on iPhone has no WebXR, so AR does not run there. **Play without AR** sho
 - `src/tuning.js`: every number that shapes the game
 - `src/options.js`: player choices and design comparisons
 - `src/sim/`: the mission, seeded and independent of the browser
+- `src/sim/level.js`: the city, its hills, and how enemies find their way through the streets
 - `src/view/`: drawing and sound
 - `src/track/`: AR tracking and the preview without AR
 - `tools/`: local server, balance runs, experiments, aim replay

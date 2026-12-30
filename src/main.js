@@ -20,7 +20,7 @@ renderer.setPixelRatio(Math.min(2, devicePixelRatio));
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.01, 30);
 const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1.5, 3, 1); scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8d88, 1.7), sun);
 const audio = new Audio(), log = new FrameLog();
-const g = { mode: 'home', what: 'mission', weapon: 'mg', trigger: false, acc: 0, kick: 0, paused: false, tracked: true };
+const g = { mode: 'home', what: 'mission', weapon: 'cannon', trigger: false, acc: 0, kick: 0, paused: false, tracked: true };
 let tracker, stage, sim, placement, recorder;
 
 // ---------- Home ----------
@@ -87,7 +87,7 @@ async function lockArea() {
   if (!tracker) return; g.anchored = !!anchored; launch();
 }
 function launch() {
-  clear(); g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.weapon = 'mg';
+  clear(); g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.weapon = 'cannon';
   const { size, position, quaternion } = g.area;
   if (g.what === 'record') { recorder = new Recorder($('posture').value); recorder.root.position.copy(position); recorder.root.quaternion.copy(quaternion); scene.add(recorder.root); recorder.fit(size); g.mode = 'record'; show('hud'); hudFor(false); return; }
   const { metresPerMetre, half } = halfExtents(size.x, size.z, options.scale, TUNING.scale);
@@ -132,13 +132,13 @@ function finish() {
   const rows = stress ? [] : [['Squad home', `${won ? sim.alive.length : 0} of ${sim.squad.length}`], ['Time', mm], ['Your kills', s.playerKills], ['Rounds on your own squad', s.friendlyHits]];
   if (f) rows.push(['Typical frame rate', `${f.medianFps} fps`], ['Slowest 5% of frames', `${f.p95ms} ms or more`]);
   if (stress) rows.push(['Frames over 33 ms', `${f?.slow ?? '-'}%`]);
-  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The charge is set and the squad is out.' : 'Armour needs missiles. The 40 mm stops vehicles before they reach the squad.'), table(rows)], [['Play again', launch, true], ['Move the play area', startPlacing], ['Quit', quit]]);
+  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The charge is set and the squad is out.' : 'Armour needs the ATGM. Ripple rockets into vehicles before they reach the squad.'), table(rows)], [['Play again', launch, true], ['Move the play area', startPlacing], ['Quit', quit]]);
 }
 
 // ---------- HUD ----------
 let sayUntil = 0;
 function say(text, secs = 2.6, bad = false) { const c = $('callout'); if (c.textContent !== text || g.time > sayUntil) audio.radio(); c.textContent = text; c.className = bad ? 'on bad' : 'on'; sayUntil = g.time + secs; }
-function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = !play; $('bar').hidden = true; pick('mg'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
+function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = !play; $('bar').hidden = true; pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
 const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Move to the compound', null], objective: ['Planting the charge', 'Hold them off'], move2: ['Move to extraction', null], hold: ['Hold for pickup', 'Transport on its way'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 function hud() {
@@ -154,20 +154,20 @@ function hud() {
   if (ap) { const o = stage.toSim(org, fwd).origin; text('s-range', `${Math.round(Math.hypot(ap.x - o.x, ap.y - o.y, ap.z - o.z))} m`); }
   g.kick *= 0.8; $('cross').style.setProperty('--kick', `${-g.kick}px`);
 }
-// Direction of a battlefield point as the player sees it from where they are standing.
+// Left-right position of a battlefield point as the player sees it, for panning sound.
 function side(x, z) {
   const d = new THREE.Vector3(x - sim.center.x, 0, z - sim.center.z).applyQuaternion(stage.root.quaternion), f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion); f.y = 0; if (f.lengthSq() < 0.01) f.set(0, 1, 0).applyQuaternion(camera.quaternion).setY(0); f.normalize();
   const ahead = d.dot(f), right = d.x * -f.z + d.z * f.x, l = Math.hypot(ahead, right) || 1;
-  return { name: Math.abs(ahead) > Math.abs(right) ? (ahead > 0 ? 'far side' : 'near side') : right > 0 ? 'right' : 'left', pan: Math.max(-1, Math.min(1, right / l)) };
+  return { pan: Math.max(-1, Math.min(1, right / l)) };
 }
 function events() {
-  const th = options.threats, buzz = (p) => { if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(p); };
+  const buzz = (p) => { if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(p); };
   for (const e of sim.drain()) {
     stage.handle(e); const s = e.x !== undefined ? side(e.x, e.z) : e.from ? side(e.from.x, e.from.z) : { pan: 0 };
-    if (e.type !== 'contact' || th === 'all' || th === 'sound') audio.event(e, s.pan);
-    if (e.type === 'contact' && (th === 'all' || th === 'callouts')) say(`${{ soldier: 'Foot mobiles', soft: 'Vehicle inbound', armour: 'Armour! Need a missile' }[e.kind]}, ${s.name}`, 2.6);
-    if (e.type === 'fire') { g.kick = { mg: 3, cannon: 11, missile: 16 }[e.weapon]; if (e.weapon !== 'mg') buzz(e.weapon === 'cannon' ? 25 : 60); else if (g.time > (g.buzzAt ?? 0)) { buzz(12); g.buzzAt = g.time + 0.12; } }
-    if (e.type === 'impact' && (e.weapon === 'cannon' || e.weapon === 'missile')) { g.kick = e.weapon === 'missile' ? 14 : 6; if (e.weapon === 'missile') buzz(120); }
+    audio.event(e, e.type === 'contact' ? 0 : s.pan); // contact calls never give away a direction
+    if (e.type === 'contact' && e.kind !== 'soldier') say(e.kind === 'armour' ? 'Armour inbound! Need an ATGM' : 'Vehicle inbound', 2.2);
+    if (e.type === 'fire') { g.kick = { cannon: 4, rockets: 9, atgm: 16 }[e.weapon]; if (e.weapon !== 'cannon') buzz(e.weapon === 'rockets' ? 22 : 60); else if (g.time > (g.buzzAt ?? 0)) { buzz(12); g.buzzAt = g.time + 0.12; } }
+    if (e.type === 'impact' && (e.weapon === 'rockets' || e.weapon === 'atgm')) { g.kick = e.weapon === 'atgm' ? 14 : 6; if (e.weapon === 'atgm') buzz(120); }
     if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') say(e.kind === 'armour' ? 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8);
     if (e.type === 'hit') g.hitUntil = g.time + 0.12;
     if (e.type === 'down') { say('Man down, man down', 3, true); buzz([80, 60, 80]); }
@@ -204,7 +204,7 @@ function frame(dt) {
 function stress() {
   for (const m of sim.squad) m.hp = 1e6; if (sim.phase === 'insert') sim.phaseTime = Math.max(sim.phaseTime, 13);
   if (sim.enemies.length < 38) sim.spawnGroup(5, 1, 1);
-  g.trigger = true; if (Math.floor(g.time) % 3 === 0) pick('cannon'); else pick('mg');
+  g.trigger = true; if (Math.floor(g.time) % 3 === 0) pick('rockets'); else pick('cannon');
   if (g.time > 45) { sim.finish('done'); }
 }
 if (query.has('debug')) window.game = { g, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
