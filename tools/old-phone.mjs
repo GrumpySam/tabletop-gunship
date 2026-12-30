@@ -29,6 +29,7 @@ const script = await session(port, [], async (call, run) => {
   return { script: +((b.TaskDuration - a.TaskDuration) * 1000 / frames).toFixed(1), fps: Math.round(frames / (b.Timestamp - a.Timestamp)) };
 });
 const g = await session(port + 1, ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'], (call, run) => run(`const{bench}=await import('/tools/frame-bench.js');let q=null;try{q=(await import('/src/view/quality.js')).LEVELS[${level}]}catch{}return bench(game,{width:1170,height:540,frames:8,level:q})`));
+if (Math.min(g.cannon.tris, g.atgm.tris) < 10000) { console.log('BROKEN: the village was not drawn, so the graphics numbers mean nothing.', JSON.stringify(g)); process.exit(2); }
 const rows = [['Script, one frame', script.script, TARGET.script, 'ms'], ['Graphics, autocannon view', g.cannon.total, TARGET.graphics, 'ms'], ['Graphics, ATGM view', g.atgm.total, TARGET.graphics, 'ms'], ['Most draws', Math.max(g.cannon.calls, g.atgm.calls), TARGET.calls, ''], ['Most triangles', Math.max(g.cannon.tris, g.atgm.tris), TARGET.tris, '']];
 console.log(`Old phone stand-in: processor ${slow}x slower, picture ${g.picture}, quality level ${level}. Loop ran at ${script.fps} fps.`); for (const [name, got, max, unit] of rows) console.log(`${got <= max ? 'ok  ' : 'OVER'} ${name}: ${got} ${unit} (limit ${max})`);
 process.exit(rows.every(([, got, max]) => got <= max) ? 0 : 1);

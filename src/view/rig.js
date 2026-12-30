@@ -48,15 +48,20 @@ const keyed = (keys) => (t) => {
 const FACE = { p: [0.05, 0.13, 0.35], pr: [1.5, 0.25, 0.1], sp: [0.02, 0.1, 0], hd: [1.25, 0.6], gun: [-0.55, 0.05, 1.0, 0, 1.1, 1.5], fl: [0.24, 0.08, -0.45, 1.5], fr: [-0.16, 0.08, -0.3, 1.4], kl: [0.7, -0.3, 0.3], kr: [-1, -0.2, 0.2], hl: [0.5, 0.05, 1.15], hr: [-0.4, 0.05, 0.75], hold: [0] };
 const BACK = { p: [0, 0.13, -0.45], pr: [-1.5, -0.2, 0], sp: [-0.03, 0.1, 0.1], hd: [-1.3, 0.5], gun: [0.6, 0.05, -0.5, 0, 0.6, 1.5], fl: [0.22, 0.09, 0.36, -0.9], fr: [-0.2, 0.12, 0.05, -0.4], kl: [0.3, 1, 0], kr: [-0.5, 1, 0], hl: [0.62, 0.05, -0.8], hr: [-0.5, 0.06, -0.55], hold: [0] };
 const AIM = { p: [0, 0.85, 0], pr: [0, 0.25, 0], sp: [0.14, 0.1, 0], hd: [0.05, -0.35], gun: [-0.09, 1.38, 0.24, 0.05, 0, 0] };
+const KNEEL = { p: [0, 0.5, -0.05], pr: [0.05, 0.2, 0], sp: [0.16, 0.05, 0], hd: [0.03, -0.2], gun: [-0.09, 1.03, 0.22, 0.02, 0, 0], fl: [0.14, 0.1, 0.3, 0], fr: [-0.13, 0.11, -0.43, 1.0], kr: [-0.1, -1, 0.65] };
 // Thrown through the air: limbs loose, the whole body turning over once before it lands.
 const LOOSE = { p: [0, 0.95, 0], pr: [-0.3, 0.3, 0.2], sp: [-0.35, 0.3, 0.2], hd: [-0.4, 0.2], gun: [0.85, 1.5, 0.4, 1, 1, 1], fl: [0.42, 0.35, 0.35, -0.3], fr: [-0.3, 0.25, -0.4, 0.6], hl: [0.75, 1.7, -0.1], hr: [-0.7, 1.3, 0.35], hold: [0] };
 const LOOSE2 = { ...LOOSE, pr: [0.2, -0.2, -0.2], sp: [0.3, -0.3, -0.2], hd: [0.5, -0.3], fl: [0.3, 0.3, -0.3, 0.5], fr: [-0.42, 0.45, 0.4, -0.3], hl: [0.7, 1.2, 0.4], hr: [-0.75, 1.75, 0] };
 const turned = (axis, turns, from, to, lift = 0) => (t, pose) => { const k = smooth(Math.max(0, Math.min(1, (t - from) / (to - from)))), a = turns * Math.PI * 2 * k, p = V(...pose.p); return about(p.clone().add(V(0, lift * Math.sin(Math.PI * k), 0)), M().makeRotationAxis(axis, a), p); };
 const X = V(1, 0, 0), Y = V(0, 1, 0);
 export const CLIPS = {
-  walk: { n: 32, stride: 1.36, f: gait(1.36, 0.62, 0.1, 0, (t) => ({ p: [wave(t) * 0.02, 0.84 + wave(t, 2, 0.1) * 0.018, 0], pr: [0.05, wave(t, 1, 0.25) * 0.09, wave(t) * 0.03], sp: [0.13, wave(t, 1, 0.75) * 0.13, 0], hd: [0.02, wave(t, 1) * 0.12], gun: [-0.06 + wave(t) * 0.012, 1.15 + wave(t, 2) * 0.012, 0.25, 0.42, 0.55, 0] })) },
-  stalk: { n: 32, stride: 1.2, f: gait(1.2, 0.64, 0.08, 0, (t) => ({ p: [wave(t) * 0.015, 0.76 + wave(t, 2, 0.1) * 0.012, 0], pr: [0.1, wave(t, 1, 0.25) * 0.06, 0], sp: [0.2, 0.12, 0], hd: [0.05, -0.12], gun: [-0.09, 1.27 + wave(t, 2) * 0.008, 0.28, 0.05, 0, 0] })) },
-  run: { n: 28, stride: 2.35, f: gait(2.35, 0.36, 0.24, 0.12, (t) => ({ p: [0, 0.86 + wave(t, 2, 0.18) * 0.045, 0], pr: [0.16, wave(t, 1, 0.25) * 0.16, wave(t) * 0.05], sp: [0.22, wave(t, 1, 0.75) * 0.3, 0], hd: [0, 0], gun: [-0.03 + wave(t) * 0.05, 1.13 + wave(t, 2) * 0.03, 0.28, 0.1, 0.95 + wave(t, 1, 0.75) * 0.18, -0.2] })) },
+  walk: { n: 32, stride: 1.05, f: gait(1.05, 0.62, 0.1, 0, (t) => ({ p: [wave(t) * 0.02, 0.84 + wave(t, 2, 0.1) * 0.018, 0], pr: [0.05, wave(t, 1, 0.25) * 0.09, wave(t) * 0.03], sp: [0.13, wave(t, 1, 0.75) * 0.13, 0], hd: [0.02, wave(t, 1) * 0.12], gun: [-0.06 + wave(t) * 0.012, 1.15 + wave(t, 2) * 0.012, 0.25, 0.42, 0.55, 0] })) },
+  stalk: { n: 32, stride: 0.95, f: gait(0.95, 0.64, 0.08, 0, (t) => ({ p: [wave(t) * 0.015, 0.76 + wave(t, 2, 0.1) * 0.012, 0], pr: [0.1, wave(t, 1, 0.25) * 0.06, 0], sp: [0.2, 0.12, 0], hd: [0.05, -0.12], gun: [-0.09, 1.27 + wave(t, 2) * 0.008, 0.28, 0.05, 0, 0] })) },
+  run: { n: 32, stride: 1.8, f: gait(1.8, 0.36, 0.27, 0.16, (t) => ({ p: [0, 0.86 + wave(t, 2, 0.18) * 0.045, 0], pr: [0.16, wave(t, 1, 0.25) * 0.16, wave(t) * 0.05], sp: [0.22, wave(t, 1, 0.75) * 0.3, 0], hd: [0, 0], gun: [-0.03 + wave(t) * 0.05, 1.13 + wave(t, 2) * 0.03, 0.28, 0.1, 0.95 + wave(t, 1, 0.75) * 0.18, -0.2] })) },
+  // Sprinting between cover: low, leaning well forward, knees high, rifle across the chest.
+  dash: { n: 32, stride: 1.9, f: gait(1.9, 0.33, 0.33, 0.2, (t) => ({ p: [wave(t) * 0.015, 0.76 + wave(t, 2, 0.18) * 0.055, 0.04], pr: [0.34, wave(t, 1, 0.25) * 0.2, wave(t) * 0.07], sp: [0.42, wave(t, 1, 0.75) * 0.36, 0], hd: [-0.42, wave(t, 1, 0.25) * 0.1], gun: [-0.02 + wave(t) * 0.07, 1.0 + wave(t, 2) * 0.045, 0.42, 0.3, 1.05 + wave(t, 1, 0.75) * 0.26, -0.3] })) },
+  // Changing magazine: the left hand goes down to the pouch and back up to the rifle.
+  reload: { n: 40, once: 1.7, f: keyed([[0, KNEEL], [0.14, { ...KNEEL, gun: [-0.05, 0.98, 0.2, -0.45, 0.35, 0.5], hd: [0.4, 0] }], [0.36, { ...KNEEL, gun: [-0.05, 0.96, 0.2, -0.5, 0.35, 0.55], hd: [0.5, 0.15], hl: [0.24, 0.62, 0.1], hr: [-0.09, 0.9, 0.19], hold: [0] }], [0.6, { ...KNEEL, gun: [-0.05, 0.98, 0.2, -0.5, 0.35, 0.55], hd: [0.45, 0], hl: [0.03, 0.88, 0.3], hr: [-0.09, 0.92, 0.19], hold: [0.1] }], [0.72, { ...KNEEL, gun: [-0.05, 1.02, 0.2, -0.4, 0.3, 0.4], hd: [0.3, 0] }], [1, KNEEL]]) },
   aim: { n: 24, f: (t) => ({ ...AIM, p: [0, 0.85 + wave(t) * 0.004, 0], fl: [0.13, 0.1, 0.24, 0], fr: [-0.15, 0.1, -0.22, 0.12] }) },
   kneel: { n: 24, f: (t) => ({ p: [0, 0.5 + wave(t) * 0.004, -0.05], pr: [0.05, 0.2, 0], sp: [0.16, 0.05, 0], hd: [0.03, -0.2], gun: [-0.09, 1.03 + wave(t) * 0.005, 0.22, 0.02, 0, 0], fl: [0.14, 0.1, 0.3, 0], fr: [-0.13, 0.11, -0.43, 1.0], kr: [-0.1, -1, 0.65] }) },
   prone: { n: 16, f: (t) => ({ p: [0, 0.15, -0.3], pr: [1.48, 0, 0], sp: [-0.28 + wave(t) * 0.006, 0, 0], hd: [0.02, 0], gun: [-0.08, 0.34, 0.62, 0.02, 0, 0], fl: [0.3, 0.09, -1.05, 1.35], fr: [-0.24, 0.09, -1.08, 1.35], kl: [0.5, -1, 0], kr: [-0.5, -1, 0] }) },
@@ -76,6 +81,11 @@ export const CLIPS = {
 export const FRAMES = Object.values(CLIPS).reduce((n, c) => n + c.n, 0);
 // phase: 0 to 1 through the clip.
 export const frameOf = (clip, phase) => { const c = CLIPS[clip]; return c.start + (c.once ? Math.round(Math.min(1, phase) * (c.n - 1)) : Math.floor((((phase % 1) + 1) % 1) * c.n) % c.n); };
+// The same, but as a pair of neighbouring frames and how far it is between them.
+export function framesOf(clip, phase) {
+  const c = CLIPS[clip]; if (c.once) { const p = Math.max(0, Math.min(1, phase)) * (c.n - 1), i = Math.min(c.n - 2, Math.floor(p)); return [c.start + i, c.start + i + 1, p - i]; }
+  const p = (((phase % 1) + 1) % 1) * c.n, i = Math.floor(p) % c.n; return [c.start + i, c.start + (i + 1) % c.n, p - Math.floor(p)];
+}
 export function bones(clip, t) { const pose = clip.f(t), out = solve(pose); if (!clip.whole) return out; const g = clip.whole(t, { ...BASE, ...pose }); return out.map((m) => g.clone().multiply(m)); }
 let texture;
 export function rigTexture() {

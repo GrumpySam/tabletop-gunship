@@ -25,6 +25,11 @@ export class Audio {
     const b = this.clips?.[TAKES[name] ? `${name}-${1 + Math.floor(Math.random() * TAKES[name])}` : name]; if (!b) return false;
     const c = this.ctx, s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = rate * (0.95 + Math.random() * 0.1); g.gain.value = vol; s.connect(g).connect(this.at(pan)); s.start(); return true;
   }
+  // The autocannon. Shots are placed on an even beat by the sound clock, because frames are not evenly spaced.
+  gun() {
+    const b = this.clips?.['cannon-1']; if (!b) return false; const c = this.ctx, now = c.currentTime, beat = 0.05, next = (this.gunAt ?? -9) + beat, t = next > now - 0.04 && next < now + 0.09 ? Math.max(next, now) : now + 0.012;
+    this.gunAt = t; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = 1.12 + Math.random() * 0.03; g.gain.setValueAtTime(0.42, t); g.gain.exponentialRampToValueAtTime(0.02, t + 0.3); s.connect(g).connect(this.out); s.start(t); s.stop(t + 0.31); return true;
+  }
   // One voice at a time. A more important line cuts off a less important one.
   bark(line, rank = 1) {
     const b = this.clips?.['v-' + line]; if (!b) return false; const c = this.ctx, t = c.currentTime;
@@ -44,9 +49,10 @@ export class Audio {
     if (e.type === 'lob' && e.kind === 'launcher') this.burst(520, 0.14, 0.35, pan);
     if (e.type === 'smoke') this.burst(2600, 0.9, 0.12, pan);
     if (e.type === 'crush' && this.gate('cr', 120)) this.burst(e.kind === 'fence' || e.kind === 'bush' ? 1500 : 480, 0.35, e.kind === 'fence' ? 0.18 : 0.4, pan);
+    if (e.type === 'fire' && e.weapon === 'cannon' && this.gun()) return;
     if (e.type === 'fire' && !this.clip({ cannon: 'cannon', rockets: 'rocket', atgm: 'missile' }[e.weapon], e.weapon === 'cannon' ? 0.55 : 0.7)) e.weapon === 'cannon' ? this.burst(1300, 0.12, 0.5) : e.weapon === 'rockets' ? this.burst(3400, 0.4, 0.4) : this.burst(1700, 0.8, 0.55);
     // Impacts are heard a beat after they are seen, as they would be from altitude.
-    if (e.type === 'impact' && e.weapon === 'cannon' && this.gate('ci', 130)) this.burst(700, 0.16, 0.3, pan);
+    if (e.type === 'impact' && e.weapon === 'cannon' && this.gate('ci', 200)) this.burst(700, 0.16, 0.3, pan);
     if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { if (this.clip(e.weapon === 'atgm' ? 'big-blast' : 'blast', e.weapon === 'atgm' ? 1 : 0.7, pan, e.weapon === 'shell' ? 1.15 : e.weapon === 'mortar' ? 0.85 : 1)) return; this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
     if (e.type === 'tracer' && this.gate('tr' + (e.gun ?? e.side === 'squad'), e.gun === 'saw' ? 95 : 170) && !this.clip('rifle', e.gun === 'saw' ? 0.26 : e.side === 'squad' ? 0.2 : 0.14, pan, e.side === 'soft' ? 0.8 : e.gun === 'saw' ? 0.88 : 1)) this.burst(3200, 0.04, 0.06, pan);
     if (e.type === 'rpg') this.clip('rpg', 0.5, pan);

@@ -6,7 +6,7 @@ export const TUNING = {
     figure: 2,           // people and vehicles are drawn (and hit) this much larger than life
   },
   squad: {
-    count: 6, hp: 100, speed: 3.6, contactSpeed: 0.6, contactRange: 60,
+    count: 6, hp: 100, speed: 4.2, dash: 2.05, contactSpeed: 0.6, contactRange: 60,
     range: 85, damage: 8, interval: 0.95, accuracy: 0.105,
     regen: 1.2, regenDelay: 5, friendlyFire: 0.35,
     vs: { soldier: 1, soft: 0.35, armour: 0 },
@@ -23,14 +23,14 @@ export const TUNING = {
     rpg: { carriers: [1, 4], rounds: 6, wait: 14, cooldown: 16, range: 105, damage: 210, accuracy: 0.75, speed: 75 },
   },
   enemies: {
-    soldier: { hp: 30,  speed: 6.4, range: 84, damage: 5.5, interval: 1.5,  accuracy: 0.40, radius: 0.8, height: 1.8, splash: 0 },
+    soldier: { hp: 30,  speed: 8.4, range: 84, damage: 5.5, interval: 1.5,  accuracy: 0.40, radius: 0.8, height: 1.8, splash: 0 },
     soft:    { hp: 60,  speed: 9.5, range: 92, damage: 8,   interval: 0.55, accuracy: 0.30, radius: 1.9, height: 2.2, splash: 0 },
     armour:  { hp: 600, speed: 6,   range: 105, damage: 34,  interval: 3.4,  accuracy: 0.55, radius: 2.5, height: 2.6, splash: 3 },
   },
   weapons: {
     // Hold to fire. Overheats.
-    cannon:  { label: 'Autocannon', role: 'Infantry', zoom: 3.6, interval: 0.09, damage: 31, splash: 1.5, spread: 0.7, speed: 880, realSpeed: 880,
-               heatPerShot: 0.03, cool: 0.24, homing: { radius: 5, rate: 14 }, vs: { soldier: 1, soft: 0.4, armour: 0 } },
+    cannon:  { label: 'Autocannon', role: 'Infantry', zoom: 3.6, interval: 0.05, damage: 17, splash: 0.7, spread: 0.8, assist: 0.35, speed: 880, realSpeed: 880,
+               heatPerShot: 0.015, cool: 0.24, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, soft: 0.6, armour: 0 } },
     // homing: rounds drift towards an enemy within `radius` metres of where they were aimed, at `rate` metres a second.
     // One rocket, then a reload.
     rockets: { label: 'Rockets', role: 'Vehicles', zoom: 2.8, interval: 0.13, damage: 62, splash: 7.5, spread: 3, speed: 420, realSpeed: 700,
@@ -51,6 +51,19 @@ export const TUNING = {
     ease: [5, 8],       // how long it backs off; longer when the squad is hurt
     softChance: 0.25, armourChance: 0.3, armourAfter: 45, armourGap: 35, armourHealth: 0.5, // no armour against a squad below half health
     spawnBeyondEdge: 14, doors: [85, 125], // infantry come out of buildings this far from the squad
+    // A share of infantry walk in from the edge of the map. Now and then several groups come at once from evenly spread directions.
+    edgeShare: 0.55, surround: { chance: 0.3, after: 45, gap: 50, groups: 3, men: [2, 3] },
+    // While the squad is on the move, most groups do not attack at once. ambush: wait beside the route ahead, holding fire.
+    // stalk: circle round out of range, then wait on the flank. The rest probe. Being shot at, or the squad coming near, springs
+    // the whole group. Planting the charge and waiting for the pickup rouse everyone.
+    plans: { ambush: 0.35, stalk: 0.35, ahead: [60, 95], aside: [14, 30], ring: 98, spring: { ambush: 50, stalk: 68 }, patience: [14, 26], rouse: 2.5 },
+    // Every group splits up. base: a few stay together and lay down fire. push: work forward. flank: swing wide around the squad.
+    // space: metres kept from others. standoff: how near they come (added to the figure below). hold, dash: seconds between moves. pace: shots.
+    roles: {
+      base:  { space: 3,  standoff: 6,   hold: [2.6, 5],   dash: [0.5, 0.9], pace: 0.8, fan: 0.5 },
+      push:  { space: 8,  standoff: -22, hold: [1, 2.2],   dash: [0.8, 1.5], pace: 1.1, fan: 0.25 },
+      flank: { space: 11, standoff: -10, hold: [0.7, 1.5], dash: [1.3, 2.4], pace: 1.1, fan: 1.5, arc: [0.9, 1.9] }, // arc: how far round, in radians
+    },
     standoff: 58,        // soldiers fall back, still firing, when the squad gets closer than this
     intensity: { move1: 1, objective: 1.15, move2: 1.1 },
   },
@@ -60,6 +73,7 @@ export const TUNING = {
     gap: [3, 4.4],       // pause between groups; each comes from a new direction
     group: [4, 5],
     vehicles: [[7, 'soft'], [15, 'armour'], [24, 'soft'], [31, 'armour'], [38, 'soft']], // seconds into the hold
+    ring: { at: [1, 27], groups: 5, men: 3 }, // closes in from every side at once, at the start and again for the charge
     rush: 28,            // from here soldiers stop holding back and charge
     rushStandoff: 24,
     mortar: { first: 5, gap: [1.7, 3.4], warn: 1.5, near: 9, far: 34, damage: 16, splash: 6 },
@@ -67,6 +81,6 @@ export const TUNING = {
     doorGuns: { interval: 0.11, damage: 16, accuracy: 0.4, range: 95 }, // the pickup covers the squad as it lands
   },
   mission: { insert: 14, plant: 38, detonate: 8, hold: 46, transportLead: 11, board: 5, leave: 7 },
-  aim: { steadyTau: 0.045, // seconds of steadying per step of zoom, so magnified hand shake stays usable
+  aim: { steadyTau: 0.045, quickDeg: 0.35, // seconds of steadying per step of zoom; it lets go as the phone turns further than quickDeg from the view
     assistDeg: 1.2, smoothTau: 0.12 },
 };

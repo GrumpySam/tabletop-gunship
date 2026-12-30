@@ -42,7 +42,7 @@ Then tap **Start in AR**, turn the phone sideways, and move it slowly over the s
 
 Ticks on the weapon button show which weapons are ready. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
 
-All rounds lean slightly towards an enemy close to where you aimed, to make up for hand shake.
+Rockets and missiles lean slightly towards an enemy close to where you aimed, to make up for hand shake. The autocannon fires 20 rounds a second and barely does.
 
 Your squad is marked by flashing strobes. Two of them carry rocket launchers, with six rockets between them. They leave each vehicle to you for 14 seconds before firing on it, and call out when the rockets are gone. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy.
 
@@ -51,6 +51,8 @@ The pickup is a last stand: groups close in from all sides with vehicles and mor
 In a firefight the squad takes cover and splits into two teams. One holds and fires while the other dashes past it, one soldier at a time. One soldier carries a machine gun and one a 40 mm grenade launcher. All of them have hand grenades, and the squad shares smoke that hides whoever is behind it. All the grenades are on long cooldowns, set in `src/tuning.js`.
 
 Armour flattens walls, small trees, poles and fences. Cars only get through fences and bushes, and drive round the rest. Houses and big trees stop both.
+
+Enemies come out of buildings and in from the edges of the map, sometimes from several sides at once. Each group splits up: some hold and lay down fire, some push closer, some swing round the flank. While the squad is moving, many wait in ambush or circle to a flank first. They all attack when the charge is being planted and during the wait for pickup.
 
 Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
 

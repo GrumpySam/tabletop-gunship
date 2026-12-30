@@ -1,6 +1,7 @@
 // Real surface tracking through WebXR (Chrome on ARCore phones).
 // Another tracker (for example one for iPhone) only has to match this class's methods.
 import * as THREE from '../../vendor/three.module.js';
+import { Clock } from './clock.js';
 export class WebXRTracker {
   static async supported() { try { return !!(await navigator.xr?.isSessionSupported('immersive-ar')); } catch { return false; } }
   constructor(renderer, scene, camera, overlay) { Object.assign(this, { renderer, scene, camera, overlay }); this.kind = 'ar'; this.last = null; this.hitM = new THREE.Matrix4(); this.pose = new THREE.Matrix4(); }
@@ -13,12 +14,14 @@ export class WebXRTracker {
       await xr.setSession(session);
       this.source = await session.requestHitTestSource({ space: await session.requestReferenceSpace('viewer') });
     } catch (e) { await session.end().catch(() => {}); throw e; }
-    let last = null;
+    const clock = this.clock = new Clock(); let good = -1e9;
     this.renderer.setAnimationLoop((t, frame) => {
-      const dt = last === null ? 0 : Math.min(0.1, (t - last) / 1000); last = t;
+      // The browser's ordinary screen refresh also calls this, without an AR frame. Those calls must not touch the clock:
+      // the time they used up was lost, and the whole game ran in slow motion.
       if (!frame) return;
+      const dt = clock.tick(t);
       const ref = xr.getReferenceSpace(), pose = frame.getViewerPose(ref);
-      const tracked = !!pose && !pose.emulatedPosition && session.visibilityState === 'visible';
+      if (pose && !pose.emulatedPosition) good = clock.last; const tracked = !!pose && clock.last - good < 400 && session.visibilityState === 'visible'; // a frame or two without a fix should not stop the game
       if (pose) { this.camera.matrixAutoUpdate = false; this.camera.matrix.fromArray(pose.transform.matrix); this.camera.matrix.decompose(this.camera.position, this.camera.quaternion, this.camera.scale); this.camera.matrixWorld.copy(this.camera.matrix); }
       this.result = this.source ? frame.getHitTestResults(this.source)[0] ?? null : null; const hp = this.result?.getPose(ref);
       this.point = null; if (hp) { this.hitM.fromArray(hp.transform.matrix); if (this.hitM.elements[5] > 0.9) this.point = new THREE.Vector3().setFromMatrixPosition(this.hitM); }

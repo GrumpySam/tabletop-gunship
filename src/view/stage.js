@@ -2,7 +2,7 @@
 // the world slides beneath it, and shaders discard anything outside the play area.
 import * as THREE from '../../vendor/three.module.js';
 import { COLOR, build, coarse, geometry, heat } from './models.js';
-import { CLIPS, bones, frameOf, rigTexture } from './rig.js';
+import { CLIPS, framesOf, bones, frameOf, rigTexture } from './rig.js';
 import { coastAt, COMPOUND, OBJECTIVE, heightAt, noise, ROAD, ROADS, FIELDS, MAP, STEP, footprint, toWorld } from '../sim/level.js';
 import { makeRng } from '../sim/rng.js';
 import { Puffs, send } from './puffs.js';
@@ -249,7 +249,8 @@ export class Stage {
   }
   handle(ev) {
     const P = this.puffs;
-    if (ev.type === 'struck') { const e = this.sim.enemies.find((o) => o.id === ev.id), dx = ev.x - ev.at.x, dz = ev.z - ev.at.z, l = Math.hypot(dx, dz) || 1; if (e?.look) e.look.hitAt = this.time; this.splash(ev.x, ev.z, dx / l, dz / l, 0.9, 5); }
+    if (ev.type === 'struck') { const e = this.sim.enemies.find((o) => o.id === ev.id), dx = ev.x - ev.at.x, dz = ev.z - ev.at.z, l = Math.hypot(dx, dz) || 1; if (e?.look && this.time - (e.look.hitAt ?? -9) > 0.35) e.look.hitAt = this.time; this.splash(ev.x, ev.z, dx / l, dz / l, 0.9, 5); }
+    if (ev.type === 'tracer' && ev.id !== undefined) { const o = (ev.side === 'squad' ? this.sim.squad : this.sim.enemies).find((q) => q.id === ev.id); if (o?.look) o.look.shotAt = this.time; }
     if (ev.type === 'tracer') { // start at the muzzle, with a flash
       const { from: a, to: b } = ev, l = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1, r = { armour: 10, soft: 3.4, door: 3 }[ev.side] ?? 1.7, y = { armour: 0.6, soft: 0.3 }[ev.side] ?? 0.2, from = { x: a.x + (b.x - a.x) / l * r, y: a.y + (b.y - a.y) / l * r + y, z: a.z + (b.z - a.z) / l * r }, big = ev.side === 'armour';
       this.tracers.push({ ...ev, from, age: 0, life: 0.14 }); if (!this.sim.inView(from.x, from.z)) return; P.add(from.x, from.y, from.z, { r: big ? [2, 4.6] : [0.75, 0.45], life: big ? 0.16 : 0.055 }); this.lamp(from.x, from.y, from.z, big ? 3 : 0.7, big ? 26 : 7, big ? 0.14 : 0.05); if (big) P.smoke(from.x, from.y - 1, from.z, 5, 1.2, 5, 2, 0.45, 0.85);
@@ -259,7 +260,7 @@ export class Stage {
     if (ev.type === 'phase' && ev.phase === 'hold') this.marker = { x: this.sim.transport.x, next: 0 };
     if (ev.type === 'impact') {
       const { x, y, z } = ev;
-      if (ev.weapon === 'cannon') { P.flash(x, y, z, 1.1, 0.08); P.sparks(x, y, z, 5, 10, 0.26, 0.45); P.smoke(x, y, z, 1, 0.4, 1.5, 0.8, 0.45, 0.88); this.scar(x, y, z, 0.35); }
+      if (ev.weapon === 'cannon') { P.flash(x, y, z, 0.55, 0.05); P.sparks(x, y, z, 2, 9, 0.17, 0.35); if ((this.hits = (this.hits ?? 0) + 1) % 2) { P.smoke(x, y, z, 1, 0.35, 1.3, 0.8, 0.4, 0.72); this.scar(x, y, z, 0.3); } }
       else if (ev.weapon === 'atgm') { this.last = { x, z, at: this.time }; this.lamp(x, y + 7, z, 7, 75, 0.75);
         P.flash(x, y, z, 30, 0.45); P.sparks(x, y, z, 40, 42, 1, 1.6); P.smoke(x, y, z, 7, 11, 25, 2.2, 0.85, 1, 0.45); P.smoke(x, y, z, 10, 13, 32, 6.5, 0.5, 0.85, 0.7); this.scar(x, y, z, 4.5); this.boom = 1;
       } else { this.lamp(x, y + 3, z, 3.6, 34, 0.3); const s = ev.weapon === 'shell' ? 0.7 : ev.weapon === 'mortar' ? 1.15 : 1; if (ev.weapon === 'mortar') { P.sparks(x, y, z, 16, 30, 0.8, 1.3); P.smoke(x, y, z, 5, 2, 9, 3.4, 0.6, 0.72, 0.25); } this.last = { x, z, at: this.time }; P.flash(x, y, z, 7.5 * s, 0.18); P.sparks(x, y, z, 14, 24, 0.5, 0.9); P.smoke(x, y, z, 3, 2, 7 * s, 2.6, 0.5, 0.9); this.scar(x, y, z, 1.8 * s); }
@@ -314,14 +315,19 @@ export class Stage {
     const figure = (kind, x, y, z, yaw, a, b, mix, twist, glow = 1) => { const i = n[kind] ?? 0, im = P[kind]; if (i >= im.cap || !this.seen(x, y + 2, z, 4 * f)) return; n[kind] = i + 1; this.put(im, i, x, y, z, yaw, f); im.setColorAt(i, col.setScalar(glow)); im.anim.setXYZW(i, a, b, mix, twist); im.part.setX(i, 0); };
     // Picks a clip from what the simulation says a soldier is doing, and keeps the feet in step with the ground.
     const person = (kind, e) => {
-      const A = (e.look ??= { x: e.x, z: e.z, leg: e.yaw, clip: 'aim', was: 0, mix: 1, step: Math.random(), pace: 0, idle: Math.random() }), dx = e.x - A.x, dz = e.z - A.z, d = Math.hypot(dx, dz); A.x = e.x; A.z = e.z;
+      const A = (e.look ??= { x: e.x, z: e.z, leg: e.yaw, clip: 'aim', was: 0, mix: 1, step: Math.random(), pace: 0, idle: Math.random(), yaw: e.yaw, reload: this.time + 4 + Math.random() * 9 }), dx = e.x - A.x, dz = e.z - A.z, d = Math.hypot(dx, dz); A.x = e.x; A.z = e.z;
       A.pace += ((dt > 0 ? d / dt : 0) - A.pace) * Math.min(1, dt * 8); const moving = e.moving && A.pace > 0.45, friend = kind === 'squad', fighting = friend ? !!e.target : e.engaged && !e.fleeing;
-      let clip = this.time - (A.hitAt ?? -9) < 0.3 ? 'hit' : !moving && S.time - (e.throwAt ?? -9) < 0.75 ? 'throw' : e.planting && !moving ? 'plant' : moving ? (A.pace > (friend ? 5 : 4.2) ? 'run' : fighting ? 'stalk' : friend ? 'walk' : A.pace > 2.6 ? 'run' : 'stalk') : friend && ((S.phase === 'hold' && !e.post && e.id % 3 === 0) || (S.bound && !e.post?.q && e.id !== 3)) ? 'prone' : e.id % 3 === 1 && !friend ? 'aim' : 'kneel';
-      const C = CLIPS[clip]; let want = e.yaw, back = 1; if (C.stride) { if (d > 1e-4) want = Math.atan2(dx, dz); if (clip !== 'run' && Math.abs(wrap(want - e.yaw)) > 1.75) { want += Math.PI; back = -1; } if (d < 1e-4) want = A.leg; }
-      A.leg += wrap(want - A.leg) * Math.min(1, dt * 7); if (C.stride) A.step += back * d / (C.stride * f); A.idle += dt * 0.35;
-      if (clip !== A.clip) { A.was = A.now ?? frameOf(A.clip, 0); A.clip = clip; A.mix = 0; } A.mix = Math.min(1, A.mix + dt / (clip === 'prone' ? 0.45 : 0.22)); A.now = frameOf(clip, clip === 'hit' ? (this.time - A.hitAt) / C.once : clip === 'throw' ? (S.time - e.throwAt) / C.once : C.stride ? A.step : A.idle);
-      figure(kind, e.x, heightAt(e.x, e.z), e.z, A.leg, A.was, A.now, A.mix * A.mix * (3 - 2 * A.mix), clip === 'run' || clip === 'prone' || clip === 'plant' ? 0 : clamp(wrap(e.yaw - A.leg), -1.25, 1.25));
-      if (clip === 'run' && Math.random() < dt * 5 && S.inView(e.x, e.z)) this.puffs.add(e.x, heightAt(e.x, e.z) + 0.3, e.z, { vy: 0.7, r: [0.35, 1.3], life: 0.7, alpha: 0.22, shade: [0.62, 0.5] });
+      let clip = this.time - (A.hitAt ?? -9) < 0.3 ? 'hit' : !moving && S.time - (e.throwAt ?? -9) < 0.75 ? 'throw' : e.planting && !moving ? 'plant' : moving ? (A.pace > (friend ? 5 : 4.2) ? (S.contact || !friend && e.seen ? 'dash' : 'run') : fighting ? 'stalk' : friend ? 'walk' : A.pace > 2.6 ? 'run' : 'stalk') : friend && ((S.phase === 'hold' && !e.post && e.id % 3 === 0) || (S.bound && !e.post?.q && e.id !== 3)) ? 'prone' : e.id % 3 === 1 && !friend ? 'aim' : 'kneel';
+      if (clip === 'kneel' || A.reloading) { if (!A.reloading && fighting && this.time > A.reload) A.reloading = this.time; if (A.reloading) { if (moving || clip === 'hit' || this.time - A.reloading > CLIPS.reload.once) { A.reloading = 0; A.reload = this.time + 7 + Math.random() * 9; } else clip = 'reload'; } }
+      const C = CLIPS[clip]; let want = e.yaw, back = 1; if (C.stride) { if (d > 1e-4) want = Math.atan2(dx, dz); if (clip !== 'run' && clip !== 'dash' && Math.abs(wrap(want - e.yaw)) > 1.75) { want += Math.PI; back = -1; } if (d < 1e-4) want = A.leg; }
+      A.leg += wrap(want - A.leg) * Math.min(1, dt * 11); A.yaw += wrap(e.yaw - A.yaw) * Math.min(1, dt * 12); if (C.stride) A.step += back * d / (C.stride * f); A.idle += dt * 0.35;
+      if (clip !== A.clip) { A.was = A.now ?? frameOf(A.clip, 0); A.clip = clip; A.mix = 0; } A.mix = Math.min(1, A.mix + dt / (clip === 'prone' ? 0.4 : clip === 'hit' ? 0.06 : 0.16)); const ph = clip === 'hit' ? (this.time - A.hitAt) / C.once : clip === 'throw' ? (S.time - e.throwAt) / C.once : clip === 'reload' ? (this.time - A.reloading) / C.once : C.stride ? A.step : A.idle; A.now = frameOf(clip, ph);
+      // Changing pose blends from the old one. After that the blend smooths the steps between stored frames.
+      let fa = A.was, fb = A.now, fm = A.mix * A.mix * (3 - 2 * A.mix); if (A.mix >= 1) [fa, fb, fm] = framesOf(clip, ph);
+      // Recoil rocks the shooter back. With nothing to shoot at, the squad keeps looking around.
+      const rock = moving ? 0 : 0.2 * Math.max(0, 1 - (this.time - (A.shotAt ?? -9)) / 0.09), scan = friend && !fighting && !moving ? Math.sin(this.time * 0.8 + e.id * 1.9) * 0.55 : 0;
+      figure(kind, e.x - Math.sin(A.yaw) * rock, heightAt(e.x, e.z), e.z - Math.cos(A.yaw) * rock, A.leg, fa, fb, fm, clip === 'run' || clip === 'dash' || clip === 'reload' || clip === 'prone' || clip === 'plant' ? 0 : clamp(wrap(A.yaw - A.leg) + scan, -1.25, 1.25));
+      if ((clip === 'run' || clip === 'dash') && Math.random() < dt * 5 && S.inView(e.x, e.z)) this.puffs.add(e.x, heightAt(e.x, e.z) + 0.3, e.z, { vy: 0.7, r: [0.35, 1.3], life: 0.7, alpha: 0.22, shade: [0.62, 0.5] });
     };
     // Vehicles lie on the slope and turn their guns separately from the hull.
     const vehicle = (type, x, z, hull, gun, glow, { lift = 0, wreck = null } = {}) => {

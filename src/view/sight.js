@@ -51,19 +51,22 @@ export class Sight {
   }
   set(now) { const redo = now.samples !== this.now.samples; this.now = now; if (redo) this.makeTarget(); }
   // Follow the phone, steadied more the further the sight is zoomed in. Rounds use this same direction.
-  track(dt, camera, want, steadyTau) {
+  // aim: { steadyTau, quickDeg }. Small movements are hand shake and are smoothed; a real turn is followed at once.
+  track(dt, camera, want, aim) {
     this.zoom = Math.abs(want - this.zoom) < 0.01 ? want : this.zoom + (want - this.zoom) * (1 - Math.exp(-dt / 0.06));
     camera.matrixWorld.decompose(this.p, this.q, this.s); this.dt = dt; this.time = (this.time + dt) % 600;
-    const tau = steadyTau * (this.zoom - 1), k = this.fresh || tau < 1e-3 ? 1 : 1 - Math.exp(-dt / tau); this.fresh = false;
-    this.pos.lerp(this.p, k); this.quat.slerp(this.q, k); this.flash *= Math.exp(-dt / 0.5);
+    const off = this.quat.angleTo(this.q) * 57.3 / aim.quickDeg, tau = aim.steadyTau * (this.zoom - 1) / (1 + off * off), k = this.fresh || tau < 1e-3 ? 1 : 1 - Math.exp(-dt / tau); this.fresh = false;
+    this.shake = (this.shake ?? 0) * Math.exp(-dt / 0.07); this.pos.lerp(this.p, k); this.quat.slerp(this.q, k); this.flash *= Math.exp(-dt / 0.5);
   }
+  // Recoil and blasts shake the picture, not the aim. n: screen pixels, on a 400 pixel high screen.
+  jolt(n) { this.shake = Math.min(12, Math.max(this.shake ?? 0, n)); }
   run(mat, to) { this.sheet.material = mat; this.renderer.setRenderTarget(to); this.renderer.render(this.flat, this.eye); }
   shrink(from, to, first) { const n = this.pass.down.uniforms; n.tMap.value = from.texture; n.uPx.value.set(1 / from.width, 1 / from.height); n.uFirst.value = first; this.run(this.pass.down, to); }
   // Call once per frame, just before the normal render. Returns true when the sight covers the whole screen.
   draw(camera, hide) {
     const a = Math.max(0, Math.min(1, (this.zoom - 1.02) / 0.4)); this.quad.visible = false; if (a <= 0) return false;
     const r = this.renderer, xrCam = r.xr.isPresenting ? r.xr.getCamera().cameras[0] : null, lens = xrCam ?? camera;
-    this.cam.projectionMatrix.copy(lens.projectionMatrix); const e = this.cam.projectionMatrix.elements; e[0] *= this.zoom; e[5] *= this.zoom; this.cam.projectionMatrixInverse.copy(this.cam.projectionMatrix).invert();
+    this.cam.projectionMatrix.copy(lens.projectionMatrix); const e = this.cam.projectionMatrix.elements; e[0] *= this.zoom; e[5] *= this.zoom; if (this.shake > 0.05) { e[8] += (Math.random() - 0.5) * this.shake / 400; e[9] += (Math.random() - 0.3) * this.shake / 200; } this.cam.projectionMatrixInverse.copy(this.cam.projectionMatrix).invert();
     this.cam.matrixWorld.compose(this.pos, this.quat, this.s.set(1, 1, 1)); this.cam.matrixWorldInverse.copy(this.cam.matrixWorld).invert();
     const v = xrCam?.viewport; if (v) this.size.set(v.z, v.w); else r.getDrawingBufferSize(this.size); const f = Math.min(1, this.now.px / Math.max(this.size.x, this.size.y)), w = Math.max(4, Math.round(this.size.x * f)), h = Math.max(4, Math.round(this.size.y * f)), n = this.mat.uniforms;
     if (this.target.width !== w || this.target.height !== h) { this.target.setSize(w, h); n.uPx.value.set(1 / w, 1 / h); this.quarter.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); this.wide.setSize(Math.max(2, w >> 4), Math.max(2, h >> 4)); }

@@ -28,6 +28,16 @@ test('the squad leaves vehicles to the gunship at first, and has six rockets in 
   for (let seed = 1; seed <= 6; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }); let n = 0; while (!s.outcome && s.time < 400) { s.step(null); for (const m of s.squad) { m.alive = true; m.hp = 100; } for (const p of s.rpgs) assert.ok(s.time - p.target.spotAt >= G.wait - 0.01); for (const e of s.drain()) if (e.type === 'rpg') { n++; assert.equal(e.left, G.rounds - n); if (!e.left) last++; } } most = Math.max(most, n); assert.ok(n <= 6); }
   assert.ok(most === 6 && last > 0, `most fired: ${most}`);
 });
+test('the autocannon fires on a perfectly even beat', () => { const s = fresh(), at = []; for (let i = 0; i < 180; i++) { s.step(down(s, 40, 40, 'cannon')); for (const e of s.drain()) if (e.type === 'fire') at.push(i); } const gaps = new Set(at.slice(1).map((t, i) => t - at[i])); assert.deepEqual([...gaps], [3]); });
+test('groups split up: some hold, some push closer, some swing round the side', () => {
+  const far = { base: [], push: [], flank: [] }, swing = { base: [], flank: [] }, near = [];
+  for (let seed = 1; seed <= 4; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }); while (s.phase !== 'objective' && s.time < 200) { s.step(null); for (const m of s.squad) m.hp = 100; } s.enemies = []; s.pending = [];
+    for (const b of [0.8, 2.4, 4]) { s.nextWave = 1e9; s.enemies = []; s.spawnGroup(6, 0, 0, null, b); for (const m of s.squad) m.range = 0; const born = new Map(); for (let i = 0; i < 60 * 45; i++) { s.phaseTime = 0; for (const m of s.squad) { m.hp = 100; m.cool = 9; m.rpgAt = 1e9; } s.fragAt = 1e9; for (const e of s.enemies) e.hp = 30; s.step(null); s.enemies = s.enemies.filter((e) => e.role); }
+      for (const e of s.enemies) { const d = Math.hypot(e.x - s.center.x, e.z - s.center.z), a = Math.atan2(e.x - s.center.x, e.z - s.center.z) - e.bearing; far[e.role].push(d); swing[e.role]?.push(Math.abs(Math.atan2(Math.sin(a), Math.cos(a)))); near.push(Math.min(...s.enemies.filter((o) => o !== e).map((o) => Math.hypot(o.x - e.x, o.z - e.z)))); } } }
+  const mean = (l) => l.reduce((a, b) => a + b, 0) / l.length; console.log('distance', mean(far.base), mean(far.push), mean(far.flank), 'swing', mean(swing.base), mean(swing.flank), 'nearest', mean(near));
+  assert.ok(mean(far.push) < mean(far.base) - 10); assert.ok(mean(swing.flank) > mean(swing.base) + 0.4); assert.ok(mean(near) > 4);
+});
+test('the last stand is attacked from every side at once', () => { let sectors = 0, runs = 0; for (let seed = 1; seed <= 6; seed++) { const s = new Sim({ seed, tuning: TUNING, options: { ...defaults(), mission: 'boatIn' } }); while (!s.outcome && !(s.phase === 'hold' && s.phaseTime > 9)) { s.step(null); for (const m of s.squad) { m.alive = true; m.hp = 1e5; } } assert.ok(s.enemies.length <= 34); sectors += new Set(s.enemies.map((e) => Math.floor((Math.atan2(e.x - s.center.x, e.z - s.center.z) + Math.PI) / (Math.PI / 3)))).size; runs++; } assert.ok(sectors / runs >= 4, `${sectors / runs} of 6 directions`); });
 test('routes and landing points stay clear of buildings', () => { for (const m of Object.keys(MISSIONS)) for (let seed = 1; seed <= 20; seed++) { const L = makeLevel(m, seed); for (const line of [L.route1, L.route2]) for (let k = 1; k < line.length; k++) for (let t = 0; t <= 1; t += 0.05) { const x = line[k - 1][0] + (line[k][0] - line[k - 1][0]) * t, z = line[k - 1][1] + (line[k][1] - line[k - 1][1]) * t; assert.ok(!isBlocked(L, x, z), `${m} seed ${seed} blocked at ${x},${z}`); } } });
 test('enemies keep to the streets and buildings block sight and fire', () => {
   const s = new Sim({ seed: 7, tuning: TUNING, options: defaults() }); let seen = 0;
@@ -127,4 +137,20 @@ test('picture quality drops on a slow phone, stops once smooth, and goes back up
 test('the performance report lists each part of the mission in plain text', async () => {
   const { FrameLog } = await import('../src/framelog.js'), l = new FrameLog(); for (let i = 0; i < 100; i++) l.part('Last stand', i < 90 ? 1 / 30 : 0.05, 4, 6, 20); l.note('level 3 at 9 s');
   const r = l.report([['Device', 'Test phone']]); assert.match(r, /Device: Test phone/); assert.match(r, /Last stand: 30 \| 50 ms \| 10% \| 4\.0 \| 6\.0 \| 20/); assert.match(r, /level 3 at 9 s/); l.reset(); assert.match(l.report([]), /Quality changes: none/);
+});
+test('the game keeps real time even when the timestamps that come with frames run slow', async () => {
+  const { Clock } = await import('../src/track/clock.js'), { makeRng } = await import('../src/sim/rng.js'), rng = makeRng(4);
+  for (const ms of [8.3, 15, 33.3]) { let t = 0, sum = 0; const c = new Clock(() => t); c.tick(0); for (let i = 1; i < 900; i++) { t += ms * rng.range(0.6, 1.4); sum += c.tick(i * ms / 2); } assert.ok(Math.abs(sum * 1000 / t - 1) < 0.005, `${ms}: ${sum * 1000 / t}`); assert.ok(Math.abs(c.stamps / c.real - 0.5) < 0.02); }
+});
+test('enemies bide their time while the squad moves, and all attack at the charge and the pickup', () => {
+  let waited = 0, moving = 0, late = 0, tense = 0, plans = new Set(); for (let seed = 1; seed <= 8; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }); while (!s.outcome && s.time < 300) { s.step(null); for (const m of s.squad) { m.alive = true; m.hp = 100; } if (s.time % 0.5 > DT) continue; for (const e of s.enemies) { if (e.type !== 'soldier') continue; if (e.plan) { plans.add(e.plan); assert.ok(!e.engaged); } if (s.phase.startsWith('move')) { moving++; waited += !!e.plan; } else if (s.tense && s.phaseTime > 3) { tense++; late += !!e.plan; } } } }
+  assert.equal(late, 0); assert.equal(plans.size, 2); assert.ok(waited / moving > 0.15 && waited / moving < 0.8, `holding back ${waited / moving}`); console.log('holding back', waited / moving);
+});
+test('screen refreshes between AR frames do not eat game time', async () => {
+  const { WebXRTracker } = await import('../src/track/webxr.js'); let loop, t = 0; const real = performance.now, nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const session = { visibilityState: 'visible', addEventListener() {}, requestReferenceSpace: async () => ({}), requestHitTestSource: async () => null, end: async () => {} }, xr = { setReferenceSpaceType() {}, setFramebufferScaleFactor() {}, setSession: async () => {}, getReferenceSpace: () => ({}) };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { xr: { requestSession: async () => session } } }); performance.now = () => t;
+  try { let sum = 0; const tr = new WebXRTracker({ xr, setAnimationLoop: (f) => { loop = f; }, render() {} }, {}, {}, { addEventListener() {}, removeEventListener() {} }); await tr.start({ onFrame: (dt) => { sum += dt; }, onPose() {}, onEnd() {} });
+    for (let i = 0; i < 600; i++) { t += 8.3; loop(t, i % 4 === 0 ? { getViewerPose: () => null } : undefined); } assert.ok(Math.abs(sum * 1000 / t - 1) < 0.02, `${sum * 1000 / t}`);
+  } finally { performance.now = real; Object.defineProperty(globalThis, 'navigator', nav); }
 });

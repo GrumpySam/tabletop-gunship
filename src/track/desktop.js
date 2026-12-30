@@ -1,5 +1,6 @@
 // Preview without AR: a virtual phone over a virtual table. Drag to look, WASD/QE to move.
 import * as THREE from '../../vendor/three.module.js';
+import { Clock } from './clock.js';
 export class DesktopTracker {
   constructor(renderer, scene, camera, surface) {
     Object.assign(this, { renderer, scene, camera, surface }); this.kind = 'preview'; this.gain = 1; this.keys = new Set(); this.yaw = 0; this.pitch = -0.8; this.pos = new THREE.Vector3(0, 0.78, 0.8); this.on = [];
@@ -15,9 +16,9 @@ export class DesktopTracker {
     listen(window, 'pointerup', (e) => { if (drag?.id === e.pointerId) drag = null; }); listen(window, 'pointercancel', () => { drag = null; });
     listen(window, 'keydown', (e) => this.keys.add(e.code)); listen(window, 'keyup', (e) => this.keys.delete(e.code)); listen(window, 'blur', () => this.keys.clear());
     listen(window, 'resize', () => this.resize()); this.resize();
-    let last = null;
+    const clock = this.clock = new Clock();
     this.renderer.setAnimationLoop((t) => {
-      const dt = last === null ? 0 : Math.min(0.1, (t - last) / 1000); last = t;
+      const dt = clock.tick(t);
       if (!this.override) {
         const k = (c) => this.keys.has(c) ? 1 : 0, f = k('KeyW') - k('KeyS'), r = k('KeyD') - k('KeyA'), s = 0.7 * dt;
         this.pos.x += (-Math.sin(this.yaw) * f + Math.cos(this.yaw) * r) * s; this.pos.z += (-Math.cos(this.yaw) * f - Math.sin(this.yaw) * r) * s; this.pos.y = Math.max(0.12, this.pos.y + (k('KeyE') - k('KeyQ')) * s);

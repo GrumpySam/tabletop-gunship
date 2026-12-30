@@ -12,6 +12,7 @@ import { Recorder } from './recorder.js';
 import { FrameLog } from './framelog.js';
 import { DesktopTracker } from './track/desktop.js';
 import { WebXRTracker } from './track/webxr.js';
+import * as between from './view/between.js';
 
 const $ = (id) => document.getElementById(id);
 const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
@@ -24,7 +25,7 @@ renderer.setPixelRatio(Math.min(phone ? 1.25 : 2, devicePixelRatio));
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.01, 30);
 const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1.5, 3, 1); const sky = new THREE.HemisphereLight(0xffffff, 0x8a8d88, 1.7); scene.add(sky, sun);
 const audio = new Audio(), log = new FrameLog();
-const g = { mode: 'home', what: 'mission', weapon: 'cannon', trigger: false, acc: 0, kick: 0, paused: false, tracked: true };
+const g = { mode: 'home', what: 'mission', weapon: 'cannon', trigger: false, acc: 0, paused: false, tracked: true };
 let tracker, stage, sight, sim, placement, recorder;
 
 // ---------- Home ----------
@@ -92,7 +93,7 @@ async function lockArea() {
   if (!tracker) return; g.anchored = !!anchored; launch();
 }
 function launch() {
-  clear(); g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.outAt = 0; g.hudAt = 0; g.statsAt = 0; g.weapon = 'cannon'; tracker.rest?.();
+  clear(); g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.real = 0; g.lost = 0; g.outAt = 0; g.hudAt = 0; g.statsAt = 0; g.weapon = 'cannon'; tracker.rest?.();
   const { size, position, quaternion } = g.area;
   if (g.what === 'record') { recorder = new Recorder($('posture').value); recorder.root.position.copy(position); recorder.root.quaternion.copy(quaternion); scene.add(recorder.root); recorder.fit(size); g.mode = 'record'; show('hud'); hudFor(false); return; }
   const { metresPerMetre, half } = halfExtents(size.x, size.z, options.scale, TUNING.scale);
@@ -132,7 +133,7 @@ const para = (t) => { const p = document.createElement('p'); p.textContent = t; 
 // The report stays on this device until the player copies it.
 function perfReport() {
   const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), chip = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), model = navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? 'unknown', chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '?';
-  const report = log.report([['Mode', tracker?.kind === 'ar' ? 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Device', phoneModel || model], ['Browser', `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m`]]);
+  const report = log.report([['Mode', tracker?.kind === 'ar' ? 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ['Device', phoneModel || model], ['Browser', `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m`]]);
   store.set('gunship.report', report); return report;
 }
 // Android hides the model from the ordinary browser name, but hands it over when asked.
@@ -177,10 +178,9 @@ function hud() {
   sim.squad.forEach((m, i) => { const el = $('pips').children[i]; css(el, '--hp', `${Math.round(Math.max(0, m.hp))}%`); el.classList.toggle('out', !m.alive); });
   for (const k of WKEYS) { const w = sim.weapons[k], W = TUNING.weapons[k], ready = W.heatPerShot ? 1 - w.heat : w.reload > 0 ? 1 - w.reload / W.reload : w.ammo / W.mag; const wait = w.locked || w.reload > 0; wbtn.querySelector('span').children[WKEYS.indexOf(k)].classList.toggle('off', wait); if (k === g.weapon) { css(wbtn.querySelector('u'), 'transform', `scaleX(${ready.toFixed(2)})`); wbtn.classList.toggle('wait', wait); } }
   const ap = sim.aimPoint, near = (list, r) => ap && list.some((e) => Math.hypot(e.x - ap.x, e.z - ap.z) < r);
-  const cls = near(sim.alive.filter((m) => !m.aboard), TUNING.weapons[g.weapon].splash) ? 'friend' : near(sim.enemies, 2.6) ? 'on' : '';
-  const mark = `cross ${cls}${g.time < g.hitUntil ? ' hit' : ''}`; if ($('cross').className !== mark) $('cross').className = mark; text('warn', cls === 'friend' ? 'Squad in blast area' : '');
+  const cls = near(sim.alive.filter((m) => !m.aboard), TUNING.weapons[g.weapon].splash) ? 'friend' : '';
+  const mark = `cross ${cls}`; if ($('cross').className !== mark) $('cross').className = mark; text('warn', cls === 'friend' ? 'Squad in blast area' : '');
   if (ap) { const o = stage.toSim(org, fwd).origin; text('s-range', `${Math.round(Math.hypot(ap.x - o.x, ap.y - o.y, ap.z - o.z))} m`); }
-  g.kick = g.kick < 0.5 ? 0 : g.kick * 0.45; css($('cross'), '--kick', `${-g.kick.toFixed(1)}px`);
 }
 // Left-right position of a battlefield point as the player sees it, for panning sound.
 function side(x, z) {
@@ -194,19 +194,19 @@ function events() {
     stage.handle(e); const s = e.x !== undefined ? side(e.x, e.z) : e.from ? side(e.from.x, e.from.z) : { pan: 0 };
     audio.event(e, e.type === 'contact' ? 0 : s.pan); // contact calls never give away a direction
     if (e.type === 'contact' && e.kind !== 'soldier') { audio.bark(e.kind === 'armour' ? 'armour' : 'vehicle', 2); say(e.kind === 'armour' ? 'Armour inbound! Need an ATGM' : 'Vehicle inbound', 2.2); }
-    if (e.type === 'fire') { g.kick = { cannon: 4, rockets: 9, atgm: 16 }[e.weapon]; if (e.weapon !== 'cannon') buzz(e.weapon === 'rockets' ? 22 : 60); else if (g.time > (g.buzzAt ?? 0)) { buzz(12); g.buzzAt = g.time + 0.12; } }
-    if (e.type === 'impact' && (e.weapon === 'rockets' || e.weapon === 'atgm')) { g.kick = e.weapon === 'atgm' ? 14 : 6; if (e.weapon === 'atgm') buzz(120); }
+    if (e.type === 'fire') { sight.jolt({ cannon: 0.9, rockets: 4, atgm: 7 }[e.weapon]); if (e.weapon !== 'cannon') buzz(e.weapon === 'rockets' ? 22 : 60); else if (g.time > (g.buzzAt ?? 0)) { buzz(12); g.buzzAt = g.time + 0.12; } }
+    if (e.type === 'impact' && (e.weapon === 'rockets' || e.weapon === 'atgm')) { sight.jolt(e.weapon === 'atgm' ? 9 : 3.5); if (e.weapon === 'atgm') buzz(120); }
     if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') { audio.bark('hit', 2); say(e.kind === 'armour' ? 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8); }
-    if (e.type === 'hit') g.hitUntil = g.time + 0.12;
     if (e.type === 'down') { audio.bark('down', 4); say('Man down, man down', 3, true); buzz([80, 60, 80]); }
     if (e.type === 'friendly') { audio.bark('check', 3) ; say('Check fire! That is us', 2, true); }
     if (e.type === 'ricochet') say('Rounds bouncing off armour', 1.4, true);
     if (e.type === 'overheat') say('Gun overheated', 1.6, true);
     if (e.type === 'planted') { audio.bark('planted', 5); say('Charge is set. Moving to pickup', 3); buzz(200); }
-    if (e.type === 'detonate') { say('Target destroyed', 2.4); g.kick = 16; buzz(220); }
+    if (e.type === 'detonate') { say('Target destroyed', 2.4); sight.jolt(10); buzz(220); }
     if (e.type === 'phase' && e.phase === 'hold') { say('They are coming from everywhere. Danger close!', 4, true); g.barks = [[4, 'overrun'], [TUNING.mission.hold - TUNING.mission.transportLead + 1, 'inbound']]; }
+    if (e.type === 'surround' && !sim.finale) { audio.bark('contact', 3); say('Contacts on all sides!', 2.6, true); }
     if (e.type === 'rush') { audio.bark('charge', 4); say('They are charging! Give us everything', 3.4, true); }
-    if (e.type === 'impact' && e.weapon === 'mortar') { g.kick = Math.max(g.kick, 7); buzz(35); if (g.time > (g.mortarAt ?? 0)) { g.mortarAt = g.time + 14; say('Mortars on our position', 1.8, true); } }
+    if (e.type === 'impact' && e.weapon === 'mortar') { sight.jolt(4); buzz(35); if (g.time > (g.mortarAt ?? 0)) { g.mortarAt = g.time + 14; say('Mortars on our position', 1.8, true); } }
     if (e.type === 'rpg') { if (e.left > 0) audio.bark('rpg', 2); else g.outAt = g.time + 1.6; } // the last one: say so once it has flown
     // The first shots after a lull get a call. It never says where they came from.
     if (e.type === 'tracer') { if (e.side !== 'squad') { if (g.time - (g.shotAt ?? -99) > 14) audio.bark('contact', 2); else if (Math.random() < 0.01) audio.bark('fire'); g.shotAt = g.time; } else if (Math.random() < 0.006) audio.bark('mags'); }
@@ -224,22 +224,22 @@ function frame(dt) {
   const turn = !upright && portrait.matches; if ($('turn').hidden === turn) $('turn').hidden = !turn;
   const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) ap.decompose(root.position, root.quaternion, new THREE.Vector3());
   org.setFromMatrixPosition(camera.matrixWorld); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld);
-  if (sight) { sight.track(dt, camera, g.mode === 'play' ? TUNING.weapons[g.weapon].zoom : 1, TUNING.aim.steadyTau); org.copy(sight.pos); fwd.set(0, 0, -1).applyQuaternion(sight.quat); tracker.gain = 1 / sight.zoom; }
+  if (sight) { sight.track(dt, camera, g.mode === 'play' ? TUNING.weapons[g.weapon].zoom : 1, TUNING.aim); org.copy(sight.pos); fwd.set(0, 0, -1).applyQuaternion(sight.quat); tracker.gain = 1 / sight.zoom; }
   if (stage && sight) { const e = camera.projectionMatrix.elements; stage.look(sight.pos, sight.quat, Math.hypot(1 / e[0], 1 / e[5]) / sight.zoom, sight.target.height > 8 ? sight.target.height : 500); }
   if (g.mode === 'place') { placement.update(tracker.hit(), camera); placeTip(); }
   if (g.mode === 'record') { if (g.tracked && !g.paused && recorder.update(dt, org, fwd)) { const ok = store.set('gunship.poses', recorder.data(tracker.kind)); g.mode = 'over'; modal(ok ? 'Recording saved' : 'Recording too large to save', [para(ok ? 'Quit to the first screen, then open Measure on this phone to download it.' : 'Free some browser storage and try again.')], [['Record again', launch], ['Quit', quit, true]]); } text('task', 'Follow the target'); text('detail', `${Math.ceil(60 - recorder.t)} s left`); }
   if (stage) {
     const running = g.mode === 'play' && !g.paused && g.tracked && $('turn').hidden;
-    if (g.mode === 'play' && !g.tracked) say('Tracking lost. Point at the play area.', 0.5, true);
+    if (g.mode === 'play' && !g.tracked && !g.paused) { g.lost = (g.lost ?? 0) + dt; } if (g.mode === 'play' && !g.tracked) say('Tracking lost. Point at the play area.', 0.5, true);
     if (running) {
-      ran = true; log.add(dt, sim.enemies.length); g.acc = Math.min(0.05, g.acc + dt); // never more than three steps: catching up must not make a slow frame slower
-      if (quality.add(dt)) { log.note(`level ${quality.level} at ${Math.round(sim.time)} s`); sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
+      ran = true; log.add(tracker.clock?.raw || dt, sim.enemies.length); g.acc = Math.min(0.1, g.acc + dt); g.real = (g.real ?? 0) + (tracker.clock?.raw ?? dt);
+      if (quality.add(tracker.clock?.raw || dt)) { log.note(`level ${quality.level} at ${Math.round(sim.time)} s`); sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
       if (g.what === 'stress') stress();
-      const ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; sim.step({ ...ray, trigger: g.trigger || g.tap, weapon: g.weapon }); g.tap = false; }
-      stage.update(dt); events(); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
-    } else stage.update(0); // paused: nothing moves, but what is in view still changes
+      const ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; between.keep(sim); sim.step({ ...ray, trigger: g.trigger || g.tap, weapon: g.weapon }); g.tap = false; }
+      between.show(sim, g.acc / DT, () => stage.update(dt)); events(); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
+    } else between.show(sim, g.acc / DT, () => stage.update(0)); // paused: nothing moves, but what is in view still changes
   }
-  const drawing = performance.now(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, dt, drawing - began, drawCost, sim.enemies.length);
+  const drawing = performance.now(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
   // When the sight covers the screen there is no need to draw the battlefield behind it as well.
   scene.matrixWorldAutoUpdate = true; if (stage) { stage.root.visible = true; const full = sight.draw(camera, [tracker?.room]); drawCost = performance.now() - drawing; stage.root.visible = !full; if (tracker?.room) tracker.room.visible = !full && options.look !== 'full'; scene.matrixWorldAutoUpdate = !full; } // the picture hides everything else, so nothing else needs working out
   if ($('debug').checked && g.time >= (g.statsAt ?? 0)) { g.statsAt = g.time + 0.25; $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}${sight ? `\npicture ${sight.target.width}x${sight.target.height}, level ${quality.level}${quality.auto ? ' auto' : ''}, ${Math.round((sight.drawn?.tris ?? 0) / 1000)}k triangles` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }

@@ -14,7 +14,7 @@ export async function bench(game, { width = 2340, height = 1080, frames = 90, le
   for (const [name, zoom] of [['cannon', 3.6], ['atgm', 2]]) {
     const js = [], all = []; let tris = 0, calls = 0; for (let i = 0; i < frames + 20; i++) {
       if (i % 25 === 5) { const a = i; s.emit('impact', { x: s.center.x + Math.sin(a) * 14, y: 9, z: s.center.z + Math.cos(a) * 14, weapon: i % 50 === 5 ? 'atgm' : 'rockets' }); }
-      for (const m of s.squad) m.hp = 100; const t = performance.now(); s.step(null); st.update(1 / 60); for (const e of s.drain()) st.handle(e); for (let k = 0; k < 40; k++) sight.track(1, game.camera, zoom, 0); draw(); const c = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const e = performance.now();
+      for (const m of s.squad) m.hp = 100; const t = performance.now(); s.step(null); st.update(1 / 60); for (const e of s.drain()) st.handle(e); for (let k = 0; k < 40; k++) sight.track(1, game.camera, zoom, { steadyTau: 0, quickDeg: 1 }); draw(); const c = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const e = performance.now();
       if (i >= 20) { js.push(c - t); all.push(e - t); tris += sight.drawn.tris; calls += sight.drawn.calls; } if (i % 15 === 0) await wait(0);
     }
     const mid = (a) => +a.sort((x, y) => x - y)[a.length >> 1].toFixed(2); out[name] = { js: mid(js), total: mid(all), p95: +all[all.length * 0.95 | 0].toFixed(2), tris: tris / frames | 0, calls: calls / frames | 0 };
