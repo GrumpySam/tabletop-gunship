@@ -6,9 +6,10 @@ export class Audio {
   constructor() { this.last = {}; this.queue = []; this.quiet = 0; }
   start() {
     if (!this.ctx) { const C = window.AudioContext ?? window.webkitAudioContext; if (!C) return; this.ctx = new C(); const n = this.ctx.sampleRate; this.noise = this.ctx.createBuffer(1, n, n); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.out = this.ctx.createGain(); this.out.gain.value = 0.5; this.out.connect(this.ctx.destination); this.load(); }
-    this.ctx.resume();
+    this.on = true; this.ctx.resume();
   }
-  stop() { this.hush(); this.ctx?.suspend(); }
+  wake() { if (this.on && this.ctx && this.ctx.state !== 'running') this.ctx.resume().catch(() => {}); }
+  stop() { this.on = false; this.hush(); this.ctx?.suspend(); }
   async load() {
     this.clips = {};
     // A narrow, slightly crushed channel makes the voices sound like a radio.

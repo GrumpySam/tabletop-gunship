@@ -62,7 +62,18 @@ Nothing marks where enemies will come from. Buildings block sight and gunfire fo
 
 ## iPhone
 
-Safari on iPhone has no WebXR, so AR does not run there. **Play without AR** should work by dragging, but has not been tried on an iPhone. A real iPhone version needs another tracker with the same methods as `src/track/webxr.js`. The candidates are the 8th Wall engine, whose licence does not allow it in a paid product that relies mainly on it and requires attribution, or a native app.
+Safari on iPhone gives web pages no AR. The game uses [Variant Launch](https://launch.variant3d.com/) instead: tapping **Open in the AR viewer** opens the same page in Variant's small viewer (an Apple App Clip) that has it, with nothing to install. **This has only been tested in a stand-in on a computer, not yet on a real iPhone.**
+
+To switch it on:
+
+1. In the Launch dashboard, authorise the web address the game is served from.
+2. Put the project's SDK key in `KEY` at the top of `src/launch.js`. The key is visible to anyone who opens the page. That is how it is meant to work, because it only answers on authorised addresses.
+
+On iPhones and iPads, the page then loads Variant's script, which sends Variant the key, the page's address and the browser type. Android phones and computers never contact Variant. The free plan covers 3,000 page views a month.
+
+## Phone check
+
+[`check.html`](check.html) tests whether AR runs well on a phone, and whether two phones can talk to each other directly, which a two-player mode would need. Open it on both phones, enter the same four digits, start AR and share the report. The phones find each other through public relays, which see their internet addresses but not what they send.
 
 ## Code
 
@@ -73,7 +84,9 @@ Safari on iPhone has no WebXR, so AR does not run there. **Play without AR** sho
 - The village is planned like an old street village: farm plots side by side along two long streets, each boundary fenced once for both neighbours, with yards, orchards, beds and crop strips behind. Everything reserves its measured footprint before it is placed, and a test fails if two things overlap
 - `src/view/`: drawing and sound. `rig.js` holds the soldiers' skeleton and movement
 - `models/`: the finished models, made by `tools/build_models.py`
-- `src/track/`: AR tracking and the preview without AR
+- `src/track/`: AR tracking and the preview without AR. `webxr.js` is Android, `viewer.js` holds the iPhone's differences
+- `src/launch.js`: opens the iPhone viewer
+- `src/net/link.js`: a direct link between two phones, using [Trystero](https://github.com/dmotz/trystero)
 - `tools/`: local server, balance runs, experiments, aim replay
 
 `npm test` runs the tests, `npm run balance` the 200-mission balance check, and `npm run experiments` the design comparisons. None of them need an install. Add `?debug` to the address for frame rate and tracking details, or `?seed=5` to repeat a mission.

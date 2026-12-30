@@ -1,5 +1,5 @@
 // Real surface tracking through WebXR (Chrome on ARCore phones).
-// Another tracker (for example one for iPhone) only has to match this class's methods.
+// The iPhone's differences are in viewer.js. Another tracker only has to match this class's methods.
 import * as THREE from '../../vendor/three.module.js';
 import { Clock } from './clock.js';
 import { Glide } from './glide.js';
@@ -16,10 +16,16 @@ export class WebXRTracker {
     const c = this.renderer.domElement, v = this.renderer.xr.getCamera?.().cameras[0]?.viewport; if (!c || !v?.z) return;
     if (c.width !== v.z || c.height !== v.w) { c.width = v.z; c.height = v.w; } if (this.wide !== v.z || this.high !== v.w) { this.wide = v.z; this.high = v.w; this.renderer.setViewport(0, 0, v.z, v.w); }
   }
+  asks() { return { requiredFeatures: ['hit-test', 'dom-overlay'], optionalFeatures: ['anchors'], domOverlay: { root: this.overlay } }; }
+  eye(pose) { return pose.transform.matrix; } // where the phone is
+  awake(session) { return session.visibilityState === 'visible'; }
+  // The pin's place as a matrix, or null when it is not known.
+  pinned(frame, ref) { return this.xrAnchor && frame.trackedAnchors?.has(this.xrAnchor) ? frame.getPose(this.xrAnchor.anchorSpace, ref)?.transform.matrix ?? null : null; }
+  drop(anchor) { try { anchor?.delete?.(); } catch { /* already gone */ } }
   place(pos, quat) { const c = this.camera; c.matrixAutoUpdate = false; c.position.copy(pos); c.quaternion.copy(quat); c.scale.set(1, 1, 1); c.matrix.compose(pos, quat, c.scale); c.matrixWorld.copy(c.matrix); }
   async start({ onFrame, onPose, onEnd }) {
     const xr = this.renderer.xr; xr.enabled = true; xr.setReferenceSpaceType('local'); xr.setFramebufferScaleFactor(0.5); // the camera picture is not affected, only what is drawn over it
-    const session = this.session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test', 'dom-overlay'], optionalFeatures: ['anchors'], domOverlay: { root: this.overlay } });
+    const session = this.session = await navigator.xr.requestSession('immersive-ar', this.asks());
     try {
       this.guard = (e) => e.preventDefault(); this.overlay.addEventListener('beforexrselect', this.guard);
       session.addEventListener('end', () => { this.overlay.removeEventListener('beforexrselect', this.guard); this.renderer.setAnimationLoop(null); xr.enabled = false; this.direct = false; this.cover(true); this.camera.matrixAutoUpdate = true; onEnd(); });
@@ -42,15 +48,15 @@ export class WebXRTracker {
       this.missed = this.direct ? (this.missed ?? 0) + 1 : 0; if (this.missed > 8 && clock.last !== null && now - clock.last > 400) { this.setDirect(false); this.smooth?.go('off', 'the page stopped refreshing'); } // AR takes over
       const direct = this.direct, dt = direct ? 0 : clock.tick(t);
       const ref = xr.getReferenceSpace(), pose = frame.getViewerPose(ref);
-      if (pose && !pose.emulatedPosition) good = now; const tracked = !!pose && now - good < 400 && session.visibilityState === 'visible'; // a frame or two without a fix should not stop the game
+      if (pose && !pose.emulatedPosition) good = now; const tracked = !!pose && now - good < 400 && this.awake(session); // a frame or two without a fix should not stop the game
       if (pose) {
-        M.fromArray(pose.transform.matrix).decompose(P, R, one);
+        M.fromArray(this.eye(pose)).decompose(P, R, one);
         // The pin and the phone are read from the same update, so a correction to both can be told from a jump of one.
-        const ap = tracked && !pose.emulatedPosition && this.xrAnchor && frame.trackedAnchors?.has(this.xrAnchor) ? frame.getPose(this.xrAnchor.anchorSpace, ref) : null; let together = false;
-        if (ap) { M.fromArray(ap.transform.matrix).decompose(pinP, pinR, one); together = this.hold.add(pinP, pinR, P, R, now / 1000); }
+        const ap = tracked && !pose.emulatedPosition ? this.pinned(frame, ref) : null; let together = false;
+        if (ap) { M.fromArray(ap).decompose(pinP, pinR, one); together = this.hold.add(pinP, pinR, P, R, now / 1000); }
         this.glide.add(P, R, now / 1000, together);
       }
-      if (pose && !direct) { this.camera.matrixAutoUpdate = false; this.camera.matrix.fromArray(pose.transform.matrix); this.camera.matrix.decompose(this.camera.position, this.camera.quaternion, this.camera.scale); this.camera.matrixWorld.copy(this.camera.matrix); }
+      if (pose && !direct) { this.camera.matrixAutoUpdate = false; this.camera.matrix.fromArray(this.eye(pose)); this.camera.matrix.decompose(this.camera.position, this.camera.quaternion, this.camera.scale); this.camera.matrixWorld.copy(this.camera.matrix); }
       this.result = this.source ? frame.getHitTestResults(this.source)[0] ?? null : null; const hp = this.result?.getPose(ref);
       this.point = null; if (hp) { this.hitM.fromArray(hp.transform.matrix); if (this.hitM.elements[5] > 0.9) this.point = new THREE.Vector3().setFromMatrixPosition(this.hitM); }
       if (this.pending) { const go = this.pending; this.pending = null; go(frame, ref); }
@@ -65,10 +71,10 @@ export class WebXRTracker {
   anchor(position, quaternion) {
     this.unpin(); const mine = this.asked;
     if (typeof XRFrame === 'undefined' || !XRFrame.prototype.createAnchor) return Promise.resolve(null);
-    return new Promise((resolve) => { this.pending = (frame, ref) => { if (!frame.createAnchor) return resolve(null); frame.createAnchor(new XRRigidTransform({ x: position.x, y: position.y, z: position.z }, { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w }), ref).then((a) => { if (mine !== this.asked) { a.delete?.(); return resolve(null); } this.xrAnchor = a; resolve(a); }, () => resolve(null)); }; });
+    return new Promise((resolve) => { this.pending = (frame, ref) => { if (!frame.createAnchor) return resolve(null); frame.createAnchor(new XRRigidTransform({ x: position.x, y: position.y, z: position.z }, { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w }), ref).then((a) => { if (mine !== this.asked) { this.drop(a); return resolve(null); } this.xrAnchor = a; resolve(a); }, () => resolve(null)); }; });
   }
-  unpin() { this.asked++; this.pending = null; this.xrAnchor?.delete?.(); this.xrAnchor = null; this.hold.reset(); }
+  unpin() { this.asked++; this.pending = null; this.drop(this.xrAnchor); this.xrAnchor = null; this.hold.reset(); }
   // Where the pinned pose is now: { pos, quat }, always upright.
   anchorPose() { return this.xrAnchor && this.hold.at !== null ? this.hold.get(performance.now() / 1000) : null; }
-  async stop() { this.source?.cancel?.(); this.xrAnchor?.delete?.(); this.xrAnchor = null; await this.session?.end().catch(() => {}); }
+  async stop() { this.source?.cancel?.(); this.drop(this.xrAnchor); this.xrAnchor = null; await this.session?.end().catch(() => {}); }
 }

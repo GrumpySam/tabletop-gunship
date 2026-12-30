@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#15191c">
+<title>Phone check, Tabletop Gunship</title>
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="view"></canvas>
+  <main id="home" class="screen">
+    <div class="sheet">
+      <h1>Phone check</h1>
+      <p class="lede">Tests AR on this phone, and a direct link to a second phone. Link first, then start AR, so both are measured together.</p>
+      <button id="open" class="primary" hidden>Open in the AR viewer</button>
+      <p id="note" class="note" role="status"></p>
+      <section><h2>1. Link two phones</h2>
+        <p class="note">Open this page on both phones and enter the same four digits. This uses public relays to introduce the phones, and they see your internet address.</p>
+        <label class="field"><span>Code</span><input id="code" inputmode="numeric" maxlength="4" autocomplete="off"></label>
+        <button id="link">Link</button>
+        <p id="link-note" role="status">Not linked</p>
+      </section>
+      <section><h2>2. AR on this phone</h2>
+        <p class="note">Find a table, set the marker on it, then walk around it for half a minute with the phone sideways.</p>
+        <button id="ar" disabled>Checking for AR</button>
+      </section>
+      <section><h2>3. Send the result</h2><button id="report">Share the report</button></section>
+      <p class="note"><a href="./">Back to the game</a></p>
+    </div>
+  </main>
+  <div id="live" class="screen pass" hidden>
+    <div class="cross small"></div>
+    <div class="tip" id="tip" role="status"></div>
+    <pre id="stats"></pre>
+    <div class="dock"><div class="row"><button id="stop">Finish</button><button id="set" class="primary">Set the marker</button></div></div>
+  </div>
+</div>
+<script type="module" src="src/check.js"></script>
+</body>
+</html>

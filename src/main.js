@@ -10,10 +10,13 @@ import { Quality } from './view/quality.js';
 import { loadModels } from './view/models.js';
 import { Placement, HEIGHTS } from './placement.js';
 import { Scan } from './track/scan.js';
+import { shareText } from './share.js';
 import { Recorder } from './recorder.js';
 import { FrameLog } from './framelog.js';
 import { DesktopTracker } from './track/desktop.js';
 import { WebXRTracker } from './track/webxr.js';
+import { ViewerTracker } from './track/viewer.js';
+import { iPhone, inViewer, ready, open, WHY } from './launch.js';
 import { Smooth } from './track/smooth.js';
 import * as between from './view/between.js';
 
@@ -41,11 +44,12 @@ function field(key) {
 }
 for (const k in OPTIONS) $(OPTIONS[k].test ? 'opts-test' : 'opts-main').append(field(k));
 $('debug').checked = query.has('debug');
-let arReady = false;
-WebXRTracker.supported().then((ok) => {
-  arReady = ok; const b = $('go-ar'); b.disabled = !ok; b.textContent = ok ? 'Start in AR' : 'AR not available here';
+let arReady = false, away = false; // away: an iPhone outside the viewer, where the AR button opens it
+(iPhone ? ready() : Promise.resolve('here')).then(async (state) => {
+  const ok = await WebXRTracker.supported(), b = $('go-ar'); arReady = ok; away = !ok && state === 'open'; b.disabled = !ok && !away; b.textContent = ok ? 'Start in AR' : away ? 'Open in the AR viewer' : 'AR not available here';
+  if (away) { $('ar-note').textContent = 'iPhones need a small viewer for AR. Tap the button, then tap Open. Nothing is installed.'; return; }
   if (!ok) { $('go-preview').classList.add('primary'); b.classList.remove('primary');
-    $('ar-note').textContent = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : /iPhone|iPad/.test(navigator.userAgent) ? 'Safari on iPhone does not offer the AR tracking this needs. You can still play without AR.' : 'AR needs Chrome on an Android phone that supports Google Play Services for AR.'; }
+    $('ar-note').textContent = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : iPhone ? WHY[state] ?? WHY.silent : 'AR needs Chrome on an Android phone that supports Google Play Services for AR.'; }
 });
 const savedPoses = () => { $('save-record').hidden = !store.get('gunship.poses'); $('last-report').hidden = !store.get('gunship.report'); $('last-report').textContent = phone ? 'Share last performance report' : 'Copy last performance report'; }; savedPoses();
 
@@ -53,14 +57,14 @@ async function begin(what, ar) {
   if (!ar && matchMedia('(pointer: coarse)').matches) await document.documentElement.requestFullscreen?.().catch(() => {});
   g.what = what; audio.start(); show(null);
   try { await loadModels(); } catch (e) { goHome(); $('ar-note').textContent = `The models could not be loaded (${e.message}). Check the connection and try again.`; return; }
-  tracker = ar ? new WebXRTracker(renderer, scene, camera, $('app')) : new DesktopTracker(renderer, scene, camera, $('look'));
+  tracker = ar ? new (inViewer ? ViewerTracker : WebXRTracker)(renderer, scene, camera, $('app')) : new DesktopTracker(renderer, scene, camera, $('look'));
   try { await tracker.start({ onFrame: frame, onPose: ({ tracked }) => { g.tracked = tracked; }, onEnd: goHome }); }
-  catch (e) { goHome(); $('ar-note').textContent = `AR could not start (${e.name}). Check camera permission and that Google Play Services for AR is up to date.`; return; }
+  catch (e) { goHome(); $('ar-note').textContent = `AR could not start (${e?.name ?? 'no reason given'}). Check camera permission${iPhone ? ', then close the viewer and open it again.' : ' and that Google Play Services for AR is up to date.'}`; return; }
   // Works in full screen on Android; where it is refused, the turn-sideways prompt takes over.
   try { await screen.orientation?.lock?.('landscape'); } catch { /* prompt covers it */ }
   startPlacing();
 }
-$('go-ar').onclick = () => begin('mission', true); $('go-preview').onclick = () => begin('mission', false);
+$('go-ar').onclick = () => away ? open({ ...options, ...Object.fromEntries(query) }) : begin('mission', true); $('go-preview').onclick = () => begin('mission', false);
 $('go-stress').onclick = () => begin('stress', arReady); $('go-record').onclick = () => begin('record', arReady);
 $('save-record').onclick = () => {
   const a = document.createElement('a'), url = URL.createObjectURL(new Blob([localStorage.getItem('gunship.poses')], { type: 'application/json' }));
@@ -150,6 +154,7 @@ $('app').addEventListener('contextmenu', (e) => e.preventDefault());
 addEventListener('keydown', (e) => { if (g.mode !== 'play' || e.repeat) return; if (e.code === 'Space') { e.preventDefault(); setFire(true); } const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (i >= 0) pick(WKEYS[i]); if (e.code === 'Escape') g.paused ? resume() : pause(); });
 addEventListener('keyup', (e) => { if (e.code === 'Space') setFire(false); });
 addEventListener('blur', () => setFire(false));
+addEventListener('pointerdown', () => audio.wake()); // iPhones silence the page after a phone call or a permission question
 document.addEventListener('visibilitychange', () => { if (document.hidden && g.mode === 'play' && !g.paused) pause(); });
 
 // ---------- Modal ----------
@@ -159,18 +164,12 @@ const para = (t) => { const p = document.createElement('p'); p.textContent = t; 
 // The report stays on this device until the player copies it.
 function perfReport() {
   const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), chip = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), model = navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? 'unknown', chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '?';
-  const report = log.report([['Mode', tracker?.kind === 'ar' ? 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m, raised ${Math.round((g.area?.lift ?? 0) * 100)} cm`], ['Zoom', `${Object.values(TUNING.weapons).map((w) => zoomFor(w.zoom, g.up ?? TUNING.view.height, TUNING.view, TASTE[options.zoom]).toFixed(1)).join(' / ')} (${options.zoom}), phone about ${Math.round((g.up ?? 0) / stage.k * 100)} cm above the battlefield`], ...(tracker?.hold ? [['Steadiness', `${g.anchored ? 'pinned to the room' : 'NOT pinned'}, room scan ${tracker.scanned ? 'finished' : 'skipped'}, largest jump smoothed ${Math.round(tracker.hold.worst * 100)} cm`]] : [])]);
+  const report = log.report([['Mode', tracker?.kind === 'ar' ? tracker.viewer ? `AR in the iPhone viewer (tracking: ${tracker.status || 'nothing reported'})` : 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', inViewer ? 'Variant Launch viewer' : iPhone ? 'iPhone browser' : `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m, raised ${Math.round((g.area?.lift ?? 0) * 100)} cm`], ['Zoom', `${Object.values(TUNING.weapons).map((w) => zoomFor(w.zoom, g.up ?? TUNING.view.height, TUNING.view, TASTE[options.zoom]).toFixed(1)).join(' / ')} (${options.zoom}), phone about ${Math.round((g.up ?? 0) / stage.k * 100)} cm above the battlefield`], ...(tracker?.hold ? [['Steadiness', `${g.anchored ? 'pinned to the room' : 'NOT pinned'}, room scan ${tracker.scanned ? 'finished' : 'skipped'}, largest jump smoothed ${Math.round(tracker.hold.worst * 100)} cm`]] : [])]);
   store.set('gunship.report', report); return report;
 }
 // Android hides the model from the ordinary browser name, but hands it over when asked.
 let phoneModel = ''; navigator.userAgentData?.getHighEntropyValues?.(['model', 'platformVersion']).then((v) => { if (v.model) phoneModel = `${v.model}, Android ${v.platformVersion}`; }).catch(() => {});
-// Copies the text. Where copying is refused, shows it selected so it can be copied by hand.
-async function copyReport(button, text) {
-  // On a phone this opens the usual share sheet: send it to yourself, or straight into the chat app.
-  if (phone && navigator.share) { try { await navigator.share({ title: 'Gunship performance report', text }); button.textContent = 'Shared'; return; } catch (e) { if (e.name === 'AbortError') return; } }
-  try { await navigator.clipboard.writeText(text); button.textContent = 'Copied. Paste it in the chat'; }
-  catch { let box = button.parentElement.querySelector('textarea'); if (!box) { box = document.createElement('textarea'); box.readOnly = true; box.rows = 6; box.setAttribute('aria-label', 'Performance report'); button.after(box); } box.value = text; box.focus(); box.select(); button.textContent = 'Press and hold the text to copy it'; }
-}
+const copyReport = (button, text) => shareText(button, 'Gunship performance report', text, phone);
 const REPORT = phone ? 'Share performance report' : 'Copy performance report', reportButton = () => [REPORT, (e) => copyReport(e.currentTarget, perfReport())];
 $('last-report').onclick = (e) => copyReport(e.currentTarget, store.get('gunship.report'));
 function pause() { g.paused = true; setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], ...(smooth ? [[`Smoother view: turn ${smooth.direct ? 'off' : 'on'}`, () => { options.smooth = smooth.direct ? 'off' : 'on'; store.set('gunship.options', options); const box = document.querySelector('[data-option=smooth]'); if (box) box.value = options.smooth; startSmooth(); quality.again(quality.start); log.note(`smoother view turned ${options.smooth} by hand at ${Math.round(sim.time)} s`); resume(); }]] : []), reportButton(), ['Restart mission', launch], ['Move the play area', startPlacing], ['Quit', quit]]); }
