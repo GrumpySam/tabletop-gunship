@@ -18,8 +18,9 @@ export const TUNING = {
     launcher: { carrier: 3, cooldown: 20, range: [22, 85], speed: 38, damage: 55, splash: 5.5, scatter: 2.2 },
     grenade: { cooldown: 32, shared: 9, range: [9, 30], speed: 15, damage: 60, splash: 5.5, scatter: 1.4 },
     smoke: { cooldown: 34, range: 24, speed: 14, life: 13, radius: 7.5, hides: 0.7 },
-    // Two of the squad carry rocket launchers. They pick vehicles themselves and reload slowly.
-    rpg: { carriers: [1, 4], cooldown: 16, range: 105, damage: 210, accuracy: 0.75, speed: 75 },
+    // Two of the squad carry rocket launchers and share a few rounds. They leave a vehicle to the gunship
+    // for `wait` seconds after it comes into view, and only then fire on it themselves.
+    rpg: { carriers: [1, 4], rounds: 6, wait: 14, cooldown: 16, range: 105, damage: 210, accuracy: 0.75, speed: 75 },
   },
   enemies: {
     soldier: { hp: 30,  speed: 6.4, range: 84, damage: 5.5, interval: 1.5,  accuracy: 0.40, radius: 0.8, height: 1.8, splash: 0 },
@@ -28,12 +29,12 @@ export const TUNING = {
   },
   weapons: {
     // Hold to fire. Overheats.
-    cannon:  { label: 'Autocannon', role: 'Infantry', zoom: 3.6, interval: 0.09, damage: 31, splash: 3.6, spread: 0.9, speed: 880, realSpeed: 880,
+    cannon:  { label: 'Autocannon', role: 'Infantry', zoom: 3.6, interval: 0.09, damage: 31, splash: 1.5, spread: 0.7, speed: 880, realSpeed: 880,
                heatPerShot: 0.03, cool: 0.24, homing: { radius: 5, rate: 14 }, vs: { soldier: 1, soft: 0.4, armour: 0 } },
     // homing: rounds drift towards an enemy within `radius` metres of where they were aimed, at `rate` metres a second.
-    // Hold to ripple the whole pod.
+    // One rocket, then a reload.
     rockets: { label: 'Rockets', role: 'Vehicles', zoom: 2.8, interval: 0.13, damage: 62, splash: 7.5, spread: 3, speed: 420, realSpeed: 700,
-               mag: 12, reload: 1.25, motor: 0.8, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, soft: 1, armour: 0.2 } },
+               mag: 1, reload: 1.25, motor: 0.8, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, soft: 1, armour: 0.2 } },
     // Fire and forget: it flies to where the crosshair was. One per press.
     atgm:    { label: 'ATGM', role: 'Armour', zoom: 2, interval: 0.5, damage: 800, splash: 7, spread: 0, speed: 340, realSpeed: 445,
                mag: 1, reload: 5.5, motor: 0.6, single: true, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, soft: 1, armour: 1 } },

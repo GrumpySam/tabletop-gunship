@@ -2,7 +2,7 @@ import * as THREE from '../vendor/three.module.js';
 import { TUNING } from './tuning.js';
 import { OPTIONS, sanitise } from './options.js';
 import { Sim, DT, halfExtents } from './sim/sim.js';
-import { Stage, SUN } from './view/stage.js';
+import { Stage } from './view/stage.js';
 import { Audio } from './view/audio.js';
 import { Sight } from './view/sight.js';
 import { Quality } from './view/quality.js';
@@ -20,7 +20,7 @@ const options = sanitise({ ...store.get('gunship.options'), ...Object.fromEntrie
 
 const phone = matchMedia('(pointer: coarse)').matches, quality = new Quality(phone, query.has('quality') ? Number(query.get('quality')) || 0 : null);
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: !phone, alpha: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(phone ? 1.5 : 2, devicePixelRatio));
+renderer.setPixelRatio(Math.min(phone ? 1.25 : 2, devicePixelRatio));
 const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.01, 30);
 const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1.5, 3, 1); const sky = new THREE.HemisphereLight(0xffffff, 0x8a8d88, 1.7); scene.add(sky, sun);
 const audio = new Audio(), log = new FrameLog();
@@ -43,7 +43,7 @@ WebXRTracker.supported().then((ok) => {
   if (!ok) { $('go-preview').classList.add('primary'); b.classList.remove('primary');
     $('ar-note').textContent = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : /iPhone|iPad/.test(navigator.userAgent) ? 'Safari on iPhone does not offer the AR tracking this needs. You can still play without AR.' : 'AR needs Chrome on an Android phone that supports Google Play Services for AR.'; }
 });
-const savedPoses = () => { $('save-record').hidden = !store.get('gunship.poses'); $('last-report').hidden = !store.get('gunship.report'); $('last-report').textContent = 'Copy last performance report'; }; savedPoses();
+const savedPoses = () => { $('save-record').hidden = !store.get('gunship.poses'); $('last-report').hidden = !store.get('gunship.report'); $('last-report').textContent = phone ? 'Share last performance report' : 'Copy last performance report'; }; savedPoses();
 
 async function begin(what, ar) {
   if (!ar && matchMedia('(pointer: coarse)').matches) await document.documentElement.requestFullscreen?.().catch(() => {});
@@ -68,7 +68,7 @@ function goHome() { clear(); audio.stop(); g.mode = 'home'; g.paused = false; $(
 async function quit() { const t = tracker; if (!t) return goHome(); await t.stop(); if (tracker) goHome(); }
 
 // ---------- Placing the play area ----------
-function startPlacing() { clear(); g.anchored = false; g.mode = 'place'; g.paused = false; show('place'); placement = new Placement(scene); if (tracker.room) tracker.room.visible = true; placeUi(); }
+function startPlacing() { clear(); g.anchored = false; g.mode = 'place'; g.paused = false; tracker.seek?.(); show('place'); placement = new Placement(scene); if (tracker.room) tracker.room.visible = true; placeUi(); }
 function placeUi() {
   const p = placement, done = p.step === 'adjust';
   $('sizer').hidden = !done; $('place-quick').hidden = p.step !== 'a'; $('place-set').textContent = done ? 'Start' : 'Set corner';
@@ -92,13 +92,12 @@ async function lockArea() {
   if (!tracker) return; g.anchored = !!anchored; launch();
 }
 function launch() {
-  clear(); g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.weapon = 'cannon';
+  clear(); g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.outAt = 0; g.hudAt = 0; g.statsAt = 0; g.weapon = 'cannon'; tracker.rest?.();
   const { size, position, quaternion } = g.area;
   if (g.what === 'record') { recorder = new Recorder($('posture').value); recorder.root.position.copy(position); recorder.root.quaternion.copy(quaternion); scene.add(recorder.root); recorder.fit(size); g.mode = 'record'; show('hud'); hudFor(false); return; }
   const { metresPerMetre, half } = halfExtents(size.x, size.z, options.scale, TUNING.scale);
   sim = new Sim({ seed: Number(query.get('seed')) || (g.what === 'stress' ? 1 : 1 + Math.floor(Math.random() * 1e6)), tuning: TUNING, options: { ...options }, half });
   stage = new Stage(sim, { sizeX: size.x, sizeZ: size.z, metresPerMetre, options }); stage.root.position.copy(position); stage.root.quaternion.copy(quaternion); scene.add(stage.root);
-  if (options.look !== 'day') { sky.intensity = 1.05; sun.intensity = 2.5; } else { sky.intensity = 1.5; sun.intensity = 2.4; }
   sight = new Sight(renderer, scene, options.look !== 'day', quality.now); stage.puffs.max = quality.now.puffs;
   if (tracker.room) tracker.room.visible = options.look !== 'full'; // in AR there is no virtual room to hide
   g.mode = 'play'; show('hud'); $('hud').classList.toggle('thermal', options.look !== 'day'); hudFor(true); say('Gunship, you are cleared in. Watch for our strobes.', 4);
@@ -140,10 +139,12 @@ function perfReport() {
 let phoneModel = ''; navigator.userAgentData?.getHighEntropyValues?.(['model', 'platformVersion']).then((v) => { if (v.model) phoneModel = `${v.model}, Android ${v.platformVersion}`; }).catch(() => {});
 // Copies the text. Where copying is refused, shows it selected so it can be copied by hand.
 async function copyReport(button, text) {
+  // On a phone this opens the usual share sheet: send it to yourself, or straight into the chat app.
+  if (phone && navigator.share) { try { await navigator.share({ title: 'Gunship performance report', text }); button.textContent = 'Shared'; return; } catch (e) { if (e.name === 'AbortError') return; } }
   try { await navigator.clipboard.writeText(text); button.textContent = 'Copied. Paste it in the chat'; }
   catch { let box = button.parentElement.querySelector('textarea'); if (!box) { box = document.createElement('textarea'); box.readOnly = true; box.rows = 6; box.setAttribute('aria-label', 'Performance report'); button.after(box); } box.value = text; box.focus(); box.select(); button.textContent = 'Press and hold the text to copy it'; }
 }
-const REPORT = 'Copy performance report', reportButton = () => [REPORT, (e) => copyReport(e.currentTarget, perfReport())];
+const REPORT = phone ? 'Share performance report' : 'Copy performance report', reportButton = () => [REPORT, (e) => copyReport(e.currentTarget, perfReport())];
 $('last-report').onclick = (e) => copyReport(e.currentTarget, store.get('gunship.report'));
 function pause() { g.paused = true; setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], reportButton(), ['Restart mission', launch], ['Move the play area', startPlacing], ['Quit', quit]]); }
 function resume() { g.paused = false; $('modal').hidden = true; }
@@ -168,6 +169,7 @@ function hud() {
   const [a, b] = TASK[sim.phase]; text('task', a);
   if (g.said !== sim.phase) { g.said = sim.phase; const line = { move1: 'landed', objective: 'objective', hold: 'pickup', leave: 'aboard' }[sim.phase]; if (line) audio.bark(line, 5); g.chatAt = g.time + 18; }
   if (g.time > (g.chatAt ?? 0)) { g.chatAt = g.time + 16 + Math.random() * 14; if (sim.phase === 'move1' || sim.phase === 'move2') audio.bark('spread'); }
+  if (g.outAt && g.time > g.outAt) { g.outAt = 0; audio.bark('norpg', 4); say('Squad is out of rockets. Vehicles are yours', 3, true); }
   text('detail', b ?? `${Math.round(Math.hypot(sim.goal[0] - sim.center.x, sim.goal[1] - sim.center.z))} m to go${sim.contact ? ', slowed by contact' : ''}`);
   if (sim.phase === 'hold' && g.barks?.length && sim.phaseTime > g.barks[0][0]) { const [, line] = g.barks.shift(); audio.bark(line, 4); if (line === 'inbound') say('Pickup inbound. Hold the line!', 3); }
   const M = TUNING.mission, p = sim.phase === 'objective' ? sim.progress : sim.phase === 'hold' ? sim.phaseTime / M.hold : 0;
@@ -205,7 +207,7 @@ function events() {
     if (e.type === 'phase' && e.phase === 'hold') { say('They are coming from everywhere. Danger close!', 4, true); g.barks = [[4, 'overrun'], [TUNING.mission.hold - TUNING.mission.transportLead + 1, 'inbound']]; }
     if (e.type === 'rush') { audio.bark('charge', 4); say('They are charging! Give us everything', 3.4, true); }
     if (e.type === 'impact' && e.weapon === 'mortar') { g.kick = Math.max(g.kick, 7); buzz(35); if (g.time > (g.mortarAt ?? 0)) { g.mortarAt = g.time + 14; say('Mortars on our position', 1.8, true); } }
-    if (e.type === 'rpg') audio.bark('rpg', 2);
+    if (e.type === 'rpg') { if (e.left > 0) audio.bark('rpg', 2); else g.outAt = g.time + 1.6; } // the last one: say so once it has flown
     // The first shots after a lull get a call. It never says where they came from.
     if (e.type === 'tracer') { if (e.side !== 'squad') { if (g.time - (g.shotAt ?? -99) > 14) audio.bark('contact', 2); else if (Math.random() < 0.01) audio.bark('fire'); g.shotAt = g.time; } else if (Math.random() < 0.006) audio.bark('mags'); }
     if (e.type === 'end') finish();
@@ -213,13 +215,13 @@ function events() {
 }
 
 // ---------- Frame ----------
-let upright = false; $('turn-skip').onclick = () => { upright = true; };
+const portrait = matchMedia('(pointer: coarse) and (orientation: portrait)'); let upright = false; $('turn-skip').onclick = () => { upright = true; };
 const fwd = new THREE.Vector3(), org = new THREE.Vector3();
 let drawCost = 0; // of the frame before
 function frame(dt) {
   const began = performance.now(); let ran = false;
   g.time = (g.time ?? 0) + dt; if (g.time > sayUntil) $('callout').classList.remove('on');
-  const turn = !upright && matchMedia('(pointer: coarse) and (orientation: portrait)').matches; if ($('turn').hidden === turn) $('turn').hidden = !turn;
+  const turn = !upright && portrait.matches; if ($('turn').hidden === turn) $('turn').hidden = !turn;
   const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) ap.decompose(root.position, root.quaternion, new THREE.Vector3());
   org.setFromMatrixPosition(camera.matrixWorld); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld);
   if (sight) { sight.track(dt, camera, g.mode === 'play' ? TUNING.weapons[g.weapon].zoom : 1, TUNING.aim.steadyTau); org.copy(sight.pos); fwd.set(0, 0, -1).applyQuaternion(sight.quat); tracker.gain = 1 / sight.zoom; }
@@ -234,13 +236,13 @@ function frame(dt) {
       if (quality.add(dt)) { log.note(`level ${quality.level} at ${Math.round(sim.time)} s`); sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
       if (g.what === 'stress') stress();
       const ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; sim.step({ ...ray, trigger: g.trigger || g.tap, weapon: g.weapon }); g.tap = false; }
-      stage.update(dt); events(); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.06; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
+      stage.update(dt); events(); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
     } else stage.update(0); // paused: nothing moves, but what is in view still changes
   }
   const drawing = performance.now(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, dt, drawing - began, drawCost, sim.enemies.length);
   // When the sight covers the screen there is no need to draw the battlefield behind it as well.
-  if (stage) { sun.position.copy(SUN).applyQuaternion(stage.root.quaternion); stage.root.visible = true; const full = sight.draw(camera, [tracker?.room]); drawCost = performance.now() - drawing; stage.root.visible = !full; }
-  if ($('debug').checked) { $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}${sight ? `\npicture ${sight.target.width}x${sight.target.height}, level ${quality.level}${quality.auto ? ' auto' : ''}, ${Math.round((sight.drawn?.tris ?? 0) / 1000)}k triangles` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }
+  scene.matrixWorldAutoUpdate = true; if (stage) { stage.root.visible = true; const full = sight.draw(camera, [tracker?.room]); drawCost = performance.now() - drawing; stage.root.visible = !full; if (tracker?.room) tracker.room.visible = !full && options.look !== 'full'; scene.matrixWorldAutoUpdate = !full; } // the picture hides everything else, so nothing else needs working out
+  if ($('debug').checked && g.time >= (g.statsAt ?? 0)) { g.statsAt = g.time + 0.25; $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}${sight ? `\npicture ${sight.target.width}x${sight.target.height}, level ${quality.level}${quality.auto ? ' auto' : ''}, ${Math.round((sight.drawn?.tris ?? 0) / 1000)}k triangles` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }
 }
 function stress() {
   for (const m of sim.squad) m.hp = 1e6; if (sim.phase === 'insert') sim.phaseTime = Math.max(sim.phaseTime, 13);

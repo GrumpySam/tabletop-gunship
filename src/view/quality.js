@@ -1,7 +1,8 @@
 // Picks how sharp the gunsight picture is, from how long frames really take on this device.
 // Fewer pixels only helps when the graphics chip is the slow part. Some phones hold AR to 30 frames a second
 // whatever is drawn, so if the lower settings change nothing, the picture goes back to where it started.
-export const LEVELS = [{ px: 1440, samples: 2, puffs: 900 }, { px: 1152, samples: 2, puffs: 700 }, { px: 960, samples: 2, puffs: 520 }, { px: 768, samples: 2, puffs: 380 }, { px: 600, samples: 0, puffs: 260 }];
+// Phones start at level 2. Edge smoothing stays off there: it makes them copy every picture twice.
+export const LEVELS = [{ px: 1440, samples: 2, puffs: 900 }, { px: 1100, samples: 0, puffs: 500 }, { px: 860, samples: 0, puffs: 340 }, { px: 680, samples: 0, puffs: 240 }, { px: 540, samples: 0, puffs: 170 }, { px: 420, samples: 0, puffs: 120 }];
 const WINDOW = 1.2, SLOW = 1 / 48;
 export class Quality {
   constructor(phone, fixed = null) { this.auto = fixed === null; this.start = this.level = fixed ?? (phone ? 2 : 0); this.level = this.start = Math.max(0, Math.min(LEVELS.length - 1, this.start)); this.reset(); this.first = null; this.done = false; }

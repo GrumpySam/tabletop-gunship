@@ -5,7 +5,7 @@ export class WebXRTracker {
   static async supported() { try { return !!(await navigator.xr?.isSessionSupported('immersive-ar')); } catch { return false; } }
   constructor(renderer, scene, camera, overlay) { Object.assign(this, { renderer, scene, camera, overlay }); this.kind = 'ar'; this.last = null; this.hitM = new THREE.Matrix4(); this.pose = new THREE.Matrix4(); }
   async start({ onFrame, onPose, onEnd }) {
-    const xr = this.renderer.xr; xr.enabled = true; xr.setReferenceSpaceType('local'); xr.setFramebufferScaleFactor(0.7); // the camera picture is not affected, only what is drawn over it
+    const xr = this.renderer.xr; xr.enabled = true; xr.setReferenceSpaceType('local'); xr.setFramebufferScaleFactor(0.5); // the camera picture is not affected, only what is drawn over it
     const session = this.session = await navigator.xr.requestSession('immersive-ar', { requiredFeatures: ['hit-test', 'dom-overlay'], optionalFeatures: ['anchors'], domOverlay: { root: this.overlay } });
     try {
       this.guard = (e) => e.preventDefault(); this.overlay.addEventListener('beforexrselect', this.guard);
@@ -20,13 +20,16 @@ export class WebXRTracker {
       const ref = xr.getReferenceSpace(), pose = frame.getViewerPose(ref);
       const tracked = !!pose && !pose.emulatedPosition && session.visibilityState === 'visible';
       if (pose) { this.camera.matrixAutoUpdate = false; this.camera.matrix.fromArray(pose.transform.matrix); this.camera.matrix.decompose(this.camera.position, this.camera.quaternion, this.camera.scale); this.camera.matrixWorld.copy(this.camera.matrix); }
-      this.result = frame.getHitTestResults(this.source)[0] ?? null; const hp = this.result?.getPose(ref);
+      this.result = this.source ? frame.getHitTestResults(this.source)[0] ?? null : null; const hp = this.result?.getPose(ref);
       this.point = null; if (hp) { this.hitM.fromArray(hp.transform.matrix); if (this.hitM.elements[5] > 0.9) this.point = new THREE.Vector3().setFromMatrixPosition(this.hitM); }
       if (this.pending) { const go = this.pending; this.pending = null; go(frame, ref); }
       if (this.xrAnchor) { const ap = frame.trackedAnchors?.has(this.xrAnchor) ? frame.getPose(this.xrAnchor.anchorSpace, ref) : null; this.anchorM = ap ? this.pose.fromArray(ap.transform.matrix) : null; }
       onPose({ tracked }); onFrame(dt); this.renderer.render(this.scene, this.camera);
     });
   }
+  // Looking for surfaces costs the phone time in every frame, so it stops once the play area is set.
+  rest() { this.source?.cancel?.(); this.source = null; this.point = null; }
+  async seek() { if (this.source || !this.session) return; const s = this.session; try { this.source = await s.requestHitTestSource({ space: await s.requestReferenceSpace('viewer') }); } catch { /* session ended */ } }
   hit() { return this.point?.clone() ?? null; }
   // Pins a pose to the real world so ARCore can correct drift.
   anchor(position, quaternion) {

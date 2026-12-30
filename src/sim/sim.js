@@ -29,7 +29,7 @@ export class Sim {
     for (const p of this.level.props) { const o = { b: footprint(p), p, q: SHELTER[p.kind] ?? 0, need: strength(p) }; if (['tree', 'pine', 'poplar'].includes(p.kind)) Object.assign(o.b, { x: p.x, z: p.z, hw: 0.4 * p.k, hd: 0.4 * p.k }); this.props.add(o); if (o.q) this.cover.add(o); if (['wall', 'container', 'objective'].includes(p.kind)) this.solid.add(o); }
     this.bound = null; this.aimer = new Aimer(options.aim, tuning);
     this.time = 0; this.phase = 'insert'; this.phaseTime = 0; this.nextId = 1;
-    this.enemies = []; this.lobs = []; this.smokes = []; this.smokeAt = tuning.mission.insert + 6; this.fragAt = 0; this.pending = []; this.rpgs = []; this.shots = []; this.events = [];
+    this.enemies = []; this.lobs = []; this.smokes = []; this.smokeAt = tuning.mission.insert + 6; this.fragAt = 0; this.pending = []; this.rpgs = []; this.rpgLeft = tuning.squad.rpg.rounds; this.shots = []; this.events = [];
     this.heading = 0; this.leg = 1; this.progress = 0; this.outcome = null;
     this.nextWave = tuning.director.first; this.lastAngle = 0; this.greeted = false; this.contact = false;
     this.mood = 'build'; this.pain = 0; this.easeUntil = 0; this.builtFrom = tuning.mission.insert; this.lastArmour = -99; this.lastAlive = tuning.squad.count;
@@ -84,6 +84,7 @@ export class Sim {
     const c = this.phase === 'insert' ? { x: this.level.route1[0][0], z: this.level.route1[0][1] } : this.center;
     flowField(this.level, c.x, c.z, this.flow); this.toMap = ['soft', 'armour'].filter((type) => this.enemies.some((e) => e.type === type));
     for (const e of this.enemies) e.sees = canSee(this.level, e.x, e.z, this.center.x, this.center.z);
+    for (const e of this.enemies) if (e.type !== 'soldier' && e.spotAt === undefined && e.sees && this.inView(e.x, e.z)) e.spotAt = this.time;
   }
   // Where each kind of enemy can go.
   grid(type) { return type === 'soft' ? this.level.car : type === 'armour' ? this.level.tank : this.level.block; }
@@ -287,9 +288,9 @@ export class Sim {
     m.round ||= alongV ? Math.sign(Math.abs(gv) > b.hd ? gv - v : v || 1) : Math.sign(Math.abs(gu) > b.hw ? gu - u : u || 1); const [x, z] = toWorld(b, u + (alongV ? 0 : m.round * step), v + (alongV ? m.round * step : 0)); if (!this.inside(x, z, 0.3)) { m.x = x; m.z = z; } else m.round *= -1;
   }
   fireRpg(m) {
-    const G = this.T.squad.rpg; let target = null, best = -Infinity;
+    const G = this.T.squad.rpg; let target = null, best = -Infinity; if (this.rpgLeft <= 0) return;
     for (const e of this.enemies) {
-      if (e.type === 'soldier' || !e.sees || !this.inView(e.x, e.z)) continue;
+      if (e.type === 'soldier' || !e.sees || !this.inView(e.x, e.z) || !(this.time - e.spotAt >= G.wait)) continue;
       const r = Math.hypot(e.x - m.x, e.z - m.z), claimed = this.rpgs.some((p) => p.target === e);
       if (r > G.range || r < 9 || (claimed && e.type === 'soft')) continue;
       const v = (e.type === 'armour' ? 20 : 0) - r; if (v > best) { best = v; target = e; }
@@ -297,7 +298,7 @@ export class Sim {
     if (!target) return;
     m.rpgAt = this.time + G.cooldown * this.rng.range(0.9, 1.15); m.yaw = Math.atan2(target.x - m.x, target.z - m.z);
     const pos = { x: m.x, y: heightAt(m.x, m.z) + 3, z: m.z }, hit = this.rng.next() < G.accuracy, off = () => (hit ? 0 : this.rng.range(3, 6) * (this.rng.next() < 0.5 ? -1 : 1));
-    this.rpgs.push({ pos, target, hit, dx: off(), dz: off() }); this.emit('rpg', { x: m.x, z: m.z });
+    this.rpgs.push({ pos, target, hit, dx: off(), dz: off() }); this.rpgLeft--; this.emit('rpg', { x: m.x, z: m.z, left: this.rpgLeft });
   }
   flyRpgs(dt) {
     const G = this.T.squad.rpg;
@@ -542,7 +543,7 @@ export class Sim {
     if (!input.trigger) { this.trigger = false; return; }
     const pressed = !this.trigger; this.trigger = true;
     if (w.cool > 0 || w.locked || w.reload > 0) { if (pressed && w.cool <= 0) this.emit('dry', { weapon: key }); return; }
-    if (W.single && !pressed) return; // one missile per press; rockets ripple while held
+    if (W.single && !pressed) return; // one missile per press; holding Fire keeps the other two going
     w.cool = W.interval; this.stats.shots[key]++;
     if (W.heatPerShot) { w.heat += W.heatPerShot; if (w.heat >= 1) { w.heat = 1; w.locked = true; this.emit('overheat'); } }
     if (W.mag && --w.ammo <= 0) w.reload = W.reload;

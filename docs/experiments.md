@@ -28,7 +28,7 @@ The figures in the table predate the faster rounds, homing and the director. [ba
 | Weapon | Published figures | In the game |
 |---|---|---|
 | Autocannon | 850 to 900 m/s, about 120 rounds a minute for a 40 mm ([Bofors L/60](https://en.wikipedia.org/wiki/Bofors_40_mm_L/60_gun)) | 880 m/s, about 670 rounds a minute, slight homing, overheats |
-| Rockets | None looked up | 420 m/s, slight homing, 12 in a pod, about 8 a second. The 700 m/s used for the "real speed" comparison is an estimate |
+| Rockets | None looked up | 420 m/s, slight homing, one at a time with a 1.25 s reload. The 700 m/s used for the "real speed" comparison is an estimate |
 | ATGM | Mach 1.3, about 445 m/s ([Hellfire](https://en.wikipedia.org/wiki/AGM-114_Hellfire)) | 340 m/s, fire and forget, slight homing |
 
 Spread and blast sizes were tuned for play. No published figures were found: the Army gunnery manual page that might hold them refused access. Real gun-camera footage was not studied. The look, zoom steps, movement and effects follow [a video of Call of Duty 4's gunship mission](https://www.youtube.com/watch?v=1eXVxxqIk7Y), watched frame by frame; nothing was copied from it. Enemies running from near misses is an inference from its captions.

@@ -37,14 +37,14 @@ Then tap **Start in AR**, turn the phone sideways, and move it slowly over the s
 | Weapon | Zoom | Use it on | Cost |
 |---|---|---|---|
 | Autocannon | 3.6× | Infantry and cars | Overheats. Does nothing to armour |
-| Rockets | 2.8× | Vehicles and groups | Hold Fire to ripple all 12, then a 1.25 second reload |
+| Rockets | 2.8× | Vehicles and groups | One rocket, then a 1.25 second reload |
 | ATGM | 2× | Armour | One shot, 5.5 second reload. Fire and forget: it flies to where you aimed |
 
 Ticks on the weapon button show which weapons are ready. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
 
 All rounds lean slightly towards an enemy close to where you aimed, to make up for hand shake.
 
-Your squad is marked by flashing strobes. Two of them carry rocket launchers and fire at vehicles by themselves, about every 16 seconds. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy.
+Your squad is marked by flashing strobes. Two of them carry rocket launchers, with six rockets between them. They leave each vehicle to you for 14 seconds before firing on it, and call out when the rockets are gone. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy.
 
 The pickup is a last stand: groups close in from all sides with vehicles and mortars, then charge. The director does not hold back there, apart from skipping a group when the squad is taking very heavy damage. The pickup's door guns help as it lands.
 
@@ -81,3 +81,7 @@ blender --background --factory-startup --python-exit-code 1 --python tools/build
 ```
 
 Three.js is included in `vendor/` under its MIT licence.
+
+## Speed on phones
+
+`node tools/old-phone.mjs` stands in for an old phone. It plays the last stand in a hidden Chrome or Edge with the processor slowed down and no graphics card, and compares the cost of a frame with fixed limits. It cannot copy a real graphics chip, heat, or AR's camera and tracking, so reports from real phones still matter.

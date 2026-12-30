@@ -1,5 +1,6 @@
 // Soft round particles: flashes, sparks, smoke and dust. Positions and sizes are battlefield metres.
 import * as THREE from '../../vendor/three.module.js';
+import { noiseTexture } from './noise.js';
 const MAX = 900, R = Math.random;
 // Hands over only the part of a buffer that is in use.
 export const send = (a, n) => { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; };
@@ -9,14 +10,14 @@ export class Puffs {
     this.at = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 3), 3).setUsage(THREE.DynamicDrawUsage); this.look = new THREE.InstancedBufferAttribute(new Float32Array(MAX * 4), 4).setUsage(THREE.DynamicDrawUsage);
     g.setAttribute('at', this.at); g.setAttribute('look', this.look); g.instanceCount = 0;
     const mat = new THREE.ShaderMaterial({
-      uniforms: { uArea: clip.uArea, uHalf: clip.uHalf, uK: { value: k }, uHeat: { value: thermal ? 1 : 0 } }, transparent: true, depthWrite: false,
+      uniforms: { uArea: clip.uArea, uHalf: clip.uHalf, uNoise: { value: noiseTexture() }, uK: { value: k }, uHeat: { value: thermal ? 1 : 0 } }, transparent: true, depthWrite: false,
       vertexShader: `attribute vec3 at; attribute vec4 look; uniform mat4 uArea; uniform float uK; varying vec2 vP; varying vec3 vLook; varying vec3 vArea;
         void main() { vP = position.xy; vLook = look.yzw; vec4 w = modelMatrix * vec4(at, 1.0); vArea = (uArea * w).xyz; vec4 p = viewMatrix * w; float r = look.x / uK;
           p.xy += position.xy * r; p.z += min(r * 0.6, -p.z * 0.3); gl_Position = projectionMatrix * p; }`,
-      fragmentShader: `uniform vec2 uHalf; uniform float uHeat; varying vec2 vP; varying vec3 vLook; varying vec3 vArea;
+      fragmentShader: `precision mediump float; uniform sampler2D uNoise; uniform vec2 uHalf; uniform float uHeat; varying vec2 vP; varying vec3 vLook; varying vec3 vArea;
         void main() { if (abs(vArea.x) > uHalf.x || abs(vArea.z) > uHalf.y) discard;
           float d = 1.0 - dot(vP, vP); if (d < 0.0) discard;
-          float lump = 0.5 + 0.25 * sin(vP.x * 4.1 + vLook.z * 40.0) + 0.25 * sin(vP.y * 4.7 - vLook.z * 23.0);
+          float lump = 0.15 + 0.85 * texture2D(uNoise, vP * 0.022 + vLook.z).r;
           float a = d * d * d * mix(lump, 1.0, step(0.93, vLook.y)) * vLook.x; float s = vLook.y;
           vec3 c = uHeat > 0.5 ? vec3(s * s * (1.0 + 3.2 * smoothstep(0.9, 1.0, s))) : mix(vec3(0.2, 0.19, 0.18), vec3(0.62, 0.59, 0.54), min(1.0, s * 1.25)); if (uHeat < 0.5 && s > 0.8) c = mix(vec3(1.3, 0.42, 0.08), vec3(3.2, 2.5, 1.3), (s - 0.8) * 5.0); if (uHeat < 0.5 && vLook.x > 1.5) { c = vec3(0.16, 0.05, 0.04); a *= 0.5; }
           gl_FragColor = vec4(c, min(1.0, a * 1.7));

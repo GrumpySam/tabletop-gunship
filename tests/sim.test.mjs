@@ -18,11 +18,16 @@ test('rounds outside the play area do nothing', () => { const s = fresh(), e = f
 test('enemies never fire from outside the play area', () => { const s = new Sim({ seed: 5, tuning: TUNING, options: defaults(), half: { x: 30, z: 18 } }); while (!s.outcome && s.time < 200) { s.step(null); for (const e of s.drain()) if (e.type === 'tracer' && e.side !== 'squad') assert.ok(s.inView(e.from.x, e.from.z, 1.02)); } });
 test('sizes map to battlefield metres', () => { const z = halfExtents(2, 1, 'zoom', TUNING.scale), m = halfExtents(2, 1, 'more', TUNING.scale); assert.deepEqual(z.half, { x: TUNING.scale.span / 2, z: TUNING.scale.span / 4 }); assert.deepEqual(m.half, { x: TUNING.scale.metresPerMetre, z: TUNING.scale.metresPerMetre / 2 }); });
 test('saved or linked options cannot inject unknown values', () => { assert.deepEqual(sanitise({ aim: 'constructor', mission: '__proto__', junk: 1 }), defaults()); assert.equal(DT, 1 / 60); });
-test('rockets ripple while held; the ATGM needs a press for each shot', () => {
+test('rockets go one at a time, with a reload after each; the ATGM needs a press for each shot', () => {
   const shots = (weapon) => { const s = fresh(); s.step(down(s, 50, 50, weapon, false)); for (let i = 0; i < 90; i++) s.step(down(s, 50, 50, weapon)); return s.stats.shots[weapon]; };
-  assert.ok(shots('rockets') >= 10, 'most of a pod in 1.5 seconds'); assert.equal(shots('atgm'), 1);
+  assert.equal(shots('rockets'), 2, 'one, a 1.25 second reload, another'); assert.equal(shots('atgm'), 1);
 });
-test('a rocket ripple destroys a vehicle', () => { const s = fresh(), e = foe(s, 'soft', 20, 0); for (let i = 0; i < 180 && e.hp > 0; i++) s.step(down(s, e.x, e.z, 'rockets')); assert.ok(e.hp <= 0); });
+test('rockets destroy a vehicle', () => { const s = fresh(), e = foe(s, 'soft', 20, 0); for (let i = 0; i < 180 && e.hp > 0; i++) s.step(down(s, e.x, e.z, 'rockets')); assert.ok(e.hp <= 0); });
+test('the squad leaves vehicles to the gunship at first, and has six rockets in all', () => {
+  const G = TUNING.squad.rpg; let most = 0, last = 0; assert.equal(G.rounds, 6);
+  for (let seed = 1; seed <= 6; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }); let n = 0; while (!s.outcome && s.time < 400) { s.step(null); for (const m of s.squad) { m.alive = true; m.hp = 100; } for (const p of s.rpgs) assert.ok(s.time - p.target.spotAt >= G.wait - 0.01); for (const e of s.drain()) if (e.type === 'rpg') { n++; assert.equal(e.left, G.rounds - n); if (!e.left) last++; } } most = Math.max(most, n); assert.ok(n <= 6); }
+  assert.ok(most === 6 && last > 0, `most fired: ${most}`);
+});
 test('routes and landing points stay clear of buildings', () => { for (const m of Object.keys(MISSIONS)) for (let seed = 1; seed <= 20; seed++) { const L = makeLevel(m, seed); for (const line of [L.route1, L.route2]) for (let k = 1; k < line.length; k++) for (let t = 0; t <= 1; t += 0.05) { const x = line[k - 1][0] + (line[k][0] - line[k - 1][0]) * t, z = line[k - 1][1] + (line[k][1] - line[k - 1][1]) * t; assert.ok(!isBlocked(L, x, z), `${m} seed ${seed} blocked at ${x},${z}`); } } });
 test('enemies keep to the streets and buildings block sight and fire', () => {
   const s = new Sim({ seed: 7, tuning: TUNING, options: defaults() }); let seen = 0;
@@ -63,7 +68,7 @@ test('the director backs off when the squad is hurt and presses when it is healt
 test('the pickup is the hardest fight: more enemies, both kinds of vehicle, mortars and a final rush', () => {
   for (const mission of Object.keys(MISSIONS)) {
     const s = new Sim({ seed: 4, tuning: TUNING, options: { ...defaults(), mission } }); let early = 0, late = 0; const seen = new Set();
-    while (!s.outcome && s.time < 500) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(null); s.pain = 0; const n = s.enemies.length; if (s.phase === 'hold') late = Math.max(late, n); else if (!s.finale) early = Math.max(early, n); for (const e of s.drain()) { if (e.weapon === 'mortar') seen.add('mortar'); if (e.type === 'rush') seen.add('rush'); if (e.type === 'contact' && s.finale) seen.add(e.kind); if (e.type === 'tracer' && e.side === 'door') seen.add('door'); if (e.type === 'detonate') seen.add('detonate'); } }
+    while (!s.outcome && s.time < 500) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(null); s.pain = 0; for (const e of s.enemies) if (e.type !== 'soldier' && s.time - e.spotAt > 10) e.hp = 0, s.enemies.splice(s.enemies.indexOf(e), 1); /* the gunship deals with vehicles */ const n = s.enemies.length; if (s.phase === 'hold') late = Math.max(late, n); else if (!s.finale) early = Math.max(early, n); for (const e of s.drain()) { if (e.weapon === 'mortar') seen.add('mortar'); if (e.type === 'rush') seen.add('rush'); if (e.type === 'contact' && s.finale) seen.add(e.kind); if (e.type === 'tracer' && e.side === 'door') seen.add('door'); if (e.type === 'detonate') seen.add('detonate'); } }
     assert.equal(s.outcome, 'won'); assert.ok(late > early, `${late} against ${early}`); for (const k of ['mortar', 'rush', 'soft', 'armour', 'door', 'detonate']) assert.ok(seen.has(k), `${mission}: ${k}`);
   }
 });

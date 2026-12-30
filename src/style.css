@@ -29,7 +29,7 @@ details { border-bottom: 1px solid var(--line); padding: 4px 0; } details[open] 
 #pause { padding: 0; width: 44px; min-height: 44px; background: var(--panel); } #pips { display: flex; gap: 3px; } #pips i { width: 9px; height: 26px; border-radius: 2px; background: linear-gradient(to top, var(--blue) var(--hp), #0b0d0ec0 var(--hp)); border: 1px solid #ffffff60; } #pips i.out { background: #0b0d0ec0; opacity: .5; }
 #bar { position: absolute; top: calc(var(--safe-t) + 54px); left: 14px; right: 14px; height: 6px; border-radius: 3px; background: #0b0d0eb0; overflow: hidden; } #bar i { display: block; height: 100%; width: 100%; background: var(--amber); transform-origin: left; transform: scaleX(0); }
 #callout { position: absolute; top: calc(var(--safe-t) + 70px); left: 50%; transform: translateX(-50%); background: var(--panel); padding: 8px 14px; border-radius: 8px; font-weight: 600; opacity: 0; transition: opacity .2s; white-space: nowrap; } #callout.on { opacity: 1; } #callout.bad { color: var(--red); }
-.cross { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px; pointer-events: none; --c: var(--ink); filter: drop-shadow(0 0 1.5px #000) drop-shadow(0 0 1px #000);
+.cross { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px; pointer-events: none; --c: var(--ink);
   background: linear-gradient(var(--c), var(--c)) 50% 0/2px 18px, linear-gradient(var(--c), var(--c)) 50% 100%/2px 18px, linear-gradient(var(--c), var(--c)) 0 50%/18px 2px, linear-gradient(var(--c), var(--c)) 100% 50%/18px 2px, radial-gradient(circle, var(--c) 1.6px, transparent 2.2px); background-repeat: no-repeat; }
 .cross.on { --c: var(--red); } .cross.friend { --c: var(--blue); } .cross.small { width: 40px; height: 40px; margin: -20px; }
 #cross { transform: translateY(var(--kick, 0px)); } #cross i { position: absolute; inset: 14px; opacity: 0; background: linear-gradient(45deg, transparent 46%, #fff 46% 54%, transparent 54%), linear-gradient(-45deg, transparent 46%, #fff 46% 54%, transparent 54%); } #cross.hit i { opacity: 1; }
@@ -44,7 +44,6 @@ details { border-bottom: 1px solid var(--line); padding: 4px 0; } details[open] 
 #s-range { min-width: 4.5ch; text-align: right; }
 #warn { position: absolute; left: 50%; top: calc(50% + 70px); transform: translateX(-50%); font-weight: 700; font-size: 14px; color: var(--amber); text-shadow: 0 0 3px #000, 0 0 3px #000; white-space: nowrap; }
 .thermal { --blue: #f4f4f4; --amber: #f4f4f4; --red: #ffc23d; --panel: #0b0c0cc4; }
-.thermal::before { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse at center, transparent 58%, #000000a8 100%); }
 .thermal #warn { color: #ffc23d; }
 .thermal #fire { background: #0b0c0c9c; border-color: #fff; } .thermal #fire.down { background: #ffffffd0; color: #0b0c0c; }
 .thermal .cross.on { --c: #fff; } .thermal .cross.friend { --c: #ffc23d; }
