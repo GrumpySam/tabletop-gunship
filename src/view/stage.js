@@ -1,7 +1,8 @@
 // Draws the simulation inside the play area. The stage sits on the real surface and never moves;
 // the world slides beneath it, and shaders discard anything outside the play area.
 import * as THREE from '../../vendor/three.module.js';
-import { COLOR, build, coarse, topside, panel, pine, geometry, heat } from './models.js';
+import { COLOR, build, coarse, topside, panel, geometry, heat } from './models.js';
+import { PLANTS, crops } from './plants.js';
 import { CLIPS, framesOf, bones, frameOf, rigTexture } from './rig.js';
 import { coastAt, COMPOUND, OBJECTIVE, heightAt, noise, ROAD, ROADS, FIELDS, MAP, STEP, footprint, toWorld } from '../sim/level.js';
 import { makeRng } from '../sim/rng.js';
@@ -10,8 +11,8 @@ import { LAMPS, light, paint, PEAK, SUN } from './paint.js';
 import { noiseTexture } from './noise.js';
 export { SUN };
 
-const NEAR = 5, TILE = 100, CELL = { squad: 0.14, hostile: 0.14, armour: 0.24, 'armour-top': 0.2, soft: 0.2, 'soft-top': 0.13, tree: 1.35, tree2: 1.35, poplar: 1.2, bush: 0.9, bale: 0.4, sandbags: 0.3, car: 0.25, objective: 0.3, crates: 0.25, brick: 0.4, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
-const TALL = { tree: 8, tree2: 7, pine: 10, poplar: 13, bush: 1.6, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 5 }; // rough heights for shadows
+const NEAR = 5, TILE = 100, CELL = { squad: 0.14, hostile: 0.14, armour: 0.24, 'armour-top': 0.2, soft: 0.2, 'soft-top': 0.13, bale: 0.4, sandbags: 0.3, car: 0.25, objective: 0.3, crates: 0.25, brick: 0.4, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
+const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 5 }; // rough heights for shadows
 const LIFT = 0.012; // terrain sits this far above the real surface, in real metres
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -40,7 +41,7 @@ export class Stage {
     this.terrain(); this.units(); this.effects(); this.frame();
   }
   model(name) {
-    if (this.models[name]) return this.models[name]; const simple = { fence: panel, pine }[name]; if (simple) { const g = this.models[name] = simple(geometry(name, this.thermal)); g.computeBoundingSphere(); this.lods.push({ g, cell: 1, full: g.index, low: g.index }); return g; }
+    if (this.models[name]) return this.models[name]; if (name === 'fence' || PLANTS[name]) { const g = this.models[name] = PLANTS[name]?.(this.thermal) ?? panel(geometry(name, this.thermal)); g.computeBoundingSphere(); this.lods.push({ g, cell: 1, full: g.index, low: g.index }); return g; }
     const g = this.models[name] = geometry(name, this.thermal, name === 'squad' || name === 'hostile'), cell = CELL[name] ?? 0.18; g.computeBoundingSphere();
     this.lods.push({ g, cell, full: g.index, low: coarse(g, cell) }); return g;
   }
@@ -75,14 +76,26 @@ export class Stage {
     for (const t of tiles.values()) {
       const pos = new Float32Array(t.verts * 3), shade = new Uint8Array(t.verts * 4), index = new (t.verts > 65535 ? Uint32Array : Uint16Array)(t.count), enc = (c) => Math.min(255, Math.round(255 * Math.sqrt(Math.max(0, c) / PEAK))); let o = 0, i = 0;
       for (const [p, g, ids, idx] of t.parts) {
-        const P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array; n3.setFromMatrix4(p.m); p.from = i; p.n = idx.length; for (const k of idx) index[i++] = o + k;
+        const P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array; n3.setFromMatrix4(p.m); p.from = i; p.n = idx.length; p.leafy = p.crop === 'grain' ? 140 : p.crop || PLANTS[p.kind] ? 255 : 0; for (const k of idx) index[i++] = o + k;
         for (const k of ids) {
           p3.fromArray(P, k * 3).applyMatrix4(p.m); p3.toArray(pos, o * 3); const wx = p3.x * 0.45 + p3.y * 0.7, wz = p3.z * 0.45 + p3.y * 0.7, w = rough[(((Math.floor(wz * 4) & 255) << 8) | (Math.floor(wx * 4) & 255)) * 4] / 255;
-          p3.fromArray(N, k * 3).applyMatrix3(n3).normalize(); const l = light(S.thermal, p3.x, p3.y, p3.z) * (0.88 + 0.26 * w); shade[o * 4] = enc(C[k * 3] * p.tint.r * l); shade[o * 4 + 1] = enc(C[k * 3 + 1] * p.tint.g * l); shade[o * 4 + 2] = enc(C[k * 3 + 2] * p.tint.b * l); o++;
+          p3.fromArray(N, k * 3).applyMatrix3(n3).normalize(); const l = light(S.thermal, p3.x, p3.y, p3.z) * (0.88 + 0.26 * w); shade[o * 4] = enc(C[k * 3] * p.tint.r * l); shade[o * 4 + 1] = enc(C[k * 3 + 1] * p.tint.g * l); shade[o * 4 + 2] = enc(C[k * 3 + 2] * p.tint.b * l); shade[o * 4 + 3] = p.leafy; o++;
         }
       }
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('shade', new THREE.BufferAttribute(shade, 4, true)); g.setIndex(new THREE.BufferAttribute(index, 1)); g.computeBoundingBox(); g.computeBoundingSphere();
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('shade', new THREE.BufferAttribute(shade, 4, true)); g.setIndex(new THREE.BufferAttribute(index, 1)); let v0 = 0; for (const [p, , ids] of t.parts) { if (p.crop) this.sow(g, v0, ids.length); v0 += ids.length; } g.computeBoundingBox(); g.computeBoundingSphere();
       const mesh = new THREE.Mesh(g, this.matIn); mesh.frustumCulled = false; mesh.matrixAutoUpdate = false; mesh.parent = this.near; for (const [p] of t.parts) p.tile = mesh; this.tiles.push({ mesh, box: g.boundingBox, c: g.boundingSphere.center, r: g.boundingSphere.radius });
+    }
+  }
+  // Remembers where each corner of a crop is, so that it can be pressed down later.
+  sow(g, from, n) {
+    const P = g.attributes.position.array; for (let o = from; o < from + n; o++) { const x = P[o * 3], z = P[o * 3 + 2], key = Math.floor(x / 4) * 1000 + Math.floor(z / 4); let list = this.field.get(key); if (!list) this.field.set(key, list = []); list.push({ g, o, x, z, up: P[o * 3 + 1] - heightAt(x, z), flat: 0 }); }
+  }
+  // Someone or something crosses a field: the crop within r metres is pressed down and darkens. flat: 1 is all the way.
+  tread(u, r, flat, every) {
+    const w = (u.trod ??= { x: Infinity, z: 0 }); if (Math.abs(u.x - w.x) + Math.abs(u.z - w.z) < every) return; w.x = u.x; w.z = u.z; const L = this.sim.level, c = L.cropCell(u.x, u.z); if (c < 0) return;
+    for (let i = Math.floor((u.x - r) / 4); i <= Math.floor((u.x + r) / 4); i++) for (let j = Math.floor((u.z - r) / 4); j <= Math.floor((u.z + r) / 4); j++) for (const q of this.field.get(i * 1000 + j) ?? []) {
+      if (q.flat >= flat || Math.hypot(q.x - u.x, q.z - u.z) > r) continue; const P = q.g.attributes.position, C = q.g.attributes.shade, dim = (1 - 0.4 * flat) / (1 - 0.4 * q.flat); q.flat = flat;
+      P.array[q.o * 3 + 1] = heightAt(q.x, q.z) + 0.05 + Math.max(0, q.up - 0.05) * (1 - flat); for (let k = 0; k < 3; k++) C.array[q.o * 4 + k] *= dim; P.addUpdateRange(q.o * 3, 3); C.addUpdateRange(q.o * 4, 4); P.needsUpdate = C.needsUpdate = true;
     }
   }
   // Something flattened leaves its tile and becomes an object of its own, so that it can move.
@@ -120,12 +133,12 @@ export class Stage {
     const spot = () => [MAP.x0 + rng.next() * MAP.w * MAP.cell, MAP.z0 + rng.next() * MAP.h * MAP.cell];
     g.fillStyle = '#868b6c'; g.fillRect(0, 0, W, H);
     if (!plain) { for (let i = 0; i < 9000; i++) { const [x, z] = spot(), wet = noise(x, z, 55), l = 118 + wet * 26 + rng.next() * 30 | 0; blob(x, z, 1.5 + rng.next() * 9, `rgba(${l + 6},${l + 8},${l - 26},.2)`); } }
-    for (const f of FIELDS) { // each plot is split into strips of ploughed earth, stubble and crops
+    FIELDS.forEach((f, n) => { // each plot is split into strips of ploughed earth, stubble and crops
       const c = Math.cos(f.yaw), s = Math.sin(f.yaw), tones = [['#75674f', '#5f533f'], ['#a39a68', '#8f8759'], ['#66703f', '#59633a'], ['#b0a277', '#a0936a'], ['#84785c', '#6e634b'], ['#7a8350', '#6c7547']];
       g.save(); g.beginPath(); f.pts.forEach(([x, z], k) => k ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z))); g.closePath(); g.clip(); g.translate(X(f.x), Z(f.z)); g.transform(c, -s, s, c, 0, 0);
-      let at = -70; const wide = 132 / f.strips; for (let k = 0; k <= f.strips + 1; k++) { const w = wide * (0.7 + rng.next() * 0.6), [a, b] = tones[rng.int(0, 5)]; g.fillStyle = a; g.fillRect(at * S, -80 * S, w * S, 160 * S); if (!plain) { g.fillStyle = b; for (let p = 0; p < w; p += 1.9) { g.globalAlpha = 0.45 + rng.next() * 0.5; g.fillRect((at + p) * S, -80 * S, 0.8 * S, 160 * S); } g.globalAlpha = 1; } at += w; g.fillStyle = 'rgba(150,152,112,.9)'; g.fillRect((at - 0.5) * S, -80 * S, 0.9 * S, 160 * S); }
+      for (const { at, w, tone } of this.sim.level.plots[n]) { const [a, b] = tones[tone]; g.fillStyle = a; g.fillRect(at * S, -80 * S, w * S, 160 * S); if (!plain) { g.fillStyle = b; for (let p = 0; p < w; p += 1.9) { g.globalAlpha = 0.45 + rng.next() * 0.5; g.fillRect((at + p) * S, -80 * S, 0.8 * S, 160 * S); } g.globalAlpha = 1; } g.fillStyle = 'rgba(150,152,112,.9)'; g.fillRect((at + w - 0.5) * S, -80 * S, 0.9 * S, 160 * S); }
       g.restore();
-    }
+    });
     const stroke = (r, w, colour, shift = 0) => { g.strokeStyle = colour; g.lineWidth = w * S; g.lineJoin = g.lineCap = 'round'; g.beginPath(); r.forEach(([x, z], k) => { const [a, b] = r[Math.max(0, k - 1)], [c, d] = r[Math.min(r.length - 1, k + 1)], l = Math.hypot(c - a, d - b) || 1, px = X(x + (d - b) / l * shift), pz = Z(z - (c - a) / l * shift); k ? g.lineTo(px, pz) : g.moveTo(px, pz); }); g.stroke(); };
     // Each family's strip of land behind its plot, worked end to end, and the drive from the lane into the yard.
     const CROP = [['#786a50', '#625540'], ['#a59c6b', '#918a5b'], ['#687241', '#5a643a'], ['#b2a47a', '#a2956d'], ['#867a5e', '#70664d'], ['#7c8551', '#6e7848']];
@@ -171,6 +184,7 @@ export class Stage {
     for (const b of L.buildings) if (b.kind) (by[b.kind] ??= []).push(at(b.x, b.base, b.z, b.yaw, b.k, tone(b.shade * (this.thermal ? 1.05 : 1), this.thermal ? 0 : rng.range(-0.03, 0.06))));
     const PAINT = [0x7d8a94, 0xa8503c, 0xc9c2a8, 0x56663f, 0x8d8f90], green = ['tree', 'tree2', 'pine', 'poplar', 'bush'];
     this.spotOf = new Map(); this.falls = []; for (const p of L.props) { const spot = at(p.x, heightAt(p.x, p.z) - 0.1, p.z, p.yaw, p.k, p.kind === 'car' && !this.thermal ? new THREE.Color(PAINT[p.tint]) : green.includes(p.kind) ? tone(rng.range(0.75, 1.15), this.thermal ? 0 : rng.range(-0.08, 0.14)) : tone(rng.range(0.88, 1.08)), p.sx, p.sz); (by[p.kind] ??= []).push(spot); this.spotOf.set(p, spot); }
+    this.field = new Map(); crops(L.rows, this.thermal, { tile: TILE, height: (x, z) => heightAt(x, z) - 0.1 }).forEach(({ x, z, kind, geo }, i) => { const name = 'crop' + i; this.models[name] = geo; this.lods.push({ g: geo, cell: 1, full: geo.index, low: geo.index }); by[name] = [{ x, z, tint: white, k: 1, m: new THREE.Matrix4(), crop: kind }]; });
     this.village(by);
     { const o = OBJECTIVE, k = 1.35, y = heightAt(o.x, o.z) - 0.1; this.radar = new THREE.Mesh(this.model('radar'), this.prop); this.radar.position.set(o.x - Math.sin(o.yaw) * 1.4 * k, y + 6.7 * k, o.z - Math.cos(o.yaw) * 1.4 * k); this.radar.scale.setScalar(k); this.radar.frustumCulled = false; this.world.add(this.radar); }
     // Sagging wires between the poles.
@@ -347,7 +361,7 @@ export class Stage {
       P[type + '-top'].setMatrixAt(i, m4.compose(top.add(this.at ??= new THREE.Vector3()).set(top.x + x, top.y + y, top.z + z), Q, s3.setScalar(k))); P[type + '-top'].setColorAt(i, col.setScalar(glow));
     };
     for (const m of S.squad) {
-      if (m.aboard) continue; const y = heightAt(m.x, m.z);
+      if (m.aboard) continue; const y = heightAt(m.x, m.z); this.tread(m, 1.5, 0.5, 1.4);
       if (!m.alive) { m.fellAt ??= this.time; const age = this.time - m.fellAt, c = frameOf('fall', age / CLIPS.fall.once); figure('squad', m.x, y, m.z, m.yaw, c, c, 0, 0, cooled(age - 3, 40)); continue; }
       person('squad', m); if (!this.thermal) add('ring', m.x, y + 0.4, m.z, 0, f * (0.6 + 0.4 * m.hp / S.T.squad.hp));
       // Infrared strobe: how the squad is told apart from hostiles in the thermal view.
@@ -356,7 +370,7 @@ export class Stage {
     }
     if (S.pilot && !S.pilot.aboard) { const m = S.pilot, y = heightAt(m.x, m.z); person('squad', m); if (this.thermal) strobe(9, 1.5, m.x, y + 4.6, m.z, 1.5); else add('ring', m.x, y + 0.4, m.z, 0, f * 0.8); add('shadow', m.x, y + 0.2, m.z, 0, 0.55 * f); }
     for (const e of S.enemies) {
-      const y = heightAt(e.x, e.z), r = S.T.enemies[e.type].radius * f; if (e.type === 'soldier') { person('hostile', e); add('shadow', e.x, y + 0.2, e.z, 0, r * 0.6); continue; }
+      const y = heightAt(e.x, e.z), r = S.T.enemies[e.type].radius * f; if (e.type !== 'soldier') this.tread(e, r + 0.3, 0.95, 1.5); else { this.tread(e, 1.5, 0.5, 1.4); person('hostile', e); add('shadow', e.x, y + 0.2, e.z, 0, r * 0.6); continue; }
       const A = (e.look ??= { x: e.x, z: e.z, hull: e.yaw, pace: 0, dust: 0 }), dx = e.x - A.x, dz = e.z - A.z, d = Math.hypot(dx, dz), was = A.pace; A.x = e.x; A.z = e.z; A.pace += ((dt > 0 ? d / dt : 0) - A.pace) * Math.min(1, dt * 5);
       if (e.hull !== undefined) A.hull = e.hull; else if (A.pace > 0.3 && d > 1e-4) { let want = Math.atan2(dx, dz); if (A.pace < 2 && Math.abs(wrap(want - A.hull)) > 1.6) want += Math.PI; A.hull += wrap(want - A.hull) * Math.min(1, dt * (A.pace < 2 ? 0.6 : 3.2)); }
       A.nod = (A.nod ?? 0) * Math.exp(-dt * 3) + (was - A.pace) * 0.05; const gun = (A.gun = (A.gun ?? e.yaw) + clamp(wrap(e.yaw - (A.gun ?? e.yaw)), -dt * 1.5, dt * 1.5)), shake = A.pace > 2 ? Math.sin(this.time * 17 + e.id) * 0.008 : 0;

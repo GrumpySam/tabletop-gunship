@@ -1,5 +1,6 @@
 // The village: hills, dirt roads, houses, strip fields and woods, and the maps enemies use to find their way and see.
 import { makeRng } from './rng.js';
+import { plant } from './crops.js';
 
 const wrapNoise = (() => { const r = makeRng(77), t = Float32Array.from({ length: 4096 }, () => r.next() * 2 - 1); return (i, j) => t[((i & 63) + (j & 63) * 64)]; })();
 // Smooth random bumps between -1 and 1. size: metres between bumps.
@@ -282,7 +283,8 @@ export function makeLevel(missionKey, seed) {
   const car = block.slice(), tank = block.slice(); for (let c = 0; c < w * h; c++) if (walls[c] && cellCentre(c)[1] <= coastAt(cellCentre(c)[0]) - 3) tank[c] = 0;
   for (const p of props) { const need = strength(p), c = need > 1 && p.kind !== 'wall' && roadDist(p.x, p.z) > 4.6 ? cellOf(p.x, p.z) : -1; if (c >= 0) { car[c] = 1; if (need > 2) tank[c] = 1; } }
   for (const [x, z] of [...wood, ...solid]) { const c = cellOf(x, z); if (c >= 0) block[c] = 1; } // nobody drives through the trees
-  return { ...m, missionKey, props, buildings, gardens, strips, drives, wires, block, car, tank, tall };
+  const { plots, rows, high, cell: cropCell } = plant({ map: MAP, fields: FIELDS, strips, bales: props.filter((p) => p.kind === 'bale'), things: [...props.map(footprint), ...buildings], blocked: (x, z) => roadDist(x, z) < ROAD / 2 + 1.6 || z > coastAt(x) - 20 || [m.insert, m.exfil].some((t) => Math.hypot(x - t.to[0], z - t.to[1]) < 14) });
+  return { ...m, missionKey, props, buildings, gardens, strips, drives, wires, block, car, tank, tall, plots, rows, crops: high, cropCell };
 }
 export const cellOf = (x, z) => {
   const i = Math.floor((x - MAP.x0) / MAP.cell), j = Math.floor((z - MAP.z0) / MAP.cell);

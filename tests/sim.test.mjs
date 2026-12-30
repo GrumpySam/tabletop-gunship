@@ -249,3 +249,20 @@ test('the play area can be raised above the surface it was marked on', async () 
   const { Placement, TABLE, LIMIT } = await import('../src/placement.js'), THREE = await import('../vendor/three.module.js'), p = new Placement(new THREE.Scene()), cam = { position: new THREE.Vector3(0, 1.5, 1) };
   p.update(new THREE.Vector3(0, -0.2, 0), cam); p.quick(cam); p.raise(TABLE); assert.ok(Math.abs(p.group.position.y - (TABLE - 0.2)) < 1e-9); p.resize('x', 0.05); assert.ok(Math.abs(p.group.position.y - (TABLE - 0.2)) < 1e-9); p.raise(9); assert.equal(p.lift, LIMIT.lift); p.raise(-1); assert.equal(p.lift, 0); assert.ok(Math.abs(p.group.position.y + 0.2) < 1e-9); p.raise(0.5); p.back(); assert.equal(p.lift, 0);
 });
+
+test('plants stay cheap and closed, and crops grow clear of roads and everything standing', async () => {
+  const { PLANTS, crops } = await import('../src/view/plants.js'), { CROPS } = await import('../src/sim/crops.js'), { roadDist, ROAD } = await import('../src/sim/level.js');
+  const outward = (g) => { const p = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array; for (let t = 0; t < I.length; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => I[t + k] * 3), u = [0, 1, 2].map((k) => p[b + k] - p[a + k]), v = [0, 1, 2].map((k) => p[c + k] - p[a + k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (n.reduce((s, x, k) => s + x * (N[a + k] + N[b + k] + N[c + k]), 0) <= 0) return false; } return true; };
+  for (const [name, make] of Object.entries(PLANTS)) { const g = make(true); assert.ok(g.index.count / 3 <= 70, name + ' has too many triangles'); assert.ok(outward(g), name + ' has a face inside out'); }
+  for (const m of Object.keys(MISSIONS)) for (let seed = 1; seed <= 4; seed++) {
+    const L = makeLevel(m, seed); assert.ok(L.rows.length > 80, 'hardly any crops'); let tris = 0; for (const { geo } of crops(L.rows, true, { tile: 100, height: () => 0 })) tris += geo.index.count / 3; assert.ok(tris < 20000, 'crops cost ' + tris);
+    for (const { a, b } of L.rows) for (let t = 0; t <= 1; t += 0.1) { const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t; assert.ok(roadDist(x, z) > ROAD / 2 + 1, 'crop on a road'); for (const h of L.buildings) assert.ok(Math.hypot(h.x - x, h.z - z) > Math.min(h.hw, h.hd), 'crop in a house'); }
+  }
+  assert.ok(CROPS.grain.high > CROPS.roots.high);
+});
+
+test('crops make people harder to hit, more so when tall or crouching, until a vehicle flattens them', () => {
+  const s = new Sim({ seed: 6, tuning: TUNING, options: defaults() }), L = s.level, mid = (kind) => { const r = L.rows.find((q) => q.kind === kind); return { x: (r.a[0] + r.b[0]) / 2, z: (r.a[1] + r.b[1]) / 2 }; }, grain = mid('grain'), roots = mid('roots');
+  const up = s.veiled(grain), down = s.veiled({ ...grain, crouch: true }); assert.ok(down < up && up < 1); assert.ok(s.veiled(roots) > up); assert.ok(down > 0.4); assert.equal(s.veiled({ x: 0, z: 0 }), 1);
+  s.flatten({ ...grain, yaw: 0 }); assert.equal(s.veiled(grain), 1);
+});

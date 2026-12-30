@@ -2,7 +2,7 @@
 
 An AR game with an early-2000s military look. Mark out a play area on a table or floor, and a special forces squad crosses a hilly Eastern European village while the terrain slides beneath them. They are there to free a captured pilot held in a radar truck, and bring the pilot home. Your phone is the attack helicopter: move it to look around, and keep them alive.
 
-The models are original, built by a Blender script (`tools/build_models.py`). Soldier movement is worked out in code. The sounds and voices were generated with ElevenLabs (see `sounds/README.md`). The gunsight view takes its mood from gunship missions in military shooters, and uses no material from any of them.
+The models are original, built by a Blender script (`tools/build_models.py`), except the trees, bushes and crops, which are low-poly shapes made in code (`src/view/plants.js`). Soldier movement is worked out in code. The sounds and voices were generated with ElevenLabs (see `sounds/README.md`). The gunsight view takes its mood from gunship missions in military shooters, and uses no material from any of them.
 
 ## Play on an Android phone
 
@@ -43,6 +43,8 @@ Then tap **Start in AR**, turn the phone sideways, and follow the short room sca
 Ticks on the weapon button show which weapons are ready. The zoom eases out when the battlefield is raised or larger, so it does not feel too close; **Gunsight zoom** on the first screen makes it wider or closer. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
 
 Enemy vehicles are called out by compass direction, by voice and on the dial at the top right. N, E, S and W stand around the play area; north is the far side from where you marked it. Soldiers arrive unannounced. The squad also calls out when it throws smoke or a hand grenade. Radio lines wait their turn, so they do not cut each other off.
+
+Grain and root crops grow in the fields. Vehicles flatten them and leave tracks, and soldiers leave fainter trails. Anyone standing in a crop is harder for soldiers to hit, more so in tall grain or when crouching. It makes no difference to your own weapons.
 
 Rockets and missiles lean slightly towards an enemy close to where you aimed, to make up for hand shake. The autocannon fires 20 rounds a second and barely does.
 

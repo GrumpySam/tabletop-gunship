@@ -17,6 +17,8 @@ export const TUNING = {
     // One grenadier fires 40 mm grenades between rifle shots. Everyone carries hand grenades. Smoke is shared.
     launcher: { carrier: 3, cooldown: 20, range: [22, 85], speed: 38, damage: 55, splash: 5.5, scatter: 2.2 },
     grenade: { cooldown: 32, shared: 9, range: [9, 30], speed: 15, damage: 60, splash: 5.5, scatter: 1.4 },
+    // Standing crops spoil aim at whoever is in them. hides: the most they can, when the crop is as tall as the person.
+    crops: { hides: 0.55, standing: 1.7, crouched: 1 },
     smoke: { cooldown: 34, range: 24, speed: 14, life: 13, radius: 7.5, hides: 0.7 },
     // Two of the squad carry rocket launchers and share a few rounds. They leave a vehicle to the gunship
     // for `wait` seconds after it comes into view, and only then fire on it themselves.

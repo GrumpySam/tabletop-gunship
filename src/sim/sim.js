@@ -248,8 +248,12 @@ export class Sim {
   }
   // How much of the enemy's accuracy is left against this soldier.
   shelter(m, e) {
-    const fog = this.smoked(e, m) ? 1 - this.T.squad.smoke.hides : 1, shy = this.time < (e.pinned ?? 0) ? 0.55 : 1; return fog * shy * this.behind(m, e);
+    const fog = this.smoked(e, m) ? 1 - this.T.squad.smoke.hides : 1, shy = this.time < (e.pinned ?? 0) ? 0.55 : 1; return fog * shy * this.behind(m, e) * this.veiled(m);
   }
+  // How much of anyone's accuracy is left against someone standing or crouching in a crop.
+  veiled(p) { const c = this.level.cropCell(p.x, p.z), h = c < 0 ? 0 : this.level.crops[c] / 100; if (!h) return 1; const C = this.T.squad.crops; return 1 - C.hides * Math.min(1, h / (p.crouch ? C.crouched : C.standing)); }
+  // A vehicle leaves nothing standing under its wheels.
+  flatten(e) { const L = this.level, a = e.hull ?? e.yaw, s = Math.cos(a) * 1.2, t = -Math.sin(a) * 1.2; for (const o of [-1, 0, 1]) { const c = L.cropCell(e.x + s * o, e.z + t * o); if (c >= 0) L.crops[c] = 0; } }
   // Does the line between two people pass through a smoke cloud?
   smoked(a, b) {
     for (const s of this.smokes) { const r = this.T.squad.smoke.radius * clamp01((this.time - s.at) / 2) * clamp01((s.until - this.time) / 3); if (r < 1.5) continue; const dx = b.x - a.x, dz = b.z - a.z, t = clamp01(((s.x - a.x) * dx + (s.z - a.z) * dz) / (dx * dx + dz * dz || 1)); if (Math.hypot(a.x + dx * t - s.x, a.z + dz * t - s.z) < r) return true; } return false;
@@ -343,7 +347,7 @@ export class Sim {
         const W = m.id === S.saw.carrier ? S.saw : S; if (W === S.saw) { m.belt = (m.belt ?? 0) - 1; if (m.belt < 0) m.belt = this.rng.int(...W.burst); m.cool = m.belt ? W.interval : this.rng.range(...W.pause); for (const e of this.enemies) if (e.type === 'soldier' && Math.hypot(e.x - target.x, e.z - target.z) < W.pinRadius) e.pinned = this.time + W.pin; }
         // The team that is holding fires faster while the other runs.
         else m.cool = S.interval * (this.bound && this.bound.team >= 0 && this.bound.team !== m.id % 2 ? 0.7 : 1) * this.rng.range(0.8, 1.2);
-        const hit = this.rng.next() < W.accuracy * (m.post?.q && !m.moving ? S.steady : 1);
+        const hit = this.rng.next() < W.accuracy * (m.post?.q && !m.moving ? S.steady : 1) * (target.type === 'soldier' ? this.veiled(target) : 1);
         this.emit('tracer', { from: { x: m.x, y: heightAt(m.x, m.z) + 1.8, z: m.z }, to: { x: target.x + (hit ? 0 : 1.5), y: heightAt(target.x, target.z) + 1.5, z: target.z }, side: 'squad', id: m.id, gun: W === S.saw ? 'saw' : 'rifle' });
         if (hit) this.hurtEnemy(target, W.damage * S.vs[target.type], null);
       }
@@ -566,7 +570,7 @@ export class Sim {
     }
     const running = engaged && foot && e.dash && !rush && d >= standoff, face = (engaged && !fleeing && !running) || (calm && !speed) ? Math.atan2(dx, dz) : e.hull ?? Math.atan2(vx, vz);
     e.yaw += Math.atan2(Math.sin(face - e.yaw), Math.cos(face - e.yaw)) * Math.min(1, dt * 5);
-    e.moving = fleeing || (!engaged && speed > 0) || (engaged && foot && (rush || d < standoff || e.dash)) || (foot && speed > 0); e.crouch = foot && !e.moving;
+    e.moving = fleeing || (!engaged && speed > 0) || (engaged && foot && (rush || d < standoff || e.dash)) || (foot && speed > 0); e.crouch = foot && !e.moving; if (!foot) this.flatten(e);
     e.cool -= dt; e.engaged = engaged; e.fleeing = fleeing;
     if (!engaged || fleeing || running || e.cool > 0) return;
     const targets = this.squad.filter((s) => s.alive && !s.aboard);

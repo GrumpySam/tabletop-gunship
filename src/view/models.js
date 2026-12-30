@@ -60,16 +60,6 @@ export function panel(full) {
   const r = 0.09, h = 1.5, z = 2.15; quad([1, 0, 0], [[r, 0, z + r], [r, 0, z - r], [r, h, z - r], [r, h, z + r]], 0.8); quad([-1, 0, 0], [[-r, 0, z - r], [-r, 0, z + r], [-r, h, z + r], [-r, h, z - r]], 0.8);
   const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); g.setIndex(new THREE.BufferAttribute(Uint16Array.from({ length: pos.length / 3 }, (_, i) => i), 1)); return g;
 }
-// A pine as three stacked cones, 21 triangles. The trunk is hidden from above.
-export function pine(full) {
-  const F = full.attributes.color.array, mean = [0, 0, 0]; for (let i = 0; i < F.length; i++) mean[i % 3] += F[i] * 3 / F.length;
-  const pos = [], nor = [], col = [], n = 7;
-  for (const [y, h, r, turn, l] of [[0.7, 3.6, 1.95, 0, 0.85], [2.9, 3.4, 1.45, 0.4, 1], [5.1, 3.5, 0.95, 0.9, 1.2]]) for (let i = 0; i < n; i++) {
-    const at = (j) => { const a = j / n * Math.PI * 2 + turn, w = r * (j % n % 2 ? 0.86 : 1.06); return [Math.sin(a) * w, y - (j % n % 2 ? 0 : 0.18), Math.cos(a) * w]; }, m = (i + 0.5) / n * Math.PI * 2 + turn, s = Math.hypot(h, r);
-    for (const [p, k] of [[at(i), 0.7], [at(i + 1), 0.7], [[0, y + h, 0], 1.25]]) { pos.push(...p); nor.push(Math.sin(m) * h / s, r / s, Math.cos(m) * h / s); col.push(mean[0] * k * l, mean[1] * k * l, mean[2] * k * l); }
-  }
-  const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', pos], ['normal', nor], ['color', col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); g.setIndex(new THREE.BufferAttribute(Uint16Array.from({ length: pos.length / 3 }, (_, i) => i), 1)); return g;
-}
 // Plain boxes for the frame around the play area. parts: [w, h, d, x, y, z, colour]
 export function build(parts) {
   const pos = [], nor = [], col = [];
