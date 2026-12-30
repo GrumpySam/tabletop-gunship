@@ -29,6 +29,8 @@ const finish = (heat) => `precision mediump float; uniform sampler2D tMap, tGlow
     #include <colorspace_fragment>
     gl_FragColor.rgb += grain * ${heat ? '(0.13 * (1.0 - gl_FragColor.g * 0.65) + 0.02)' : '0.035'};
   }`;
+// The zoom to use for a weapon. height: how far the phone is above the battlefield, in battlefield metres. taste: the player's own setting.
+export function zoomFor(zoom, height, view, taste = 1) { return Math.max(view.least + Math.max(0, zoom - 2) * 0.3, zoom * taste * Math.min(1, Math.max(0.2, height / view.height) ** view.ease)); }
 export class Sight {
   // now: { px, samples }, the picture's longest side and its edge smoothing.
   constructor(renderer, scene, thermal, now) {

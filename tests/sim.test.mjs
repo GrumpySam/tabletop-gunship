@@ -48,6 +48,11 @@ test('enemies keep to the streets and buildings block sight and fire', () => {
   const p = f.raycast({ x: f.center.x + 20, y: 60, z: f.center.z }, { x: 0, y: -1, z: 0 }); assert.ok(Math.abs(p.y - 30) < 0.01, 'rounds stop on the roof');
 });
 test('the ground undulates and drops to the shore', () => { const hs = []; for (let x = -100; x <= 100; x += 10) for (let z = -120; z <= 40; z += 10) hs.push(heightAt(x, z)); assert.ok(Math.max(...hs) - Math.min(...hs) > 5); assert.ok(heightAt(0, 170) < 0); });
+test('the gunsight zooms out when the battlefield is raised or larger, and always covers the screen', async () => {
+  const { zoomFor } = await import('../src/view/sight.js'), W = TUNING.weapons, V = TUNING.view, up = (lift, side) => (1.4 - lift) * TUNING.scale.span / side, all = (h, t) => ['cannon', 'rockets', 'atgm'].map((k) => zoomFor(W[k].zoom, h, V, t));
+  assert.ok(Math.abs(all(up(0, 0.9))[0] - W.cannon.zoom) < 0.02, 'unchanged on the floor'); const table = all(up(0.45, 1)); console.log('zoom at 45 cm', table, 'at 75 cm', all(up(0.75, 1))); assert.ok(table[0] < W.cannon.zoom * 0.8 && table[0] > W.cannon.zoom * 0.65);
+  for (const h of [50, 150, 266, 435, 900]) for (const t of [0.82, 1, 1.2]) { const [a, b, c] = all(h, t); assert.ok(a > b && b > c && c >= 1.5, `${h} ${t}: ${a} ${b} ${c}`); }
+});
 test('the faster a weapon fires, the closer it zooms', () => { const { cannon, rockets, atgm } = TUNING.weapons; assert.ok(cannon.zoom > rockets.zoom && rockets.zoom > atgm.zoom); assert.ok(atgm.zoom > 1); });
 test('one direct rocket destroys a car, the cannon needs about a second; armour is unchanged', () => { const { soft, armour } = TUNING.enemies, { cannon, rockets } = TUNING.weapons; assert.ok(soft.hp <= rockets.damage * rockets.vs.soft); { const secs = soft.hp / (cannon.damage * cannon.vs.soft) * cannon.interval; assert.ok(secs > 0.6 && secs < 1.5, `${secs} s`); } assert.equal(armour.hp, 600); });
 test('squad launchers hit vehicles, reload slowly and do not kill armour in one hit', () => {

@@ -40,7 +40,7 @@ Then tap **Start in AR**, turn the phone sideways, and follow the short room sca
 | Rockets | 2.8× | Vehicles and groups | One rocket, then a 1.25 second reload |
 | ATGM | 2× | Armour | One shot, 5.5 second reload. Fire and forget: it flies to where you aimed |
 
-Ticks on the weapon button show which weapons are ready. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
+Ticks on the weapon button show which weapons are ready. The zoom eases out when the battlefield is raised or larger, so it does not feel too close; **Gunsight zoom** on the first screen makes it wider or closer. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
 
 Rockets and missiles lean slightly towards an enemy close to where you aimed, to make up for hand shake. The autocannon fires 20 rounds a second and barely does.
 

@@ -83,6 +83,10 @@ export const TUNING = {
     guns: { interval: 0.06, burst: [10, 20], pause: [0.8, 1.7], damage: 9, accuracy: 0.14, range: 115, pin: 1.2, pinRadius: 6 },
   },
   mission: { insert: 14, rescue: 38, detonate: 8, hold: 46, transportLead: 11, board: 7, leave: 11 },
+  // Weapon zooms were set with the play area on the floor: the phone about 1.4 m above an area 0.9 m long, which is 435 m up in the battlefield.
+  // Nearer than that (a raised or larger area) the sight zooms out. ease: 1 would show exactly as much ground as on the floor, 0 would change nothing.
+  // least: below this the camera picture would show through. Closer weapons stop a little sooner, so they never all look alike.
+  view: { height: 435, ease: 0.6, least: 1.5, settle: 8 },
   aim: { steadyTau: 0.045, quickDeg: 0.35, // seconds of steadying per step of zoom; it lets go as the phone turns further than quickDeg from the view
     assistDeg: 1.2, smoothTau: 0.12 },
 };
