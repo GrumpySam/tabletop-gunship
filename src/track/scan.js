@@ -15,6 +15,6 @@ export class Scan {
   }
   get part() { return (Math.min(1, this.views.size / VIEWS) + Math.min(1, this.spots.size / SPOTS) + Math.min(1, this.moved / MOVE) + (this.steady ? 1 : 0)) / 4; }
   get tip() {
-    return !this.spots.size ? 'Scan the room: point at the floor or table and move the phone slowly.' : this.views.size < VIEWS ? 'Look slowly left and right, so the phone learns the room around you.' : this.moved < MOVE ? 'Take a small step sideways while looking at the surface.' : this.spots.size < SPOTS ? 'Sweep over the whole area you want to play on.' : 'Hold on the surface for a moment.';
+    return !this.spots.size ? 'Point at the floor or table and move slowly.' : this.views.size < VIEWS ? 'Look slowly left and right.' : this.moved < MOVE ? 'Take a small step sideways.' : this.spots.size < SPOTS ? 'Sweep over the area you want to play on.' : 'Hold still for a moment.';
   }
 }

@@ -10,23 +10,37 @@ export function nothing(rate) {
 }
 export class Audio {
   // iPhone: silent mode mutes a page's sound unless the page counts as a player of music or film, and AR or a phone call can stop the sound for good.
-  constructor(iPhone = false) { this.last = {}; this.queue = []; this.quiet = 0; this.iPhone = iPhone; this.mode = 'direct'; this.stuck = 0; this.renewed = 0; }
-  start() {
+  constructor(iPhone = false) { this.last = {}; this.queue = []; this.quiet = 0; this.iPhone = iPhone; this.mode = 'direct'; this.stuck = 0; this.renewed = 0; this.level = { all: 1, voice: 1, sfx: 1 }; }
+  // calm: only to hear a sample in the menus, so without the rotor.
+  start(calm = false) {
+    this.calm = calm;
     if (!this.ctx) {
       if (!(window.AudioContext ?? window.webkitAudioContext)) return; if (this.iPhone && navigator.audioSession) try { navigator.audioSession.type = 'playback'; } catch { /* older iPhone */ }
       this.make(); const n = this.ctx.sampleRate; this.noise = this.ctx.createBuffer(1, n, n); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.ready = this.load();
     }
-    this.on = true; this.stuck = 0; this.heard = -1; if (this.made !== this.mode) return this.renew(); this.ctx.resume().catch(() => {}); this.play();
+    this.on = true; this.stuck = 0; this.heard = -1; if (this.made !== this.mode) return this.renew(); this.ctx.resume().catch(() => {}); this.play(); this.mix();
+  }
+  // The player's levels, 1 as the game was mixed. Voices and everything else each have their own way to the output.
+  mix(level = this.level) {
+    this.level = level; if (!this.ctx) return; const on = this.testing ? { all: 1, voice: 1, sfx: 1 } : level, t = this.ctx.currentTime, set = (g, v) => g.gain.setTargetAtTime(v, t, 0.02);
+    set(this.out, (this.iPhone ? 1.5 : 0.5) * on.all); set(this.voice, on.voice); set(this.sfx, on.sfx); if (this.hum) set(this.hum, this.calm ? 0 : 0.16);
+  }
+  // Lets the player hear a new level at once. The latest tap wins, so holding on to the button does not pile sounds up.
+  sample(k) {
+    clearTimeout(this.soon); this.soon = setTimeout(async () => {
+      await this.ready; if (!this.on || !this.clips) return; this.taste?.stop(); const b = this.clips[k === 'voice' ? 'v-landed' : 'blast-1']; if (!b) return;
+      const s = this.taste = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = b; g.gain.value = k === 'voice' ? 1 : 0.7; s.connect(g).connect(k === 'voice' ? this.radioIn : this.sfx); s.start();
+    }, 160);
   }
   make() {
-    const c = this.ctx = new (window.AudioContext ?? window.webkitAudioContext)(); this.pans = null; this.hum = null; this.gunAt = -9; this.quiet = 0; this.out = c.createGain(); this.out.gain.value = 0.5;
-    // iPhone: three times as loud, with a limiter so that blasts do not crackle.
-    let end = this.out; if (this.iPhone) { this.out.gain.value = 1.5; end = c.createDynamicsCompressor(); end.threshold.value = -12; end.ratio.value = 12; end.attack.value = 0.003; end.release.value = 0.12; this.out.connect(end); } this.end = end;
+    const c = this.ctx = new (window.AudioContext ?? window.webkitAudioContext)(); this.pans = null; this.hum = null; this.gunAt = -9; this.quiet = 0; this.taste = null; this.out = c.createGain(); this.voice = c.createGain(); this.sfx = c.createGain(); this.voice.connect(this.out); this.sfx.connect(this.out);
+    // A limiter, so that blasts do not crackle when turned up. iPhones play three times as loud, so theirs works harder.
+    const end = this.end = c.createDynamicsCompressor(); end.threshold.value = this.iPhone ? -12 : -3; end.knee.value = this.iPhone ? 30 : 0; end.ratio.value = this.iPhone ? 12 : 20; end.attack.value = 0.003; end.release.value = 0.12; this.out.connect(end);
     // player: everything goes through an ordinary audio player instead of straight out. iPhones mute the straight way more readily.
     this.stream = null; if (this.mode === 'player' && c.createMediaStreamDestination) { const d = c.createMediaStreamDestination(); end.connect(d); this.stream = d.stream; } else end.connect(c.destination); this.made = this.mode;
     // A narrow, slightly crushed channel makes the voices sound like a radio.
     const hi = c.createBiquadFilter(), lo = c.createBiquadFilter(), dirt = c.createWaveShaper(), g = c.createGain();
-    hi.type = 'highpass'; hi.frequency.value = 420; lo.type = 'lowpass'; lo.frequency.value = 3100; dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.6)); g.gain.value = 0.85; hi.connect(lo).connect(dirt).connect(g).connect(this.out); this.radioIn = hi;
+    hi.type = 'highpass'; hi.frequency.value = 420; lo.type = 'lowpass'; lo.frequency.value = 3100; dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.6)); g.gain.value = 0.85; hi.connect(lo).connect(dirt).connect(g).connect(this.voice); this.radioIn = hi;
     if (this.iPhone) c.onstatechange = () => { if (this.on && this.ctx === c && c.state !== 'running') c.resume().catch(() => {}); };
   }
   // The ordinary player. When it does not carry the sound itself it runs a silent file, because older iPhones need that to count the page as a player.
@@ -41,11 +55,12 @@ export class Audio {
     if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {});
   }
   // Start afresh when the sound cannot be brought back. The loaded clips are kept.
-  renew() { const old = this.ctx; this.make(); this.renewed++; this.stuck = 0; this.heard = -1; old.close().catch(() => {}); this.ctx.resume().catch(() => {}); this.rotor(); this.play(); }
+  renew() { const old = this.ctx; this.make(); this.renewed++; this.stuck = 0; this.heard = -1; old.close().catch(() => {}); this.ctx.resume().catch(() => {}); this.rotor(); this.mix(); this.play(); }
   // A blast and a radio voice, to find out by ear which way of playing works on this phone. Call from a tap. file: a plain sound file, without the game's own mixing.
   async test(mode) {
     if (mode === 'file') { this.stop(); const a = document.createElement('audio'); a.src = new URL('../../sounds/big-blast.mp3', import.meta.url).href; return a.play().catch(() => {}); }
-    const had = this.ctx && this.made === mode; this.mode = mode; this.start(); if (had) this.renew(); const c = this.ctx; await this.ready;
+    this.testing = true; const had = this.ctx && this.made === mode; // at the normal level, even when the player has turned the sound off
+    this.mode = mode; this.start(); if (had) this.renew(); const c = this.ctx; await this.ready;
     if (this.on && this.ctx === c) { this.clip('big-blast', 1); setTimeout(() => { if (this.on && this.ctx === c) this.clip('v-landed', 1); }, 1100); }
   }
   // Looks once a second. The state can say "running" while nothing plays; the sound clock tells the truth.
@@ -55,16 +70,16 @@ export class Audio {
   }
   report() { const c = this.ctx; if (!c) return 'not available'; return `${this.stream ? 'through a player' : 'straight'}, ${c.state}, ${this.stuck > 1 ? 'but silent' : 'playing'}, ${Object.keys(this.clips ?? {}).length} of ${this.total ?? '?'} clips loaded, page counts as ${navigator.audioSession?.type ?? 'unknown'}, player ${this.player ? this.player.paused ? `stopped ${this.refused ?? ''}` : 'on' : 'not used'}, restarts ${this.renewed}`; }
   rest() { this.player?.pause(); }
-  stop() { this.on = false; this.hush(); this.rest(); this.ctx?.suspend().catch(() => {}); }
+  stop() { this.on = this.testing = false; clearTimeout(this.soon); this.hush(); this.rest(); this.ctx?.suspend().catch(() => {}); }
   async load() {
     this.clips = {};
     const c = this.ctx, names = [...Object.entries(TAKES).flatMap(([k, n]) => Array.from({ length: n }, (_, i) => `${k}-${i + 1}`)), ...ONE, ...LINES.map((l) => 'v-' + l)]; this.total = names.length;
     await Promise.all(names.map(async (n) => { try { const r = await fetch(new URL(`../../sounds/${n}.mp3`, import.meta.url)); if (r.ok) this.clips[n] = await c.decodeAudioData(await r.arrayBuffer()); } catch { /* the synthesised sound stays in use */ } }));
     this.rotor();
   }
-  rotor() { if (!this.clips?.rotor || this.hum) return; const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = this.clips.rotor; s.loop = true; g.gain.value = 0.16; s.connect(g).connect(this.out); s.start(); this.hum = s; }
+  rotor() { if (!this.clips?.rotor || this.hum) return; const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = this.clips.rotor; s.loop = true; g.gain.value = this.calm ? 0 : 0.16; s.connect(g).connect(this.sfx); s.start(); this.hum = g; }
   // Five fixed directions shared by every sound, rather than a new one each time.
-  at(pan) { const i = Math.round((pan + 1) * 2); this.pans ??= []; if (!this.pans[i]) { const p = this.pans[i] = this.ctx.createStereoPanner(); p.pan.value = i / 2 - 1; p.connect(this.out); } return this.pans[i]; }
+  at(pan) { const i = Math.round((pan + 1) * 2); this.pans ??= []; if (!this.pans[i]) { const p = this.pans[i] = this.ctx.createStereoPanner(); p.pan.value = i / 2 - 1; p.connect(this.sfx); } return this.pans[i]; }
   // Play a clip, or one of its takes at random. Returns false when it has not loaded.
   clip(name, vol, pan = 0, rate = 1) {
     const b = this.clips?.[TAKES[name] ? `${name}-${1 + Math.floor(Math.random() * TAKES[name])}` : name]; if (!b) return false;
@@ -73,7 +88,7 @@ export class Audio {
   // The autocannon. Shots are placed on an even beat by the sound clock, because frames are not evenly spaced.
   gun() {
     const b = this.clips?.['cannon-1']; if (!b) return false; const c = this.ctx, now = c.currentTime, beat = 0.05, next = (this.gunAt ?? -9) + beat, t = next > now - 0.04 && next < now + 0.09 ? Math.max(next, now) : now + 0.012;
-    this.gunAt = t; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = 1.12 + Math.random() * 0.03; g.gain.setValueAtTime(0.42, t); g.gain.exponentialRampToValueAtTime(0.02, t + 0.3); s.connect(g).connect(this.out); s.start(t); s.stop(t + 0.31); return true;
+    this.gunAt = t; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = 1.12 + Math.random() * 0.03; g.gain.setValueAtTime(0.42, t); g.gain.exponentialRampToValueAtTime(0.02, t + 0.3); s.connect(g).connect(this.sfx); s.start(t); s.stop(t + 0.31); return true;
   }
   // One voice at a time, and a line is never cut off. Lines wait their turn, the most important first; one that has waited too long is no longer true and is dropped.
   // Chatter (rank 1) does not wait. then: a second clip that belongs to the line, such as a direction.
@@ -84,18 +99,19 @@ export class Audio {
   }
   speak() {
     clearTimeout(this.timer); const c = this.ctx, now = c.currentTime; this.queue = this.queue.filter((q) => q.by > now); if (!this.queue.length) return;
-    if (now >= this.quiet) { let t = now + 0.08; this.burst(5200, 0.07, 0.12); for (const b of this.queue.shift().all) { const s = c.createBufferSource(); s.buffer = b; s.connect(this.radioIn); s.start(t); t += b.duration; } this.quiet = t + 0.3; }
+    if (now >= this.quiet) { let t = now + 0.08; this.burst(5200, 0.07, 0.12, null); for (const b of this.queue.shift().all) { const s = c.createBufferSource(); s.buffer = b; s.connect(this.radioIn); s.start(t); t += b.duration; } this.quiet = t + 0.3; }
     if (this.queue.length) this.timer = setTimeout(() => this.speak(), Math.max(50, (this.quiet - now) * 1000 + 20));
   }
   hush() { clearTimeout(this.timer); this.queue = []; }
   gate(k, ms) { const t = performance.now(); if (t - (this.last[k] ?? -1e9) < ms) return false; this.last[k] = t; return true; }
+  // pan: null for the click of the radio, which goes with the voices.
   burst(freq, len, vol, pan = 0) {
     if (!this.ctx) return; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = this.noise; f.type = 'lowpass'; f.frequency.setValueAtTime(freq, t); f.frequency.exponentialRampToValueAtTime(Math.max(40, freq * 0.2), t + len); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
-    s.connect(f).connect(g).connect(this.at(pan)); s.start(t, Math.random() * 0.5, len);
+    s.connect(f).connect(g).connect(pan === null ? this.voice : this.at(pan)); s.start(t, Math.random() * 0.5, len);
   }
   tone(freq, len, vol, pan = 0) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.type = 'triangle'; o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(this.at(pan)); o.start(t); o.stop(t + len); }
-  radio() { if (!this.gate('radio', 250)) return; this.burst(5200, 0.07, 0.12); setTimeout(() => this.burst(4200, 0.05, 0.08), 110); }
+  radio() { if (!this.gate('radio', 250)) return; this.burst(5200, 0.07, 0.12, null); setTimeout(() => this.burst(4200, 0.05, 0.08, null), 110); }
   // The other gunship's weapons: the same sounds from further off.
   mate(e, pan) { if (e.weapon === 'cannon') { if (this.gate('mate', 95)) this.clip('cannon', 0.13, pan, 0.92); } else this.clip(e.weapon === 'rockets' ? 'rocket' : 'missile', 0.26, pan, 0.92); }
   event(e, pan) {
@@ -111,7 +127,7 @@ export class Audio {
     else if (e.type === 'tracer' && this.gate('tr' + (e.gun ?? e.side === 'squad'), e.gun === 'saw' ? 95 : 170) && !this.clip('rifle', e.gun === 'saw' ? 0.26 : e.side === 'squad' ? 0.2 : 0.14, pan, e.side === 'soft' ? 0.8 : e.gun === 'saw' ? 0.88 : 1)) this.burst(3200, 0.04, 0.06, pan);
     if (e.type === 'rpg') this.clip('rpg', 0.5, pan);
     if (e.type === 'detonate') { this.clip('big-blast', 1); setTimeout(() => this.clip('vehicle-blast', 0.9), 350); }
-    if (e.type === 'incoming' && !this.clip('mortar', 0.4, pan)) { const c = this.ctx; if (c) { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(420, t + 1.4); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.09, t + 1.2); g.gain.linearRampToValueAtTime(0.001, t + 1.45); o.connect(g).connect(this.out); o.start(t); o.stop(t + 1.5); } }
+    if (e.type === 'incoming' && !this.clip('mortar', 0.4, pan)) { const c = this.ctx; if (c) { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(420, t + 1.4); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.09, t + 1.2); g.gain.linearRampToValueAtTime(0.001, t + 1.45); o.connect(g).connect(this.sfx); o.start(t); o.stop(t + 1.5); } }
     if (e.type === 'kill' && e.kind !== 'soldier') setTimeout(() => this.clip('vehicle-blast', 0.8, pan), 200);
     if (e.type === 'panic' && this.gate('shout', 2600)) setTimeout(() => this.clip('shout', 0.28, pan), 250);
     if (e.type === 'dry') this.tone(180, 0.08, 0.25);

@@ -9,12 +9,12 @@ let index, blob, loading;
 export const loadModels = () => loading ??= Promise.all(['json', 'bin'].map((e) => fetch(new URL(`../../models/models.${e}`, import.meta.url)).then((r) => { if (!r.ok) throw new Error(`models.${e} ${r.status}`); return e === 'json' ? r.json() : r.arrayBuffer(); })))
   .then(([j, b]) => { index = j; blob = b; }).catch((e) => { loading = null; throw e; });
 // Vertex layout, 24 bytes: position 3 floats, normal 3 bytes, pad, red, green, blue, heat, bone a, bone b, share of b, pad.
-export function geometry(name, thermal, rigged = false) {
+export function geometry(name, rigged = false) {
   const m = index[name], n = m.verts, f = new Float32Array(blob, m.v, n * 6), b = new Uint8Array(blob, m.v, n * 24), sb = new Int8Array(blob, m.v, n * 24);
   const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), col = new Float32Array(n * 3), rig = rigged ? new Float32Array(n * 3) : null;
   for (let i = 0; i < n; i++) {
     const o = i * 24; for (let k = 0; k < 3; k++) { pos[i * 3 + k] = f[i * 6 + k]; nor[i * 3 + k] = sb[o + 12 + k] / 127; }
-    if (thermal) c.setRGB(b[o + 19] / 255, b[o + 19] / 255, b[o + 19] / 255, THREE.SRGBColorSpace); else c.setRGB(b[o + 16] / 255, b[o + 17] / 255, b[o + 18] / 255, THREE.SRGBColorSpace);
+    c.setRGB(b[o + 19] / 255, b[o + 19] / 255, b[o + 19] / 255, THREE.SRGBColorSpace);
     col[i * 3] = c.r; col[i * 3 + 1] = c.g; col[i * 3 + 2] = c.b; if (rig) { rig[i * 3] = b[o + 20]; rig[i * 3 + 1] = b[o + 21]; rig[i * 3 + 2] = b[o + 22] / 255; }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));

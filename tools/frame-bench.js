@@ -4,7 +4,7 @@
 // A computer's numbers do not predict a phone's frame rate. They only show whether a change made frames cheaper.
 export async function bench(game, { width = 2340, height = 1080, frames = 90, level = null, until = (s) => s.phase === 'hold' && s.phaseTime > 24 } = {}) {
   const wait = (ms) => new Promise((r) => setTimeout(r, ms)), R = game.renderer;
-  await game.begin('mission', false); await wait(600); document.getElementById('place-quick').click(); document.getElementById('place-set').click(); await wait(500);
+  await game.begin('mission', false); await wait(600); document.getElementById('place-set').click(); await wait(200); document.getElementById('place-set').click(); await wait(500);
   R.setAnimationLoop(null); const s = game.sim(), st = game.stage(), sight = game.sight(), gl = R.getContext(), px = new Uint8Array(4), V = game.camera.position.constructor, out = {};
   for (let n = 0; !until(s) && !s.outcome && n < 30000; n++) { for (const m of s.squad) m.hp = 100; s.step(null); if (n % 30 === 0) s.drain(); } s.drain();
   if (level) { sight.set(level); st.puffs.max = level.puffs; } R.setPixelRatio(1); R.setSize(width, height, false); game.camera.aspect = width / height; game.camera.updateProjectionMatrix();

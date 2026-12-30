@@ -1,6 +1,8 @@
 import * as THREE from '../vendor/three.module.js';
 import { TUNING } from './tuning.js';
-import { OPTIONS, sanitise } from './options.js';
+import { OPTIONS, sanitise, defaults } from './options.js';
+import { Pages, PAGES, CODE, letIn, lock, unlocked, choice, setting, soundPanel, volumes, loudness, pack, unpack, make } from './menu.js';
+import { picture, ICONS } from './pictures.js';
 import { Sim, DT, halfExtents } from './sim/sim.js';
 import { Stage } from './view/stage.js';
 import { Audio } from './view/audio.js';
@@ -8,7 +10,7 @@ import { Dial, POINTS, point, facing } from './compass.js';
 import { Sight, zoomFor } from './view/sight.js';
 import { Quality } from './view/quality.js';
 import { loadModels } from './view/models.js';
-import { Placement, HEIGHTS } from './placement.js';
+import { Placement, HEIGHTS, LIMIT } from './placement.js';
 import { Scan } from './track/scan.js';
 import { shareText } from './share.js';
 import { Recorder } from './recorder.js';
@@ -27,7 +29,9 @@ import { mapMark } from './net/session.js';
 const $ = (id) => document.getElementById(id);
 const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
 const query = new URLSearchParams(location.search);
-const options = sanitise({ ...store.get('gunship.options'), ...Object.fromEntries(query) });
+// Choices saved before the look was settled are kept, all but the look itself.
+const { look: _l, shots: _s, edge: _e, ground: _g, ...before } = store.get('gunship.options') ?? {};
+const options = sanitise({ ...(store.get('gunship.choices') ?? before), ...Object.fromEntries(query) });
 
 const phone = matchMedia('(pointer: coarse)').matches, quality = new Quality(phone, query.has('quality') ? Number(query.get('quality')) || 0 : null);
 const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: !phone, alpha: true, powerPreference: 'high-performance' });
@@ -43,29 +47,47 @@ let tracker, stage, sight, sim, placement, recorder;
 let duo = null, feed = null; // two players: the link to the other phone, and what the host sends it
 const host = () => !!duo?.host && g.what === 'mission', guest = () => !!duo && !duo.host && g.what === 'mission';
 
-// ---------- Home ----------
-function field(key) {
-  const o = OPTIONS[key], label = document.createElement('label'), span = document.createElement('span'), sel = document.createElement('select');
-  label.className = 'field'; span.textContent = o.label;
-  for (const [v, t] of Object.entries(o.values)) sel.add(new Option(t, v, false, options[key] === v));
-  sel.dataset.option = key; sel.onchange = () => { options[key] = sel.value; store.set('gunship.options', options); };
-  label.append(span, sel); return label;
-}
-for (const k in OPTIONS) $(OPTIONS[k].test ? 'opts-test' : 'opts-main').append(field(k));
-$('debug').checked = query.has('debug');
+// ---------- Menus ----------
+if (query.get('dev')) letIn(query.get('dev'));
 if (iPhone) { document.documentElement.classList.add('ios'); $('duo').hidden = true; $('turn').querySelector('p').textContent = 'The game is laid out for landscape. If the screen stays upright, turn off the rotation lock in Control Centre.'; }
-const version = document.querySelector('meta[name=version]')?.content ?? 'unknown'; $('version').textContent = `Version ${version}.`;
-let arReady = false, away = false; // away: an iPhone outside the viewer, where the AR button opens it
+const version = document.querySelector('meta[name=version]')?.content ?? 'unknown'; $('version').textContent = `Version ${version}`; $('debug').checked = query.has('debug');
+const save = () => store.set('gunship.choices', options);
+const vol = volumes(query.has('volume') ? unpack(query.get('volume')) : store.get('gunship.volume')), mix = () => audio.mix(Object.fromEntries(Object.entries(vol).map(([k, v]) => [k, loudness(v)]))); mix();
+// After every change the player hears how loud it now is.
+const sounds = () => soundPanel(vol, (now, k) => { store.set('gunship.volume', now); mix(); if (g.mode === 'home') audio.start(true); audio.sample(k); });
+let posture = 'standing', called = /^\d{4}$/.test(query.get('code') ?? '') ? query.get('code') : null; // called: came in by a link from the other phone
+const fill = (id, group) => $(id).replaceChildren(...Object.keys(OPTIONS).filter((k) => OPTIONS[k].group === group && !(iPhone && k === 'smooth')).map((k) => setting(k, options, save)));
+const pages = new Pages({ busy: () => g.mode !== 'home', still: inViewer, show: (id) => { if (audio.on) audio.stop(); show(id); }, arrive: {
+  missions: () => { for (const b of document.querySelectorAll('[data-mission]')) b.setAttribute('aria-current', options.mission === b.dataset.mission); },
+  area: () => markArea(),
+  settings: () => { $('set-sound').replaceChildren(sounds()); fill('set-rules', 'rules'); fill('set-view', 'view'); },
+  dev: () => { fill('set-dev', 'dev'); $('posture').replaceChildren(choice('Position', { standing: 'Standing', seated: 'Seated' }, posture, (v) => { posture = v; })); savedPoses(); lobby(); if (iPhone) $('dev-note').textContent = 'Two players does not work on iPhone yet.'; else if (called) { $('duo-code').value = called; pair('guest', called); } called = null; },
+} });
+// Two phones can only line up by shared corners, so with two players the square is not offered.
+function markArea() { for (const b of document.querySelectorAll('[data-area]')) { b.hidden = !!duo && b.dataset.area === 'square'; b.setAttribute('aria-checked', b.dataset.area === (duo ? 'corners' : options.area)); } }
+for (const b of document.querySelectorAll('[data-mission]')) b.onclick = () => { options.mission = b.dataset.mission; save(); pages.open('area'); };
+for (const b of document.querySelectorAll('[data-area]')) b.onclick = () => { if (!duo) { options.area = b.dataset.area; save(); } markArea(); };
+$('dev-standard').onclick = () => { const std = defaults(); for (const k in OPTIONS) if (OPTIONS[k].group === 'dev') options[k] = std[k]; save(); fill('set-dev', 'dev'); };
+$('dev-lock').onclick = () => { lock(); pages.open('home', 'replace'); };
+
+let arReady = false, away = false; // away: an iPhone outside the viewer, where the game first has to be opened in it
+$('play').onclick = () => pages.open(iPhone && !inViewer && !arReady ? 'viewer' : 'missions');
 (iPhone ? ready() : Promise.resolve('here')).then(async (state) => {
-  const ok = await WebXRTracker.supported(), b = $('go-ar'); arReady = ok; away = !ok && state === 'open'; b.disabled = !ok && !away; b.textContent = ok ? 'Start in AR' : away ? 'Open in the AR viewer' : 'AR not available here';
+  const ok = await WebXRTracker.supported(), b = $('go-ar'); arReady = ok; away = !ok && state === 'open'; b.disabled = !ok; b.textContent = ok ? 'Start' : 'AR is not available here'; if (pages.now === 'dev') lobby();
   if (away) {
-    const why = elsewhere(); if (why?.sure) { away = 'link'; b.textContent = 'Copy the link for Safari'; }
-    $('ar-note').textContent = why?.sure ? why.text : `iPhones need a small viewer for AR. Tap the button, then tap Open on the card that appears. Nothing is installed. ${why?.text ?? ''}`; return;
+    const why = elsewhere(); if (why?.sure) { away = 'link'; $('viewer-why').textContent = `${why.text} There the game can open in a small free viewer that shows AR, which iPhone browsers cannot do by themselves.`; $('viewer-steps').hidden = true; } else if (why) $('viewer-note').textContent = why.text;
+    $('go-viewer').disabled = false; $('go-viewer').textContent = away === 'link' ? 'Copy the link' : 'Open the viewer'; return;
   }
-  if (ok && inViewer) $('ar-note').textContent = `Turn the phone sideways and keep it that way. Tap Start in AR and allow the camera. Version ${version}.`;
-  if (!ok) { $('go-preview').classList.add('primary'); b.classList.remove('primary');
-    $('ar-note').textContent = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : iPhone ? WHY[state] ?? WHY.silent : 'AR needs Chrome on an Android phone that supports Google Play Services for AR.'; }
+  if (ok) { if (pages.now === 'viewer') pages.open('missions', 'replace'); return; }
+  const text = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : iPhone ? WHY[state] ?? WHY.silent : phone ? 'This phone or browser has no AR. The game needs Chrome on an Android phone that supports Google Play Services for AR.' : 'This game is played in AR. Open this page on your phone: Chrome on Android, or Safari on an iPhone.';
+  $('ar-note').textContent = $('viewer-note').textContent = $('start-note').textContent = text; $('go-viewer').textContent = 'The viewer is not available'; if (!iPhone) $('play').disabled = true;
 });
+async function copyLink() { const u = location.origin + location.pathname; try { await navigator.clipboard.writeText(u); $('go-viewer').textContent = 'Copied. Paste it in Safari'; } catch { $('viewer-note').textContent = `Open this address in Safari: ${u}`; } }
+// The viewer starts at the missions, with the choices made here.
+$('go-viewer').onclick = () => away === 'link' ? copyLink() : open({ ...options, ...Object.fromEntries(query), page: 'missions', volume: pack(vol), ...(unlocked() ? { dev: CODE } : {}) });
+$('go-ar').onclick = $('duo-start').onclick = () => begin('mission', true);
+$('go-stress').onclick = () => begin('stress', arReady); $('go-record').onclick = () => begin('record', arReady);
+
 // ---------- Sound test ----------
 // Only an ear can tell whether an iPhone lets the sound out, so the player says which of three ways can be heard. The game then uses that one.
 const WAYS = ['player', 'direct', 'file']; let way = 0, heard = [];
@@ -77,63 +99,66 @@ function tested(yes) {
   $('ear-note').textContent = !yes ? 'None of the three came through. Check the volume buttons, silent mode and any headphones, then test again.' : way < 2 ? `Good. The game now uses sound ${way + 1}.` : 'Only sound 3 came through, and the game cannot use that one yet. The performance report mentions it.';
 }
 $('ear-go').onclick = () => { heard = []; tryWay(0); }; $('ear-yes').onclick = () => tested(true); $('ear-no').onclick = () => tested(false);
-const savedPoses = () => { $('save-record').hidden = !store.get('gunship.poses'); $('last-report').hidden = !store.get('gunship.report'); $('last-report').textContent = phone ? 'Share last performance report' : 'Copy last performance report'; }; savedPoses();
+const savedPoses = () => { $('save-record').hidden = !store.get('gunship.poses'); $('last-report').hidden = !store.get('gunship.report'); $('last-report').textContent = phone ? 'Share last performance report' : 'Copy last performance report'; };
 
 async function begin(what, ar) {
   if (!ar && matchMedia('(pointer: coarse)').matches) await document.documentElement.requestFullscreen?.().catch(() => {});
-  g.what = what; audio.start(); show(null);
-  try { await loadModels(); } catch (e) { goHome(); $('ar-note').textContent = `The models could not be loaded (${e.message}). Check the connection and try again.`; return; }
+  g.what = what; g.mode = 'start'; if (audio.on) audio.stop(); audio.start(); show(null); $('ar-note').textContent = '';
+  try { await loadModels(); } catch (e) { goHome('home'); $('ar-note').textContent = `The models could not be loaded (${e.message}). Check the connection and try again.`; return; }
   tracker = ar ? inViewer ? new ViewerTracker(renderer, scene, camera, $('app')) : new WebXRTracker(renderer, scene, camera, $('page')) : new DesktopTracker(renderer, scene, camera, $('look'), () => turned.way);
-  try { await tracker.start({ onFrame: frame, onPose: ({ tracked }) => { g.tracked = tracked; }, onEnd: goHome }); }
-  catch (e) { goHome(); $('ar-note').textContent = `AR could not start (${e?.name ?? 'no reason given'}). Check camera permission${iPhone ? ', then close the viewer and open it again.' : ' and that Google Play Services for AR is up to date.'}`; return; }
+  try { await tracker.start({ onFrame: frame, onPose: ({ tracked }) => { g.tracked = tracked; }, onEnd: () => goHome() }); }
+  catch (e) { goHome('home'); $('ar-note').textContent = `AR could not start (${e?.name ?? 'no reason given'}). Check camera permission${iPhone ? ', then close the viewer and open it again.' : ' and that Google Play Services for AR is up to date.'}`; return; }
   if (ar) turned.use(true); // Android keeps the screen as it was when AR started, so from here on the game turns itself
   // Works in full screen on Android; where it is refused, the turn-sideways prompt takes over.
   else try { await screen.orientation?.lock?.('landscape'); } catch { /* prompt covers it */ }
   startPlacing();
 }
-async function copyLink() { const u = location.origin + location.pathname; try { await navigator.clipboard.writeText(u); $('go-ar').textContent = 'Copied. Paste it in Safari'; } catch { $('ar-note').textContent = `Open this address in Safari: ${u}`; } }
-$('go-ar').onclick = () => away === 'link' ? copyLink() : away ? open({ ...options, ...Object.fromEntries(query) }) : begin('mission', true); $('go-preview').onclick = () => begin('mission', false);
-$('go-stress').onclick = () => begin('stress', arReady); $('go-record').onclick = () => begin('record', arReady);
 $('save-record').onclick = () => {
   const a = document.createElement('a'), url = URL.createObjectURL(new Blob([localStorage.getItem('gunship.poses')], { type: 'application/json' }));
   a.href = url; a.download = 'aim-recording.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
 };
-function show(id) { for (const s of ['home', 'place', 'hud', 'modal']) $(s).hidden = s !== id; g.trigger = g.tap = false; $('fire').classList.remove('down'); }
+function show(id) { for (const s of [...PAGES, 'place', 'hud', 'modal']) $(s).hidden = s !== id; g.trigger = g.tap = false; $('fire').classList.remove('down'); }
 let smooth = null; // how the picture reaches the screen in AR
 function applySmooth() { tracker?.setDirect?.(!!smooth?.direct); }
 function clear() { smooth = null; if (tracker) { tracker.smooth = null; applySmooth(); } stage?.dispose(); stage = null; sight?.dispose(); sight = null; if (tracker) tracker.gain = 1; sim = null; recorder?.dispose(); recorder = null; placement?.dispose(); placement = null; }
-function goHome() { clear(); feed = null; g.waiting = false; duo?.set({ stage: 'lobby', area: null, game: null, fits: 0, paused: false }); audio.stop(); turned.use(inViewer); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); savedPoses(); show('home'); lobby(); }
+function goHome(to = g.what === 'mission' && !duo ? 'home' : 'dev') { clear(); feed = null; g.waiting = false; duo?.set({ stage: 'lobby', area: null, game: null, fits: 0, paused: false }); audio.stop(); turned.use(inViewer); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); pages.open(to, 'replace'); }
 async function quit() { const t = tracker; if (!t) return goHome(); await t.stop(); if (tracker) goHome(); }
 
 // ---------- Placing the play area ----------
+let tab = 'height';
 function startPlacing() {
   if (host() || guest()) { feed = null; g.waiting = false; duo.set({ stage: 'placing', area: null, game: null, fits: 0, paused: false }); }
-  clear(); g.anchored = false; g.mode = 'place'; g.paused = false; tracker.seek?.(); show('place'); tracker.unpin?.(); placement = new Placement(scene); if (guest() && duo.you?.area) placement.match(duo.you.area); if (tracker.kind === 'ar' && !tracker.scanned) placement.scan = new Scan(); if (tracker.room) tracker.room.visible = true; placeUi(); }
+  clear(); g.anchored = false; g.mode = 'place'; g.paused = false; tracker.seek?.(); show('place'); tracker.unpin?.(); placement = new Placement(scene); placement.square = options.area === 'square' && !host() && !guest(); if (guest() && duo.you?.area) placement.match(duo.you.area); if (tracker.kind === 'ar' && !tracker.scanned) placement.scan = new Scan(); if (tracker.room) tracker.room.visible = true; tab = 'height'; tabs.mark(tab); placeUi(); }
+// The card on top: a drawing and one short line for what to do now, and how far along it is.
+let drawn = ''; function card(name, line) { if (drawn !== name) { drawn = name; $('card-pic').innerHTML = picture(name); } text('place-tip', line); }
 function placeUi() {
-  const p = placement, done = p.step === 'adjust', scan = !!p.scan;
-  $('sizer').hidden = !done || guest() || g.waiting; $('place-quick').hidden = p.step !== 'a' || scan || host() || guest(); $('place-swap').hidden = !done || !guest() || g.waiting; $('place-set').textContent = scan ? 'Skip scan' : g.waiting ? guest() ? 'Waiting' : 'Start without them' : done ? 'Start' : guest() ? `Set corner ${p.step === 'a' ? 1 : 2}` : 'Set corner'; if (host() || guest()) p.number(); $('scan').hidden = !scan;
-  $('size-y').textContent = `${Math.round(p.lift * 100)} cm`; if (document.activeElement !== $('height') || Number($('height').value) !== Math.round(p.lift * 100)) $('height').value = Math.round(p.lift * 100);
-  for (const b of $('heights').children) b.classList.toggle('on', Math.abs(b.dataset.lift - p.lift) < 0.005);
-  $('size-x').textContent = `${p.size.x.toFixed(2)} m`; $('size-z').textContent = `${p.size.z.toFixed(2)} m`;
+  const p = placement, done = p.step === 'adjust', scan = !!p.scan, two = host() || guest(), b = $('place-set');
+  const steps = [...(tracker.kind === 'ar' && (scan || !tracker.scanned || p.scanned) ? ['scan'] : []), 'a', ...(p.square ? [] : p.area ? ['b'] : ['b', 'c']), 'adjust'], at = steps.indexOf(scan ? 'scan' : p.step);
+  $('dots').replaceChildren(...steps.map((_, i) => make('i', { className: i < at ? 'past' : i === at ? 'now' : '' })));
+  $('sizer').hidden = !done || guest() || g.waiting; $('tab-height').hidden = tab !== 'height'; $('tab-size').hidden = tab !== 'size'; $('place-swap').hidden = !done || !guest() || g.waiting;
+  b.textContent = scan ? 'Skip' : g.waiting ? guest() ? 'Waiting' : 'Start alone' : done ? 'Start' : p.square ? 'Place it' : p.step === 'c' ? 'Set edge' : guest() ? `Set corner ${p.step === 'a' ? 1 : 2}` : 'Set corner'; b.classList.toggle('primary', !scan); if (two) p.number(); $('scan').hidden = !scan;
+  heights.mark(Object.keys(LIFTS).find((k) => Math.abs(k - p.lift) < 0.005)); text('size-y', `${Math.round(p.lift * 100)} cm`); text('size-x', `${p.size.x.toFixed(2)} m`); text('size-z', `${p.size.z.toFixed(2)} m`);
 }
 function placeTip() {
-  const p = placement, seen = !!p.point; $('spin').hidden = !sideways();
-  if (p.scan) { text('place-tip', sideways() && turned.standing ? 'Turn the phone sideways to match the screen.' : p.scan.tip); $('scan').firstElementChild.style.transform = `scaleX(${p.scan.part.toFixed(2)})`; $('place-set').disabled = false; return; }
-  const tip = pairTip(p, seen); if (tip) { text('place-tip', tip); $('place-set').disabled = g.waiting ? guest() : p.step !== 'adjust' && !(seen && p.valid && (host() || p.area)); return; }
-  $('place-tip').textContent = p.step === 'adjust' ? 'Pick a height, check the size and clear the space around you, then start.' : !seen ? 'Move the phone slowly over the table or floor until a marker appears.'
-    : { a: 'Aim at one corner of the play area and set it.', b: `Aim along the edge to the next corner. ${p.size.x.toFixed(2)} m`, c: `Aim across to set the depth. ${p.size.x.toFixed(2)} × ${p.size.z.toFixed(2)} m` }[p.step];
-  $('place-set').disabled = p.step !== 'adjust' && !(seen && p.valid); $('place-quick').disabled = !seen;
+  const p = placement, seen = !!p.point, b = $('place-set'), { x, z } = p.size; $('spin').hidden = !sideways(); text('place-size', '');
+  if (sideways() && turned.standing && p.step !== 'adjust') { card('turn', 'Turn the phone sideways.'); if (p.scan) $('scan').firstElementChild.style.transform = `scaleX(${p.scan.part.toFixed(2)})`; return; }
+  if (p.scan) { card('scan', p.scan.tip); $('scan').firstElementChild.style.transform = `scaleX(${p.scan.part.toFixed(2)})`; b.disabled = false; return; }
+  const small = !p.valid && seen; if (p.step === 'b' && x) text('place-size', small ? `${x.toFixed(2)} m, at least ${LIMIT.min.toFixed(2)}` : `${x.toFixed(2)} m`); if (p.step === 'c') text('place-size', small ? `${z.toFixed(2)} m, at least ${LIMIT.min.toFixed(2)}` : `${x.toFixed(2)} × ${z.toFixed(2)} m`);
+  const tip = pairTip(p, seen); if (tip) { card(p.step === 'adjust' ? 'corners' : p.step, tip); b.disabled = g.waiting ? guest() : p.step !== 'adjust' && !(seen && p.valid && (host() || p.area)); return; }
+  if (p.step === 'adjust') card(tab, tab === 'height' ? 'Choose the height, then start.' : 'Make it larger or smaller, then start.');
+  else if (!seen) card('scan', 'Move slowly over the floor or table.');
+  else card(p.square ? 'square' : p.step, p.square ? 'Aim the square where you want to play.' : { a: 'Aim at a near corner of the table.', b: 'Aim at the other near corner.', c: 'Aim at the far edge.' }[p.step]);
+  b.disabled = p.step !== 'adjust' && !(seen && p.valid);
 }
-$('place-set').onclick = async () => { if (placement.scan) { placement.scan = null; return placeUi(); } if (placement.step !== 'adjust') { const first = placement.step === 'a'; placement.set(); if (first) pinPlacing(); return placeUi(); } if ((host() || guest()) && !g.waiting) return offer(); lock(); };
-async function lock() { if (g.locking) return; g.locking = true; try { await lockArea(); } finally { g.locking = false; } }
+$('place-set').onclick = async () => { if (placement.scan) { placement.scan = null; placement.scanned = true; return placeUi(); } if (placement.step !== 'adjust') { const first = placement.step === 'a'; placement.set(); if (first) pinPlacing(); return placeUi(); } if ((host() || guest()) && !g.waiting) return offer(); start(); };
+async function start() { if (g.locking) return; g.locking = true; try { await lockArea(); } finally { g.locking = false; } }
 $('place-swap').onclick = () => { placement.swap(); placeUi(); };
-$('place-quick').onclick = () => { placement.quick(); pinPlacing(); placeUi(); };
 // Pinned from the first corner on, so the rectangle stays put while the rest is being set.
 function pinPlacing() { if (placement.step === 'a') return; const s = placement.a ? { position: placement.a, quaternion: camera.quaternion.clone().identity() } : placement.surface(); tracker.anchor(s.position, s.quaternion); }
 $('place-back').onclick = () => { if (g.waiting) { g.waiting = false; duo?.set({ stage: 'placing', area: null, fits: 0 }); return placeUi(); } if (placement.step === 'a') quit(); else { placement.back(); if (placement.step === 'a') tracker.unpin?.(); placeUi(); } };
 function raise(to) { const was = placement.lift; placement.raise(to); tracker.follow?.(placement.lift - was); placeUi(); }
-for (const [name, lift] of HEIGHTS) { const b = document.createElement('button'); b.textContent = name; b.dataset.lift = lift; b.onclick = () => raise(lift); $('heights').append(b); }
-$('height').oninput = () => raise(Number($('height').value) / 100);
+const tabs = choice('What to adjust', { height: 'Height', size: 'Size' }, tab, (v) => { tab = v; placeUi(); }); $('tabs').append(tabs);
+const LIFTS = Object.fromEntries(HEIGHTS.map(([name, lift]) => [lift, name])), heights = choice('Height above the surface', LIFTS, '0', (v) => raise(Number(v))); $('heights').replaceWith(heights); heights.id = 'heights';
 // Tap for one step, hold to keep going.
 for (const b of document.querySelectorAll('[data-size]')) {
   const [a, d] = b.dataset.size.split(','), go = () => { if (placement?.step !== 'adjust') return stop(); if (a === 'y') raise(placement.lift + Number(d)); else { placement.resize(a, Number(d)); placeUi(); } }; let t = 0; const stop = () => { clearTimeout(t); t = 0; };
@@ -153,20 +178,20 @@ const CLASH = { 'both created': 'Both phones created a game. Leave it on one of 
 async function pair(role, code) {
   $('duo-host').disabled = $('duo-join').disabled = true;
   try { const [{ Session }, { Link }] = await Promise.all([import('./net/session.js'), import('./net/link.js')]); if (!duo) duo = new Session(code, role, { change: pairChanged, left: () => { if (g.mode === 'play' && host() && feed) say('The other gunship dropped out', 4, true); }, data: (d) => { if (host()) feed?.take(d); else sim?.take?.(d); } }, (c, on) => new Link(c, on)); }
-  catch { $('ar-note').textContent = 'The two-player part could not be loaded. Check the connection and try again.'; }
+  catch { $('dev-note').textContent = 'The two-player part could not be loaded. Check the connection and try again.'; }
   $('duo-host').disabled = $('duo-join').disabled = false; lobby();
 }
 function lobby() {
-  $('duo-idle').hidden = !!duo; $('duo-live').hidden = !duo; $('solo').hidden = !!duo && !duo.host; if (!duo) return; const { linked, clash, here } = duo;
+  $('duo-idle').hidden = !!duo; $('duo-live').hidden = !duo; if (!duo) return; const { linked, clash, here } = duo; $('duo-start').hidden = !here || !!clash; $('duo-start').disabled = !arReady;
   text('duo-show', linked ? '' : duo.code); $('duo-invite').hidden = linked || !duo.host;
-  text('duo-note', clash ? CLASH[clash] : here ? `Linked. Tap Start in AR on both phones. ${duo.host ? 'You mark the play area, then the other player marks the same two corners.' : 'The other player marks the play area, then you mark the same two corners.'}` : linked ? 'Linked. Checking the other phone.' : duo.trouble ? `Could not link (${duo.trouble}). Leave, then try again.` : duo.host ? 'Give the other player this code, or send them the link.' : 'Looking for the phone that created this code.');
+  text('duo-note', clash ? CLASH[clash] : here ? `Linked. Tap Start on both phones. ${duo.host ? 'You mark the play area, then the other player marks the same two corners.' : 'The other player marks the play area, then you mark the same two corners.'}` : linked ? 'Linked. Checking the other phone.' : duo.trouble ? `Could not link (${duo.trouble}). Leave, then try again.` : duo.host ? 'Give the other player this code, or send them the link.' : 'Looking for the phone that created this code.');
 }
 $('duo-host').onclick = async () => { const { newCode } = await import('./net/link.js').catch(() => ({})); if (newCode) pair('host', newCode()); };
 $('duo-join').onclick = () => { const code = $('duo-code').value.trim(); if (/^\d{4}$/.test(code)) pair('guest', code); else $('duo-code').focus(); };
 $('duo-code').onkeydown = (e) => { if (e.key === 'Enter') $('duo-join').click(); };
 $('duo-leave').onclick = () => { const old = duo; duo = null; lobby(); old?.close(); };
-$('duo-invite').onclick = (e) => { const u = new URL(location.pathname, location.href); u.searchParams.set('code', duo.code); shareText(e.currentTarget, 'Tabletop Gunship, two players', u.href, phone); };
-if (/^\d{4}$/.test(query.get('code') ?? '')) { if (iPhone) { const p = document.createElement('p'); p.className = 'note'; p.textContent = 'Two players does not work on iPhone yet, but you can play on your own.'; $('ar-note').after(p); } else { $('duo-code').value = query.get('code'); pair('guest', query.get('code')); } } // came in by a link from the other phone
+$('pause').innerHTML = ICONS.pause;
+$('duo-invite').onclick = (e) => { const u = new URL(location.pathname, location.href); u.searchParams.set('code', duo.code); u.searchParams.set('page', 'dev'); u.searchParams.set('dev', CODE); shareText(e.currentTarget, 'Tabletop Gunship, two players', u.href, phone); };
 // This phone's area is marked. The host tells the other phone where it lies; the mission starts once both are ready.
 function offer() {
   if (host()) { const f = placement.frame(); if (!f) return; duo.areas = (duo.areas ?? Math.floor(Math.random() * 9e5)) + 1; g.waiting = true; duo.set({ stage: 'ready', area: { n: duo.areas, ...f } }); }
@@ -183,7 +208,7 @@ function pairTip(p, seen) {
 function pairChanged() {
   lobby(); if (!duo) return; const you = duo.here ? duo.you : null, me = duo.me;
   if (host()) {
-    if (g.waiting && you?.stage === 'ready' && you.fits === me.area?.n) lock();
+    if (g.waiting && you?.stage === 'ready' && you.fits === me.area?.n) start();
     const in2 = !!sim && !!you && you.stage === 'ready' && you.round === me.game?.round && !!me.game;
     if (in2 && you.join !== feed?.join) { feed = new Feed(sim, you.join); duo.sameMap = you.map === g.map; } // new here, or back after leaving: gets everything that has changed
     if (feed) { if (in2 && sim.crew === 1) { sim.setCrew(2); if (sim.time > 3) say('Second gunship on station', 3); } if (!in2 && sim?.crew === 2) sim.setCrew(1); feed.off = !in2; }
@@ -194,7 +219,7 @@ function pairChanged() {
       else if (area && moved) { // only the height or size changed, and the corners still count; otherwise they have to be marked again
         if (Math.abs(area.span - placement.area.span) > 0.005) return startPlacing(); placement.match(area); if (g.waiting) duo.set({ fits: area.n });
       }
-      if (g.waiting && you.stage === 'playing' && you.game && area?.n === me.fits) lock();
+      if (g.waiting && you.stage === 'playing' && you.game && area?.n === me.fits) start();
     } else if (you.stage === 'lobby') { if (g.mode === 'play') { g.mode = 'over'; setFire(false); modal('The other player left', [para('The mission was running on their phone.')], [['Quit', quit, true]]); } }
     else if (moved) return startPlacing();
     else if (you.stage === 'playing' && you.game && you.game.round !== me.round) return launch();
@@ -212,16 +237,16 @@ function launch() {
   const seed = Number(query.get('seed')) || (g.what === 'stress' ? 1 : 1 + Math.floor(Math.random() * 1e6)), game = guest() ? duo.you?.game : null; if (guest() && !game) return;
   clear(); feed = null; g.waiting = false; g.began = !host(); g.sentAt = 0; g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.real = 0; g.lost = 0; g.outAt = 0; g.hudAt = 0; g.statsAt = 0; g.up = null; g.zoom = null; g.weapon = 'cannon'; tracker.rest?.();
   const { size, quaternion, lift } = g.area, position = g.area.position.clone(); position.y += lift;
-  if (g.what === 'record') { recorder = new Recorder($('posture').value); recorder.root.position.copy(position); recorder.root.quaternion.copy(quaternion); scene.add(recorder.root); recorder.fit(size); g.mode = 'record'; show('hud'); hudFor(false); return; }
+  if (g.what === 'record') { recorder = new Recorder(posture); recorder.root.position.copy(position); recorder.root.quaternion.copy(quaternion); scene.add(recorder.root); recorder.fit(size); g.mode = 'record'; show('hud'); hudFor(false); return; }
   const opt = { ...options, ...game?.options }, { metresPerMetre, half } = halfExtents(size.x, size.z, opt.scale, TUNING.scale);
   if (guest()) { sim = new Mirror({ seed: game.seed, tuning: TUNING, options: opt, half, join: duo.me.join + 1 }); g.areaN = duo.me.fits; duo.set({ round: game.round, join: sim.join, map: mapMark(sim.level), paused: false }); }
   else sim = new Sim({ seed, tuning: TUNING, options: opt, half });
   if (host()) { g.map = mapMark(sim.level); duo.rounds = (duo.rounds ?? Math.floor(Math.random() * 9e5)) + 1; duo.set({ stage: 'playing', paused: false, game: { round: duo.rounds, seed, options: opt } }); }
   stage = new Stage(sim, { sizeX: size.x, sizeZ: size.z, metresPerMetre, options }); stage.root.position.copy(position); stage.root.quaternion.copy(quaternion); scene.add(stage.root);
-  sight = new Sight(renderer, scene, options.look !== 'day', quality.now); stage.puffs.max = quality.now.puffs;
+  sight = new Sight(renderer, scene, quality.now); stage.puffs.max = quality.now.puffs;
   if (tracker.setDirect) startSmooth();
   if (tracker.room) tracker.room.visible = options.look !== 'full'; // in AR there is no virtual room to hide
-  g.mode = 'play'; show('hud'); $('hud').classList.toggle('thermal', options.look !== 'day'); hudFor(true); say('Gunship, you are cleared in. Watch for our strobes.', 4);
+  g.mode = 'play'; show('hud'); hudFor(true); say('Gunship, you are cleared in. Watch for our strobes.', 4);
 }
 
 // A phone that failed twice is not asked again for a week.
@@ -269,18 +294,18 @@ const pairReport = () => { const t = [...duo.trips].sort((a, b) => a - b), at = 
 // Android hides the model from the ordinary browser name, but hands it over when asked.
 let phoneModel = ''; navigator.userAgentData?.getHighEntropyValues?.(['model', 'platformVersion']).then((v) => { if (v.model) phoneModel = `${v.model}, Android ${v.platformVersion}`; }).catch(() => {});
 const copyReport = (button, text) => shareText(button, 'Gunship performance report', text, phone);
-const REPORT = phone ? 'Share performance report' : 'Copy performance report', reportButton = () => [REPORT, (e) => copyReport(e.currentTarget, perfReport())];
+const REPORT = phone ? 'Share performance report' : 'Copy performance report', reportButton = () => unlocked() ? [[REPORT, (e) => copyReport(e.currentTarget, perfReport())]] : []; // only with the developer page unlocked
 $('last-report').onclick = (e) => copyReport(e.currentTarget, store.get('gunship.report'));
-function pause() { g.paused = true; if (host() || guest()) duo.set({ paused: true }); setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], ...(smooth ? [[`Smoother view: turn ${smooth.direct ? 'off' : 'on'}`, () => { options.smooth = smooth.direct ? 'off' : 'on'; store.set('gunship.options', options); const box = document.querySelector('[data-option=smooth]'); if (box) box.value = options.smooth; startSmooth(); quality.again(quality.start); log.note(`smoother view turned ${options.smooth} by hand at ${Math.round(sim.time)} s`); resume(); }]] : []), reportButton(), ...(guest() ? [['Mark the corners again', startPlacing]] : [['Restart mission', launch], ['Move the play area', startPlacing]]), ...(sideways() ? [['Flip the screen', () => turned.flip()]] : []), ...(tracker?.viewer ? [['No sound? Try another way', (e) => { const n = audio.mode === 'player' ? 1 : 0; audio.test(WAYS[n]); store.set('gunship.sound', { ...store.get('gunship.sound'), mode: WAYS[n] }); e.currentTarget.textContent = `Now sound ${n + 1}. Tap to change`; }]] : []), ['Quit', quit]]); }
+function pause() { g.paused = true; if (host() || guest()) duo.set({ paused: true }); setFire(false); g.tap = false; modal('Paused', [sounds()], [['Resume', resume, true], ...(guest() ? [['Mark the corners again', startPlacing]] : [['Restart mission', launch], ['Move the play area', startPlacing]]), ...(sideways() ? [['Flip the screen', () => turned.flip()]] : []), ...(smooth ? [[`Smoother picture: turn ${smooth.direct ? 'off' : 'on'}`, () => { options.smooth = smooth.direct ? 'off' : 'on'; save(); startSmooth(); quality.again(quality.start); log.note(`smoother view turned ${options.smooth} by hand at ${Math.round(sim.time)} s`); resume(); }]] : []), ...reportButton(), ...(tracker?.viewer ? [['No sound? Try another way', (e) => { const n = audio.mode === 'player' ? 1 : 0; audio.test(WAYS[n]); store.set('gunship.sound', { ...store.get('gunship.sound'), mode: WAYS[n] }); e.currentTarget.textContent = `Now sound ${n + 1}. Tap to change`; }]] : []), ['Quit', quit]]); }
 function resume() { g.paused = false; if (host() || guest()) duo.set({ paused: false }); $('modal').hidden = true; }
 $('pause').onclick = pause;
 function finish() {
   g.mode = 'over'; setFire(false); const s = sim.stats, won = sim.outcome === 'won', f = log.summary();
   const mm = `${Math.floor(sim.time / 60)}:${String(Math.floor(sim.time % 60)).padStart(2, '0')}`, stress = g.what === 'stress';
   const rows = stress ? [] : [['Squad home', `${won ? sim.alive.length : 0} of ${sim.squad.length}`], ['Time', mm], ['Your kills', sim.me ? s.mateKills : s.playerKills], ...(host() || guest() ? [['The other gunship\'s kills', sim.me ? s.playerKills : s.mateKills]] : []), ['Rounds on your own squad', s.friendlyHits]];
-  if (f) rows.push(['Typical frame rate', `${f.medianFps} fps`], ['Slowest 5% of frames', `${f.p95ms} ms or more`]);
+  if (f && (stress || unlocked())) rows.push(['Typical frame rate', `${f.medianFps} fps`], ['Slowest 5% of frames', `${f.p95ms} ms or more`]);
   if (stress) rows.push(['Frames over 33 ms', `${f?.slow ?? '-'}%`]);
-  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The pilot is free and everyone is out.' : 'Armour needs the ATGM. Put rockets into vehicles before they reach the squad.'), ...(guest() ? [para('The other player starts the next mission.')] : []), table(rows)], guest() ? [reportButton(), ['Mark the corners again', startPlacing], ['Quit', quit]] : [['Play again', launch, true], reportButton(), ['Move the play area', startPlacing], ['Quit', quit]]); perfReport();
+  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The pilot is free and everyone is out.' : 'Armour needs the ATGM. Put rockets into vehicles before they reach the squad.'), ...(guest() ? [para('The other player starts the next mission.')] : []), table(rows)], guest() ? [['Mark the corners again', startPlacing], ...reportButton(), ['Quit', quit]] : [['Play again', launch, true], ['Move the play area', startPlacing], ...reportButton(), ['Quit', quit]]); perfReport();
 }
 
 // ---------- HUD ----------
@@ -372,9 +397,9 @@ function frame(dt) {
   if (sight) { sight.track(dt, camera, g.mode === 'play' ? weaponZoom(dt) : 1, TUNING.aim); org.copy(sight.pos); fwd.set(0, 0, -1).applyQuaternion(sight.quat); tracker.gain = 1 / sight.zoom; }
   if (stage && sight) { const e = camera.projectionMatrix.elements; stage.look(sight.pos, sight.quat, Math.hypot(1 / e[0], 1 / e[5]) / sight.zoom, sight.target.height > 8 ? Math.min(sight.target.width, sight.target.height) : 500); }
   if (g.mode === 'place') {
-    if (placement.scan && g.tracked) { const p = tracker.hit(); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld); if (placement.scan.add(camera.position, fwd, p)) { placement.scan = null; tracker.scanned = true; placeUi(); } }
+    if (placement.scan && g.tracked) { const p = tracker.hit(); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld); if (placement.scan.add(camera.position, fwd, p)) { placement.scan = null; placement.scanned = tracker.scanned = true; placeUi(); } }
     placement.follow(ap); placement.update(tracker.hit(), camera); placeTip(); }
-  if (g.mode === 'record') { if (g.tracked && !g.paused && recorder.update(dt, org, fwd)) { const ok = store.set('gunship.poses', recorder.data(tracker.kind)); g.mode = 'over'; modal(ok ? 'Recording saved' : 'Recording too large to save', [para(ok ? 'Quit to the first screen, then open Measure on this phone to download it.' : 'Free some browser storage and try again.')], [['Record again', launch], ['Quit', quit, true]]); } text('task', 'Follow the target'); text('detail', `${Math.ceil(60 - recorder.t)} s left`); }
+  if (g.mode === 'record') { if (g.tracked && !g.paused && recorder.update(dt, org, fwd)) { const ok = store.set('gunship.poses', recorder.data(tracker.kind)); g.mode = 'over'; modal(ok ? 'Recording saved' : 'Recording too large to save', [para(ok ? 'Quit, then download it on the developer page.' : 'Free some browser storage and try again.')], [['Record again', launch], ['Quit', quit, true]]); } text('task', 'Follow the target'); text('detail', `${Math.ceil(60 - recorder.t)} s left`); }
   let ray = null; if (stage) {
     // With two players the mission does not stop when one phone loses tracking; that phone just cannot fire.
     const two = host() || guest(), aiming = g.tracked && $('turn').hidden, other = two && duo.here && duo.you.paused && (guest() || feed && !feed.off); if (host() && !g.began && (g.began = !!feed || !duo.here || g.time > 10)) say('Gunship, you are cleared in. Watch for our strobes.', 4);
@@ -404,3 +429,4 @@ function stress() {
 }
 if (query.has('debug')) window.game = { turned, duo: () => duo, feed: () => feed, g, audio, sight: () => sight, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
 loadModels().catch(() => {}); // start early; begin() waits for it and reports any failure
+{ const to = query.get('page') ?? (called ? 'dev' : null); if (PAGES.includes(to) && to !== 'home') pages.open(to, ''); }

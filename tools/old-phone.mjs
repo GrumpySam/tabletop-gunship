@@ -21,7 +21,7 @@ async function session(port, flags, work) {
     return await work(call, run);
   } finally { try { ws?.send(JSON.stringify({ id: 1e6, method: 'Browser.close' })); } catch { /* gone */ } await wait(400); browser.kill(); server.kill(); }
 }
-const lastStand = `await game.begin('mission',false);await wait(500);document.getElementById('place-quick').click();document.getElementById('place-set').click();await wait(400);const s=game.sim();game.g.paused=true;for(let n=0;!(s.phase==='hold'&&s.phaseTime>22)&&n<30000;n++){for(const m of s.squad)m.hp=100;s.step(null);if(n%20==0)s.drain();}s.drain();game.g.paused=false;`;
+const lastStand = `await game.begin('mission',false);await wait(500);document.getElementById('place-set').click();await wait(200);document.getElementById('place-set').click();await wait(400);const s=game.sim();game.g.paused=true;for(let n=0;!(s.phase==='hold'&&s.phaseTime>22)&&n<30000;n++){for(const m of s.squad)m.hp=100;s.step(null);if(n%20==0)s.drain();}s.drain();game.g.paused=false;`;
 // Script time: everything the page's main thread does per frame, from the browser's own counters.
 const script = await session(port, [], async (call, run) => {
   await run(lastStand + `game.g.trigger=true;setInterval(()=>{for(const m of s.squad)m.hp=100;},100);`); await call('Emulation.setCPUThrottlingRate', { rate: slow }); await wait(2500); await call('Performance.enable');

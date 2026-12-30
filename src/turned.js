@@ -19,7 +19,7 @@ export class Turned {
   // Turns everything on the page but the AR picture. Written on the element itself, so that it cannot go missing with an old layout file.
   lay() {
     const way = this.way, page = document.documentElement, app = document.getElementById('app').style;
-    page.classList.toggle('side-l', way === 1); page.classList.toggle('side-r', way === -1); if (way) page.style.setProperty('--vw', `${innerHeight / 100}px`); else page.style.removeProperty('--vw');
+    page.classList.toggle('side-l', way === 1); page.classList.toggle('side-r', way === -1); for (const [k, size] of [['--vw', innerHeight], ['--vh', innerWidth]]) if (way) page.style.setProperty(k, `${size / 100}px`); else page.style.removeProperty(k);
     const how = { left: '50%', top: '50%', right: 'auto', bottom: 'auto', width: `${innerHeight}px`, height: `${innerWidth}px`, transform: `translate(-50%, -50%) rotate(${way * 90}deg)` }; for (const k in how) app[k] = way ? how[k] : '';
     // The screen still calls itself upright, so the landscape layout has to be switched on by hand.
     if (!this.rules?.length) this.rules = [...document.styleSheets].filter((s) => s.href?.startsWith(location.origin)).flatMap((s) => [...s.cssRules]).filter((r) => r.media?.mediaText.includes('orientation: landscape')).map((r) => [r, r.media.mediaText]);

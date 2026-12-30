@@ -17,7 +17,7 @@ export function ready() {
   });
 }
 export const WHY = {
-  nokey: 'AR on iPhone is not switched on yet. You can still play without AR.',
+  nokey: 'AR on iPhone is not switched on yet.',
   silent: 'The iPhone AR viewer did not answer. Check the connection and reload the page.',
   blocked: 'The iPhone AR viewer could not be loaded. A content blocker may be stopping it.',
   refused: 'The iPhone AR viewer refused this page. Its address has to be authorised in the Launch account, and the free page views for the month may be used up.',

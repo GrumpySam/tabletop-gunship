@@ -24,15 +24,23 @@ You need Chrome on a phone that supports [Google Play Services for AR](https://d
 
 AR needs `https` or `localhost`, so opening the computer's network address on the phone will not work.
 
-Then tap **Start in AR**, hold the phone sideways, and follow the short room scan, which helps the phone hold the battlefield steady. You can skip it. Set two corners along one edge, then the depth. **Use 1 m square** skips the corners. If you marked the floor, pick a height for the battlefield: tap **Coffee table**, **Table** or **Counter**, or drag the slider to any height up to 1.4 m.
+Then tap **Play**, choose a mission, and choose how to mark the play area:
+
+- **Place a square**: aim, and tap once. It starts at 1 by 1 metre.
+- **Fit it to a table**: set the two near corners, then the far edge.
+
+Tap **Start** and hold the phone sideways. A short room scan comes first, which helps the phone hold the battlefield steady; you can skip it. A card at the top shows each step with a drawing. Last comes the height: **Coffee table**, **Table** or **Counter** lifts the battlefield above the floor, and − and + set any height up to 1.4 m. **Size** changes width and depth.
 
 ## Controls
 
-| | Phone | Computer preview |
-|---|---|---|
-| Look | Move the phone | Drag, with W A S D and Q E to move |
-| Change weapon | Tap the bottom-left button to rotate | 1, 2, 3 |
-| Fire | Hold the bottom-right button | Space |
+| | |
+|---|---|
+| Look | Move the phone |
+| Change weapon | Tap the bottom-left button |
+| Fire | Hold the bottom-right button |
+| Sound, restart, move the play area | The pause button, top right |
+
+**Settings** on the start page has the sound, the mission rules, and the view and aiming. All sound, the voices, and the guns and effects each have their own level and mute button, also in the pause menu.
 
 | Weapon | Zoom | Use it on | Cost |
 |---|---|---|---|
@@ -40,7 +48,7 @@ Then tap **Start in AR**, hold the phone sideways, and follow the short room sca
 | Rockets | 2.8× | Vehicles and groups | One rocket, then a 1.25 second reload |
 | ATGM | 2× | Armour | One shot, 5.5 second reload. Fire and forget: it flies to where you aimed |
 
-Ticks on the weapon button show which weapons are ready. The zoom eases out when the battlefield is raised or larger, so it does not feel too close; **Gunsight zoom** on the first screen makes it wider or closer. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
+Ticks on the weapon button show which weapons are ready. The zoom eases out when the battlefield is raised or larger, so it does not feel too close; **Gunsight zoom** in the settings makes it wider or closer. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
 
 Enemy vehicles are called out by compass direction, by voice and on the dial at the top right. N, E, S and W stand around the play area; north is the far side from where you marked it. Soldiers arrive unannounced. The squad also calls out when it throws smoke or a hand grenade. Radio lines wait their turn, so they do not cut each other off.
 
@@ -60,13 +68,19 @@ Enemies come out of buildings and in from the edges of the map, sometimes from s
 
 Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
 
+## Developer page
+
+**Developer** at the bottom of the start page asks for a code. Behind it are the parts that are for testing or not finished: two players, the performance report, the frame rate display, the heavy fight, the design choices, aim recording and the phone check. It stays unlocked until the tab is closed. While it is, the pause and end screens can share the performance report too.
+
+The code only keeps players out. This page is public, so anyone who reads its source can find the code (`CODE` in `src/menu.js`).
+
 ## Two players
 
-Two phones over the same table, two gunships, one squad. **Tested between two browser pages and in an AR emulator, not yet on two real phones.** It is meant for two Android phones; iPhone is not ready for it.
+This is on the developer page. Two phones over the same table, two gunships, one squad. **Tested between two browser pages and in an AR emulator, not yet on two real phones.** It is meant for two Android phones; iPhone is not ready for it.
 
 1. On the faster phone, tap **Create a two-player game**. It shows a four-digit code. This phone runs the mission.
 2. On the other phone, open the link that **Send the link to the other phone** shares, or type the code and tap **Join**.
-3. Tap **Start in AR** on both phones.
+3. Tap **Start** on both phones.
 4. The first player marks the play area as usual, starting with two corners that are easy to find again, such as two corners of the table. They then show as numbers 1 and 2.
 5. The second player marks the same two corners in the same order. The rest is copied, the height included, and the mission starts on both.
 
@@ -78,13 +92,13 @@ The phones link directly when the network allows it. Otherwise messages go round
 
 ## iPhone
 
-Safari on iPhone gives web pages no AR. The game uses [Variant Launch](https://launch.variant3d.com/) instead: tapping **Open in the AR viewer** opens the same page in Variant's small viewer (an Apple App Clip) that has it, with nothing to install. **It has started and been played on a real iPhone. Lying sideways and the sound have been reworked since, and have only been tested on a computer with Variant's own code.**
+Safari on iPhone gives web pages no AR. The game uses [Variant Launch](https://launch.variant3d.com/) instead: **Play** first explains this, and **Open the viewer** then opens the same page in Variant's small viewer (an Apple App Clip) that has it, with nothing to install. **It has started and been played on a real iPhone. Lying sideways and the sound have been reworked since, and have only been tested on a computer with Variant's own code.**
 
 Good to know:
 
 - The viewer only opens from an ordinary Safari tab. In Chrome or inside another app, the page offers to copy its link instead.
 - The viewer's screen stays upright, so the game lies on its side there from the first screen on, like other landscape games (`src/turned.js`). Turn the phone to match. If it is the wrong way round in AR it flips by itself, and **Flip screen** does it by hand.
-- **Test the sound** on the first screen plays up to three sounds, each a different way, and asks which one you hear. The game then uses that way. In a mission, the pause menu has **No sound? Try another way**. The performance report says which way was used and what the test found.
+- **No sound? Test it** in the settings plays up to three sounds, each a different way, and asks which one you hear. The game then uses that way. In a mission, the pause menu has **No sound? Try another way**. The performance report says which way was used and what the test found.
 - Two players is switched off on iPhone for now.
 
 It is switched on for `grumpysam.github.io`. To serve the game from another address:
@@ -96,12 +110,15 @@ On iPhones and iPads, the page then loads Variant's script, which sends Variant 
 
 ## Phone check
 
-[`check.html`](check.html) tests whether AR runs well on a phone, and whether two phones can talk to each other directly, which helps the two-player mode. Open it on both phones, enter the same four digits, start AR and share the report. The phones find each other through public relays. If they cannot connect directly, their messages go through a free public test relay instead (HiveMQ, or EMQX as backup), and the page says why. Relays see the phones' internet addresses. Messages are scrambled with the four-digit code, which hides them from passers-by but could be guessed. A finished two-player mode should have a relay of its own, because the free ones promise nothing.
+[`check.html`](check.html), reached from the developer page, tests whether AR runs well on a phone, and whether two phones can talk to each other directly, which helps the two-player mode. Open it on both phones, enter the same four digits, start AR and share the report. The phones find each other through public relays. If they cannot connect directly, their messages go through a free public test relay instead (HiveMQ, or EMQX as backup), and the page says why. Relays see the phones' internet addresses. Messages are scrambled with the four-digit code, which hides them from passers-by but could be guessed. A finished two-player mode should have a relay of its own, because the free ones promise nothing.
 
 ## Code
 
 - `src/tuning.js`: every number that shapes the game
 - `src/options.js`: player choices and design comparisons
+- `src/menu.js`: the pages around a mission, the settings, the sound controls and the developer code
+- `src/pictures.js`: the drawings in the menus and for marking the play area
+- `img/`: menu pictures, taken from the game itself
 - `src/sim/`: the mission, seeded and independent of the browser
 - `src/sim/level.js`: the village, its hills, and how enemies find their way through it
 - The village is planned like an old street village: farm plots side by side along two long streets, each boundary fenced once for both neighbours, with yards, orchards, beds and crop strips behind. Everything reserves its measured footprint before it is placed, and a test fails if two things overlap
@@ -114,7 +131,7 @@ On iPhones and iPads, the page then loads Variant's script, which sends Variant 
 - `tools/stamp.mjs`: run `node tools/stamp.mjs` after any change to `src/`, before committing. It marks each file with its version in both pages, so a phone never mixes old and new files after an update. A test fails if it was forgotten. The start page and the performance report show the version
 - `tools/`: local server, balance runs, experiments, aim replay
 
-`npm test` runs the tests, `npm run balance` the 200-mission balance check, and `npm run experiments` the design comparisons. None of them need an install. Add `?debug` to the address for frame rate and tracking details, or `?seed=5` to repeat a mission.
+`npm test` runs the tests, `npm run balance` the 200-mission balance check, and `npm run experiments` the design comparisons. None of them need an install. Add `?debug` to the address for frame rate and tracking details, or `?seed=5` to repeat a mission. To test on a computer without AR, add `?debug` and run `game.begin('mission', false)` in the browser's console: drag to look, W A S D and Q E to move, 1 to 3 for the weapons, Space to fire.
 
 To add an insertion method such as a parachute or truck, add an entry to `TRANSPORTS` in `src/sim/level.js`, a shape in `tools/build_models.py` and its name to the craft list in `src/view/stage.js`, then use it in `MISSIONS`.
 
@@ -132,4 +149,4 @@ Three.js is included in `vendor/` under its MIT licence.
 
 ## Drawing in AR
 
-Phones often limit AR to 30 pictures a second. The gunsight hides the camera picture anyway, so a phone with power to spare draws it at the screen's own rate and uses AR only for tracking. The game watches for a second, tries it for three, and keeps it only if the phone keeps up. If the phone slows down later, it goes back. A phone that fails twice is not tried again for a week. "Smoother view in AR" on the first screen, or the button in the pause menu, sets it by hand.
+Phones often limit AR to 30 pictures a second. The gunsight hides the camera picture anyway, so a phone with power to spare draws it at the screen's own rate and uses AR only for tracking. The game watches for a second, tries it for three, and keeps it only if the phone keeps up. If the phone slows down later, it goes back. A phone that fails twice is not tried again for a week. **Smoother picture in AR** in the settings, or the button in the pause menu, sets it by hand.

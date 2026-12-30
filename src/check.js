@@ -4,6 +4,9 @@ import { WebXRTracker } from './track/webxr.js';
 import { ViewerTracker } from './track/viewer.js';
 import { iPhone, inViewer, ready, open, WHY } from './launch.js';
 import { shareText } from './share.js';
+import { CODE, letIn, unlocked } from './menu.js';
+// Part of the developer page, so behind the same code. A link from the other phone brings it along.
+letIn(new URLSearchParams(location.search).get('dev')); if (!unlocked()) location.replace('./?page=dev');
 const $ = (id) => document.getElementById(id), text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 const phone = matchMedia('(pointer: coarse)').matches, mid = (a, q = 0.5) => a.length ? [...a].sort((x, y) => x - y)[Math.min(a.length - 1, Math.floor(q * a.length))] : null, ms = (v) => v === null ? 'not measured' : `${Math.round(v)} ms`;
 const lines = { ar: null, link: null };
@@ -18,7 +21,7 @@ let tracker = null, a = null;
   const ok = await WebXRTracker.supported(), away = !ok && state === 'open', b = $('ar'); b.disabled = !ok; b.textContent = ok ? 'Start AR' : 'AR not available here'; $('open').hidden = !away;
   $('note').textContent = away ? 'iPhones need a small viewer for AR. Tap the button, then tap Open. Nothing is installed.' : ok ? '' : iPhone ? WHY[state] ?? WHY.silent : 'AR needs Chrome on an Android phone, or an iPhone. The link can still be tested here.'; lines.state = `${state}, AR ${ok ? 'available' : 'not available'}`;
 });
-$('open').onclick = () => open($('code').value ? { code: $('code').value } : {});
+$('open').onclick = () => open({ dev: CODE, ...($('code').value ? { code: $('code').value } : {}) });
 $('ar').onclick = async () => {
   a = { began: performance.now(), steps: [], found: null, lost: 0, losses: 0, tracked: true, set: null, wide: 0, travel: 0, was: null }; mark.visible = ring.visible = false; tracker = new (inViewer ? ViewerTracker : WebXRTracker)(renderer, scene, camera, $('app'));
   $('home').hidden = true; $('live').hidden = false;
@@ -60,7 +63,7 @@ $('link').onclick = async () => {
   });
 };
 // The address carries the code, so the other phone only has to tap Link.
-$('invite').onclick = (e) => { const u = new URL('check.html', location.href); u.searchParams.set('code', $('code').value); shareText(e.currentTarget, 'Phone check', u.href, phone); };
+$('invite').onclick = (e) => { const u = new URL('check.html', location.href); u.searchParams.set('code', $('code').value); u.searchParams.set('dev', CODE); shareText(e.currentTarget, 'Phone check', u.href, phone); };
 let net = null;
 async function beat(mine) {
   if (mine.beating) return; mine.beating = true;

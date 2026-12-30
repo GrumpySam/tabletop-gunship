@@ -1,20 +1,19 @@
-// Player-facing choices and experiment toggles. The first value in each list is the default.
+// What the player can choose. std is the standard. group: rules and view are in the settings, dev is only on the developer page.
 export const OPTIONS = {
-  mission:  { label: 'Mission', values: { boatIn: 'Boat in, helicopter out', heloIn: 'Helicopter in, boat out' } },
-  friendly: { label: 'Your fire hurts the squad', values: { reduced: 'Reduced', off: 'Off', full: 'Full' } },
-  failure:  { label: 'Mission fails when', values: { wipe: 'Squad is wiped out', any: 'Anyone is lost' } },
-  look:     { label: 'Gunsight view', values: { table: 'Thermal on the play area', full: 'Thermal full screen, hides the room', day: 'Daylight colours' } },
-  zoom:     { label: 'Gunsight zoom', values: { normal: 'Normal', wide: 'Wider', close: 'Closer' } },
-  scale:    { label: 'Larger play area', values: { zoom: 'Enlarges the battlefield', more: 'Shows more battlefield' }, test: true },
-  aim:      { label: 'Aiming', values: { assist: 'Light assist', raw: 'Raw crosshair', smooth: 'Smoothed' }, test: true },
-  smooth:   { label: 'Smoother view in AR', values: { auto: 'On if the phone keeps up', on: 'Always', off: 'Never' } },
-  shots:    { label: 'Projectiles', values: { stylised: 'Stylised speed', real: 'Real speed' }, test: true },
-  edge:     { label: 'Play area edge', values: { hard: 'Hard cut', fade: 'Dissolve' }, test: true },
-  ground:   { label: 'Ground detail', values: { grid: 'Grid and texture', plain: 'Plain' }, test: true },
+  mission:  { std: 'boatIn', label: 'Mission', values: { boatIn: 'Boat in, helicopter out', heloIn: 'Helicopter in, boat out' } },
+  area:     { std: 'square', label: 'Play area', values: { square: 'Place a square', corners: 'Fit it to a table' } },
+  friendly: { std: 'reduced', group: 'rules', label: 'Your fire hurts the squad', values: { off: 'No', reduced: 'A little', full: 'Fully' } },
+  failure:  { std: 'wipe', group: 'rules', label: 'The mission fails when', values: { wipe: 'Everyone is lost', any: 'Anyone is lost' } },
+  zoom:     { std: 'normal', group: 'view', label: 'Gunsight zoom', values: { wide: 'Wider', normal: 'Normal', close: 'Closer' } },
+  aim:      { std: 'assist', group: 'view', label: 'Aiming help', values: { raw: 'None', smooth: 'Steadier', assist: 'Pulls to targets' } },
+  scale:    { std: 'zoom', group: 'view', label: 'A larger play area', values: { zoom: 'Makes everything bigger', more: 'Shows more village' } },
+  smooth:   { std: 'auto', group: 'view', label: 'Smoother picture in AR', values: { auto: 'Automatic', on: 'On', off: 'Off' } },
+  look:     { std: 'full', group: 'dev', label: 'Around the battlefield', values: { full: 'Black, hides the room', table: 'The room' } },
+  shots:    { std: 'real', group: 'dev', label: 'Projectiles', values: { real: 'Real speed', stylised: 'Stylised speed' } },
+  edge:     { std: 'fade', group: 'dev', label: 'Play area edge', values: { fade: 'Dissolve', hard: 'Hard cut' } },
+  ground:   { std: 'grid', group: 'dev', label: 'Ground detail', values: { grid: 'Grid and texture', plain: 'Plain' } },
 };
-export function defaults() {
-  return Object.fromEntries(Object.entries(OPTIONS).map(([k, o]) => [k, Object.keys(o.values)[0]]));
-}
+export const defaults = () => Object.fromEntries(Object.entries(OPTIONS).map(([k, o]) => [k, o.std]));
 export function sanitise(raw) {
   const out = defaults();
   for (const k in out) if (raw && Object.hasOwn(OPTIONS[k].values, raw[k])) out[k] = raw[k];

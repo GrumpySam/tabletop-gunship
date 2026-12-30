@@ -14,34 +14,32 @@ const DOWN = `precision mediump float; uniform sampler2D tMap; uniform highp vec
 const METER = `uniform sampler2D tMap, tWas; uniform float uK; varying vec2 vUv;
   void main() { float a = 0.0; for (int x = 0; x < 4; x++) for (int y = 0; y < 4; y++) a += texture2D(tMap, (vec2(float(x), float(y)) + 0.5) / 4.0).a; gl_FragColor = vec4(vec3(mix(texture2D(tWas, vec2(0.5)).r, a / 16.0, uK)), 1.0); }`;
 const FINISH_VERT = 'varying vec2 vUv; varying float vGain; uniform sampler2D tMeter; uniform float uKey; void main() { vUv = uv; vGain = clamp(uKey / max(0.02, texture2D(tMeter, vec2(0.5)).r), 0.5, 2.6); gl_Position = vec4(position.xy, 0.0, 1.0); }';
-const finish = (heat) => `precision mediump float; uniform sampler2D tMap, tGlow, tWide, tNoise; uniform highp vec2 uPx, uGrain, uShift; uniform float uAlpha, uFlash, uRoll, uLine, uSide; varying highp vec2 vUv; varying float vGain;
+const FINISH = `precision mediump float; uniform sampler2D tMap, tGlow, tWide, tNoise; uniform highp vec2 uPx, uGrain, uShift; uniform float uAlpha, uFlash, uRoll, uLine, uSide; varying highp vec2 vUv; varying float vGain;
   void main() {
     vec4 near = texture2D(tGlow, vUv), wide = texture2D(tWide, vUv); vec2 e = (vUv - 0.5) * vec2(1.0, 0.86); float edge = dot(e, e), grain = texture2D(tNoise, vUv * uGrain + uShift).b - 0.5;
-    ${heat ? `
       float l = (texture2D(tMap, vUv + uPx * 0.45).g + texture2D(tMap, vUv - uPx * 0.45).g) * 0.5; l = max(0.0, l + (min(l, 1.0) - min(near.a, 1.0)) * 0.38); // hot shapes get the dark halo of a real sensor
       l = l * vGain + (near.g + wide.g * 1.9) * 0.55 + uFlash * 0.10;
       float v = 1.0 - exp(-l * 1.75); v = mix(v, v * v * (3.0 - 2.0 * v), 0.42);
       highp float down = mix(vUv.y, vUv.x, uSide), row = down * uLine; v *= 0.955 + 0.045 * sin(row); // scan lines
       v *= 1.0 + 0.025 * smoothstep(0.06, 0.0, abs(fract(down + uRoll) - 0.5)); // a slow rolling bar
-      vec3 c = vec3(v * (1.0 - smoothstep(0.09, 0.46, edge) * 0.72));` : `
-      vec3 c = texture2D(tMap, vUv).rgb + (near.rgb + wide.rgb * 1.9) * 0.24; c = min(c, 1.0) * (1.0 - smoothstep(0.14, 0.56, edge) * 0.4);`}
+      vec3 c = vec3(v * (1.0 - smoothstep(0.09, 0.46, edge) * 0.72));
     gl_FragColor = vec4(c, uAlpha);
     #include <colorspace_fragment>
-    gl_FragColor.rgb += grain * ${heat ? '(0.13 * (1.0 - gl_FragColor.g * 0.65) + 0.02)' : '0.035'};
+    gl_FragColor.rgb += grain * (0.13 * (1.0 - gl_FragColor.g * 0.65) + 0.02);
   }`;
 // The zoom to use for a weapon. height: how far the phone is above the battlefield, in battlefield metres. taste: the player's own setting.
 export function zoomFor(zoom, height, view, taste = 1) { return Math.max(view.least + Math.max(0, zoom - 2) * 0.3, zoom * taste * Math.min(1, Math.max(0.2, height / view.height) ** view.ease)); }
 export class Sight {
   // now: { px, samples }, the picture's longest side and its edge smoothing.
-  constructor(renderer, scene, thermal, now) {
+  constructor(renderer, scene, now) {
     this.now = now; this.beat = 0; Object.assign(this, { renderer, scene }); this.zoom = 1; this.side = false; this.pos = new THREE.Vector3(); this.quat = new THREE.Quaternion(); this.fresh = true; this.flash = 0; this.dt = 1 / 60; this.time = 0;
     this.cam = new THREE.PerspectiveCamera(); this.cam.matrixAutoUpdate = false; this.cam.matrixWorldAutoUpdate = false;
     const tex = () => new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false }), u = (value) => ({ value });
     this.makeTarget(); this.quarter = tex(); this.wide = tex(); this.meter = [tex(), tex()]; for (const m of this.meter) m.setSize(1, 1);
-    this.clear = new THREE.Color(thermal ? 0x0b0c0c : 0x5d6466); this.metered = false;
+    this.clear = new THREE.Color(0x0b0c0c); this.metered = false;
     const pass = (fragmentShader, uniforms, vertexShader = VERT) => new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false });
-    this.pass = { down: pass(DOWN, { tMap: u(null), uPx: u(new THREE.Vector2()), uFirst: u(0), uKnee: u(thermal ? 0.75 : 0.95) }), meter: pass(METER, { tMap: u(null), tWas: u(null), uK: u(1) }) };
-    this.mat = pass(finish(thermal), { tMap: u(this.target.texture), tGlow: u(this.quarter.texture), tWide: u(this.wide.texture), tMeter: u(null), tNoise: u(noiseTexture()), uPx: u(new THREE.Vector2()), uGrain: u(new THREE.Vector2()), uShift: u(new THREE.Vector2()), uAlpha: u(0), uFlash: u(0), uRoll: u(0), uLine: u(1), uSide: u(0), uKey: u(0.2) }, FINISH_VERT); this.mat.transparent = true;
+    this.pass = { down: pass(DOWN, { tMap: u(null), uPx: u(new THREE.Vector2()), uFirst: u(0), uKnee: u(0.75) }), meter: pass(METER, { tMap: u(null), tWas: u(null), uK: u(1) }) };
+    this.mat = pass(FINISH, { tMap: u(this.target.texture), tGlow: u(this.quarter.texture), tWide: u(this.wide.texture), tMeter: u(null), tNoise: u(noiseTexture()), uPx: u(new THREE.Vector2()), uGrain: u(new THREE.Vector2()), uShift: u(new THREE.Vector2()), uAlpha: u(0), uFlash: u(0), uRoll: u(0), uLine: u(1), uSide: u(0), uKey: u(0.2) }, FINISH_VERT); this.mat.transparent = true;
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); this.quad.frustumCulled = false; this.quad.matrixAutoUpdate = false; this.quad.renderOrder = 999; this.quad.visible = false; scene.add(this.quad);
     this.flat = new THREE.Scene(); this.flat.matrixWorldAutoUpdate = false; this.sheet = new THREE.Mesh(this.quad.geometry, this.pass.down); this.sheet.frustumCulled = false; this.flat.add(this.sheet); this.eye = new THREE.Camera(); this.eye.matrixWorldAutoUpdate = false;
     this.p = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.s = new THREE.Vector3(); this.size = new THREE.Vector2(); this.was = new THREE.Color();

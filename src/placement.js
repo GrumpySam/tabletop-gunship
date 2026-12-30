@@ -1,7 +1,7 @@
 // Marks out a rectangle on a real surface: two corners along one edge, then the depth.
 import * as THREE from '../vendor/three.module.js';
 import { middle } from './track/scan.js';
-export const LIMIT = { min: 0.4, max: 4, lift: 1.4 }, TABLE = 0.75, HEIGHTS = [['Surface', 0], ['Coffee table', 0.45], ['Table', TABLE], ['Counter', 0.95]]; // metres
+export const LIMIT = { min: 0.4, max: 4, lift: 1.4 }, TABLE = 0.75, HEIGHTS = [['As placed', 0], ['Coffee table', 0.45], ['Table', TABLE], ['Counter', 0.95]]; // metres
 function tag(n) {
   const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'); c.fillStyle = '#ffc23d'; c.beginPath(); c.arc(32, 32, 31, 0, 7); c.fill(); c.fillStyle = '#15191c'; c.font = '700 44px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(n, 32, 35);
   const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false })); s.scale.setScalar(0.07); s.renderOrder = 9; return s;
@@ -46,8 +46,9 @@ export class Placement {
   surface() { this.root.updateMatrixWorld(true); const position = this.group.getWorldPosition(new THREE.Vector3()); position.y -= this.lift; return { position, quaternion: this.group.getWorldQuaternion(new THREE.Quaternion()) }; }
   update(point, camera) {
     this.eye = this.root.worldToLocal(camera.position.clone()); if (point) this.root.worldToLocal(point);
-    if (point && !this.a) { this.seen = [...(this.seen ?? []), point.y].slice(-20); } if (point && this.a) point.y = this.a.y; this.point = point; this.reticle.visible = !!point && this.step !== 'adjust'; if (!point) return;
+    if (point && !this.a) { this.seen = [...(this.seen ?? []), point.y].slice(-20); } if (point && this.a) point.y = this.a.y; this.point = point; this.reticle.visible = !!point && this.step !== 'adjust'; if (!point) { if (this.square && this.step === 'a') this.group.visible = false; return; }
     this.reticle.position.copy(point);
+    if (this.square && this.step === 'a') { if (this.scan) this.group.visible = false; else this.here(point); this.reticle.visible = !!this.scan; }
     if (this.step === 'b') { const d = point.clone().sub(this.a); this.size.x = Math.min(LIMIT.max, d.length()); this.valid = d.length() >= LIMIT.min; this.layout(this.a, point, 0.004); }
     if (this.step === 'c') { const e = this.b.clone().sub(this.a).normalize(), n = new THREE.Vector3(-e.z, 0, e.x), depth = point.clone().sub(this.a).dot(n); this.size.z = Math.min(LIMIT.max, Math.abs(depth)); this.valid = Math.abs(depth) >= LIMIT.min; this.layout(this.a, this.b, Math.sign(depth) * Math.max(0.004, this.size.z)); }
   }
@@ -66,12 +67,14 @@ export class Placement {
   // One reading of the surface can be a few centimetres off, so the height is the middle of the latest ones close to it.
   level(p) { const near = (this.seen ?? []).filter((y) => Math.abs(y - p.y) < 0.06); if (near.length) p.y = middle(near); return p; }
   set() {
-    if (!this.point) return;
+    if (!this.point) return; if (this.square && this.step === 'a') return this.quick();
     if (this.step === 'a') { this.a = this.level(this.point.clone()); this.step = 'b'; this.valid = false; }
     else if (this.step === 'b' && this.valid) { this.b = this.point.clone(); this.b.y = this.a.y; if (this.area) this.fit(); else { this.step = 'c'; this.valid = false; } }
     else if (this.step === 'c' && this.valid) this.step = 'adjust';
   }
-  quick() { if (!this.point) return; const d = this.eye.clone().sub(this.level(this.point)); this.size = { x: 1, z: 1 }; this.group.position.copy(this.point); this.group.rotation.set(0, Math.atan2(d.x, d.z), 0); this.scale(); this.quickPlaced = true; this.step = 'adjust'; }
+  // A square metre around this point, facing the player.
+  here(p) { const d = this.eye.clone().sub(p); this.size = { x: 1, z: 1 }; this.group.position.copy(p); this.group.rotation.set(0, Math.atan2(d.x, d.z), 0); this.scale(); }
+  quick() { if (!this.point) return; this.here(this.level(this.point)); this.quickPlaced = true; this.step = 'adjust'; }
   resize(axis, d) { this.size[axis] = Math.round(clamp(this.size[axis] + d) * 100) / 100; this.scale(); }
   back() { if (this.area && this.step === 'adjust') { this.step = 'b'; this.b = null; this.lift = 0; this.legs.visible = false; return; } if (this.lift) this.raise(0); if (this.quickPlaced) { this.step = 'a'; this.quickPlaced = false; } else this.step = { b: 'a', c: 'b', adjust: 'c' }[this.step]; if (this.step === 'b') this.b = null; if (this.step === 'a') { this.a = null; this.seen = []; this.release(); this.group.visible = false; this.size = { x: 0, z: 0 }; this.valid = true; } }
   dispose() { this.root.removeFromParent(); this.root.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }); }

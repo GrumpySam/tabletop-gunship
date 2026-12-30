@@ -5,11 +5,11 @@ import { RIG_GLSL } from './rig.js';
 export const LAMPS = 4, SUN = new THREE.Vector3(1.6, 2.1, 1.1).normalize(); // towards the light, in battlefield directions
 const f = (n) => n.toFixed(4);
 // How bright a surface facing n is. The same sum is used in the shaders and for lighting baked in advance.
-export const light = (thermal, nx, ny, nz) => { const [sun, sky] = thermal ? [2.5, 1.05] : [2.4, 1.5]; return (sun * Math.max(0, nx * SUN.x + ny * SUN.y + nz * SUN.z) + sky * (0.63 + 0.37 * ny)) / Math.PI; };
+export const light = (nx, ny, nz) => { const [sun, sky] = [2.5, 1.05]; return (sun * Math.max(0, nx * SUN.x + ny * SUN.y + nz * SUN.z) + sky * (0.63 + 0.37 * ny)) / Math.PI; };
 export const PEAK = 1.4; // baked colours are stored as the square root of a share of this
 // o: baked (colour and light already in the corners), ground, people, lit, rim, vcol, map, wave, color, opacity, clear, heat, inside, double
-export function paint(clip, thermal, o) {
-  const [sun, sky] = thermal ? [2.5, 1.05] : [2.4, 1.5], normals = o.lit || o.rim, uniforms = { ...clip, uTint: { value: new THREE.Color(o.color ?? 0xffffff) } }; if (o.map) { uniforms.uMap = { value: o.map }; if (o.wave) uniforms.uWave = { value: o.map.offset }; }
+export function paint(clip, o) {
+  const [sun, sky] = [2.5, 1.05], normals = o.lit || o.rim, uniforms = { ...clip, uTint: { value: new THREE.Color(o.color ?? 0xffffff) } }; if (o.map) { uniforms.uMap = { value: o.map }; if (o.wave) uniforms.uWave = { value: o.map.offset }; }
   const mat = new THREE.ShaderMaterial({
     uniforms, vertexColors: !!o.vcol, transparent: !!o.clear, depthWrite: !o.clear, side: o.double ? THREE.DoubleSide : THREE.FrontSide,
     vertexShader: `${o.people ? RIG_GLSL : ''}

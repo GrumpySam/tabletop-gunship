@@ -5,17 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#15191c">
 <title>Phone check, Tabletop Gunship</title>
-<link rel="stylesheet" href="src/style.css?v=d57cbd5a">
+<link rel="stylesheet" href="src/style.css?v=2ed415e6">
 <!-- versions -->
-<meta name="version" content="008841">
+<meta name="version" content="7e9d8c">
 <script type="importmap">
 {
  "imports": {
-  "./src/check.js": "./src/check.js?v=09abfa5a",
+  "./src/check.js": "./src/check.js?v=2f200f1e",
   "./src/compass.js": "./src/compass.js?v=6665b1b5",
   "./src/framelog.js": "./src/framelog.js?v=a7eb7707",
-  "./src/launch.js": "./src/launch.js?v=455e5206",
-  "./src/main.js": "./src/main.js?v=f6ddfa7f",
+  "./src/launch.js": "./src/launch.js?v=f8739b04",
+  "./src/main.js": "./src/main.js?v=f5466d7e",
+  "./src/menu.js": "./src/menu.js?v=a1467301",
   "./src/net/feed.js": "./src/net/feed.js?v=208a7cba",
   "./src/net/link.js": "./src/net/link.js?v=9b785569",
   "./src/net/mirror.js": "./src/net/mirror.js?v=d68babad",
@@ -23,8 +24,9 @@
   "./src/net/probe.js": "./src/net/probe.js?v=c2c5e495",
   "./src/net/relay.js": "./src/net/relay.js?v=f8059398",
   "./src/net/session.js": "./src/net/session.js?v=ac43fa5c",
-  "./src/options.js": "./src/options.js?v=504afed2",
-  "./src/placement.js": "./src/placement.js?v=4cb25f41",
+  "./src/options.js": "./src/options.js?v=a45aaf33",
+  "./src/pictures.js": "./src/pictures.js?v=67ce724b",
+  "./src/placement.js": "./src/placement.js?v=46910aa3",
   "./src/recorder-path.js": "./src/recorder-path.js?v=4c5f2f15",
   "./src/recorder.js": "./src/recorder.js?v=48c01172",
   "./src/share.js": "./src/share.js?v=8d05996d",
@@ -38,23 +40,23 @@
   "./src/track/desktop.js": "./src/track/desktop.js?v=a3d8ffde",
   "./src/track/glide.js": "./src/track/glide.js?v=12e59f33",
   "./src/track/hold.js": "./src/track/hold.js?v=d376841d",
-  "./src/track/scan.js": "./src/track/scan.js?v=34f9c144",
+  "./src/track/scan.js": "./src/track/scan.js?v=9b8b67d3",
   "./src/track/smooth.js": "./src/track/smooth.js?v=521dae21",
   "./src/track/viewer.js": "./src/track/viewer.js?v=9f5dd2d7",
   "./src/track/webxr.js": "./src/track/webxr.js?v=edbd66d4",
   "./src/tuning.js": "./src/tuning.js?v=b9ecdd13",
-  "./src/turned.js": "./src/turned.js?v=6938a58c",
-  "./src/view/audio.js": "./src/view/audio.js?v=716fbe1e",
+  "./src/turned.js": "./src/turned.js?v=49652be6",
+  "./src/view/audio.js": "./src/view/audio.js?v=3b354e21",
   "./src/view/between.js": "./src/view/between.js?v=b76d5080",
-  "./src/view/models.js": "./src/view/models.js?v=e1aaff40",
+  "./src/view/models.js": "./src/view/models.js?v=c381a4cf",
   "./src/view/noise.js": "./src/view/noise.js?v=022da0d1",
-  "./src/view/paint.js": "./src/view/paint.js?v=7ffd8e63",
-  "./src/view/plants.js": "./src/view/plants.js?v=36d9d763",
-  "./src/view/puffs.js": "./src/view/puffs.js?v=c3ecd84f",
+  "./src/view/paint.js": "./src/view/paint.js?v=aa34f21a",
+  "./src/view/plants.js": "./src/view/plants.js?v=61b11208",
+  "./src/view/puffs.js": "./src/view/puffs.js?v=8974effd",
   "./src/view/quality.js": "./src/view/quality.js?v=73da0f7a",
   "./src/view/rig.js": "./src/view/rig.js?v=730a78bc",
-  "./src/view/sight.js": "./src/view/sight.js?v=a10dc44a",
-  "./src/view/stage.js": "./src/view/stage.js?v=8730f4ed",
+  "./src/view/sight.js": "./src/view/sight.js?v=6572ca58",
+  "./src/view/stage.js": "./src/view/stage.js?v=d9ce77dc",
   "./vendor/three.core.js": "./vendor/three.core.js?v=d1b39908",
   "./vendor/three.module.js": "./vendor/three.module.js?v=39285d39",
   "./vendor/trystero.js": "./vendor/trystero.js?v=03b10b80"
@@ -66,34 +68,32 @@
 <body>
 <div id="app">
   <canvas id="view"></canvas>
-  <main id="home" class="screen">
-    <div class="sheet">
-      <h1>Phone check</h1>
-      <p class="lede">Tests AR on this phone, and a direct link to a second phone. Link first, then start AR, so both are measured together.</p>
-      <button id="open" class="primary" hidden>Open in the AR viewer</button>
-      <p id="note" class="note" role="status"></p>
-      <section><h2>1. Link two phones</h2>
+  <main id="home" class="screen page">
+    <header><a class="button back" href="./?page=dev">Back</a><h1>Phone check</h1></header>
+    <p class="lede">Tests AR on this phone, and a direct link to a second phone. Link first, then start AR, so both are measured together.</p>
+    <button id="open" class="primary" hidden>Open in the AR viewer</button>
+    <p id="note" class="note" role="status"></p>
+    <div class="groups">
+      <section class="group"><h2>1. Link two phones</h2>
         <p class="note">Open this page on both phones and enter the same four digits. Public relays introduce the phones, and carry the test messages if the phones cannot reach each other directly. The relays see your internet address.</p>
-        <label class="field"><span>Code</span><input id="code" inputmode="numeric" maxlength="4" autocomplete="off"></label>
-        <button id="link">Link</button>
+        <div class="field"><label for="code">Code</label><input id="code" inputmode="numeric" maxlength="4" autocomplete="off"><button id="link">Link</button></div>
         <button id="invite" hidden>Send this page to the other phone</button>
         <p id="link-note" role="status">Not linked</p>
       </section>
-      <section><h2>2. AR on this phone</h2>
+      <section class="group"><h2>2. AR on this phone</h2>
         <p class="note">Find a table, set the marker on it, then walk around it for half a minute with the phone sideways.</p>
         <button id="ar" disabled>Checking for AR</button>
       </section>
-      <section><h2>3. Send the result</h2><button id="report">Share the report</button></section>
-      <p class="note"><a href="./">Back to the game</a></p>
+      <section class="group"><h2>3. Send the result</h2><button id="report">Share the report</button></section>
     </div>
   </main>
   <div id="live" class="screen pass" hidden>
     <div class="cross small"></div>
-    <div class="tip" id="tip" role="status"></div>
+    <div class="chip" id="tip" role="status"></div>
     <pre id="stats"></pre>
-    <div class="dock"><div class="row"><button id="stop">Finish</button><button id="set" class="primary">Set the marker</button></div></div>
+    <button id="stop" class="pad left">Finish</button><button id="set" class="pad right primary">Set the marker</button>
   </div>
 </div>
-<script type="module" src="src/check.js?v=09abfa5a"></script>
+<script type="module" src="src/check.js?v=2f200f1e"></script>
 </body>
 </html>

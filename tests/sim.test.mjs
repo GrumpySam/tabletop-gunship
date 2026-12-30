@@ -253,9 +253,9 @@ test('the play area can be raised above the surface it was marked on', async () 
 test('plants stay cheap and closed, and crops grow clear of roads and everything standing', async () => {
   const { PLANTS, crops } = await import('../src/view/plants.js'), { CROPS } = await import('../src/sim/crops.js'), { roadDist, ROAD } = await import('../src/sim/level.js');
   const outward = (g) => { const p = g.attributes.position.array, N = g.attributes.normal.array, I = g.index.array; for (let t = 0; t < I.length; t += 3) { const [a, b, c] = [0, 1, 2].map((k) => I[t + k] * 3), u = [0, 1, 2].map((k) => p[b + k] - p[a + k]), v = [0, 1, 2].map((k) => p[c + k] - p[a + k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; if (n.reduce((s, x, k) => s + x * (N[a + k] + N[b + k] + N[c + k]), 0) <= 0) return false; } return true; };
-  for (const [name, make] of Object.entries(PLANTS)) { const g = make(true); assert.ok(g.index.count / 3 <= 70, name + ' has too many triangles'); assert.ok(outward(g), name + ' has a face inside out'); }
+  for (const [name, make] of Object.entries(PLANTS)) { const g = make(); assert.ok(g.index.count / 3 <= 70, name + ' has too many triangles'); assert.ok(outward(g), name + ' has a face inside out'); }
   for (const m of Object.keys(MISSIONS)) for (let seed = 1; seed <= 4; seed++) {
-    const L = makeLevel(m, seed); assert.ok(L.rows.length > 80, 'hardly any crops'); let tris = 0; for (const { geo } of crops(L.rows, true, { tile: 100, height: () => 0 })) tris += geo.index.count / 3; assert.ok(tris < 20000, 'crops cost ' + tris);
+    const L = makeLevel(m, seed); assert.ok(L.rows.length > 80, 'hardly any crops'); let tris = 0; for (const { geo } of crops(L.rows, { tile: 100, height: () => 0 })) tris += geo.index.count / 3; assert.ok(tris < 20000, 'crops cost ' + tris);
     for (const { a, b } of L.rows) for (let t = 0; t <= 1; t += 0.1) { const x = a[0] + (b[0] - a[0]) * t, z = a[1] + (b[1] - a[1]) * t; assert.ok(roadDist(x, z) > ROAD / 2 + 1, 'crop on a road'); for (const h of L.buildings) assert.ok(Math.hypot(h.x - x, h.z - z) > Math.min(h.hw, h.hd), 'crop in a house'); }
   }
   assert.ok(CROPS.grain.high > CROPS.roots.high);
