@@ -24,7 +24,7 @@ You need Chrome on a phone that supports [Google Play Services for AR](https://d
 
 AR needs `https` or `localhost`, so opening the computer's network address on the phone will not work.
 
-Then tap **Start in AR**, turn the phone sideways, and move it slowly over the surface until a marker appears. Set two corners along one edge, then the depth. **Use 1 m square** skips the corners. If you marked the floor, **Table height** lifts the battlefield 75 cm above it, and the **Raise** buttons adjust it in 5 cm steps (hold to keep going).
+Then tap **Start in AR**, turn the phone sideways, and follow the short room scan, which helps the phone hold the battlefield steady. You can skip it. Set two corners along one edge, then the depth. **Use 1 m square** skips the corners. If you marked the floor, pick a height for the battlefield: tap **Coffee table**, **Table** or **Counter**, or drag the slider to any height up to 1.4 m.
 
 ## Controls
 

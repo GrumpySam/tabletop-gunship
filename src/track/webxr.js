@@ -3,10 +3,11 @@
 import * as THREE from '../../vendor/three.module.js';
 import { Clock } from './clock.js';
 import { Glide } from './glide.js';
+import { Hold } from './hold.js';
 const EVERY = 10; // milliseconds: a 120 Hz screen is drawn at 60, a 90 Hz one at 90
 export class WebXRTracker {
   static async supported() { try { return !!(await navigator.xr?.isSessionSupported('immersive-ar')); } catch { return false; } }
-  constructor(renderer, scene, camera, overlay) { Object.assign(this, { renderer, scene, camera, overlay }); this.kind = 'ar'; this.last = null; this.hitM = new THREE.Matrix4(); this.pose = new THREE.Matrix4(); this.glide = new Glide(); this.direct = false; this.smooth = null; }
+  constructor(renderer, scene, camera, overlay) { Object.assign(this, { renderer, scene, camera, overlay }); this.kind = 'ar'; this.last = null; this.hitM = new THREE.Matrix4(); this.pose = new THREE.Matrix4(); this.glide = new Glide(); this.hold = new Hold(); this.asked = 0; this.direct = false; this.smooth = null; }
   // Draw at the screen's own rate, on the page's canvas, instead of with each AR update. Only for when the gunsight covers the screen.
   setDirect(on) { if (on === this.direct) return; this.direct = on; } // the canvas is covered or uncovered once the other way has drawn, so nothing flashes
   cover(on) { const c = this.renderer.domElement; if (this.covered === on) return; this.covered = on; if (c) c.style.visibility = on ? 'visible' : 'hidden'; }
@@ -25,10 +26,10 @@ export class WebXRTracker {
       await xr.setSession(session); this.cover(false);
       this.source = await session.requestHitTestSource({ space: await session.requestReferenceSpace('viewer') });
     } catch (e) { await session.end().catch(() => {}); throw e; }
-    const clock = this.clock = new Clock(); let good = -1e9, refreshed = null, updated = null, drawn = -1e9; const P = new THREE.Vector3(), R = new THREE.Quaternion(), one = new THREE.Vector3(), M = new THREE.Matrix4();
+    const clock = this.clock = new Clock(); let good = -1e9, refreshed = null, updated = null, drawn = -1e9; const P = new THREE.Vector3(), R = new THREE.Quaternion(), one = new THREE.Vector3(), pinP = new THREE.Vector3(), pinR = new THREE.Quaternion(), M = new THREE.Matrix4();
     const refresh = (stamp) => { // stamp: the screen's own time for this refresh, steadier than the moment the call arrives
       const now = performance.now(); if (!this.direct) { if (refreshed !== null) this.smooth?.screen((now - refreshed) / 1000); refreshed = now; return; }
-      if (stamp - drawn < EVERY) return; drawn = stamp; if (refreshed !== null) this.smooth?.screen((now - refreshed) / 1000); refreshed = now;
+      this.missed = 0; if (stamp - drawn < EVERY) return; drawn = stamp; if (refreshed !== null) this.smooth?.screen((now - refreshed) / 1000); refreshed = now;
       if (this.glide.at === null) return; this.glide.get(now / 1000, P, R); this.place(P, R); const dt = clock.tick(); onFrame(dt); if (!this.direct) return; // onFrame may have switched back
       const was = this.renderer.getRenderTarget(); xr.enabled = false; try { this.fit(); this.renderer.setRenderTarget(null); this.renderer.render(this.scene, this.camera); } finally { xr.enabled = true; this.renderer.setRenderTarget(was); } this.cover(true);
     };
@@ -37,16 +38,22 @@ export class WebXRTracker {
       // the time they used up was lost, and the whole game ran in slow motion.
       if (!frame) return refresh(t);
       const now = performance.now(); if (updated !== null) this.smooth?.ar((now - updated) / 1000); updated = now;
-      if (this.direct && clock.last !== null && now - clock.last > 400) { this.setDirect(false); this.smooth?.go('off', 'the page stopped refreshing'); } // AR takes over
+      // Only when AR keeps updating and the page does not. After one long hitch both have waited, and the page is about to catch up.
+      this.missed = this.direct ? (this.missed ?? 0) + 1 : 0; if (this.missed > 8 && clock.last !== null && now - clock.last > 400) { this.setDirect(false); this.smooth?.go('off', 'the page stopped refreshing'); } // AR takes over
       const direct = this.direct, dt = direct ? 0 : clock.tick(t);
       const ref = xr.getReferenceSpace(), pose = frame.getViewerPose(ref);
       if (pose && !pose.emulatedPosition) good = now; const tracked = !!pose && now - good < 400 && session.visibilityState === 'visible'; // a frame or two without a fix should not stop the game
-      if (pose) { M.fromArray(pose.transform.matrix).decompose(P, R, one); this.glide.add(P, R, now / 1000); }
+      if (pose) {
+        M.fromArray(pose.transform.matrix).decompose(P, R, one);
+        // The pin and the phone are read from the same update, so a correction to both can be told from a jump of one.
+        const ap = tracked && !pose.emulatedPosition && this.xrAnchor && frame.trackedAnchors?.has(this.xrAnchor) ? frame.getPose(this.xrAnchor.anchorSpace, ref) : null; let together = false;
+        if (ap) { M.fromArray(ap.transform.matrix).decompose(pinP, pinR, one); together = this.hold.add(pinP, pinR, P, R, now / 1000); }
+        this.glide.add(P, R, now / 1000, together);
+      }
       if (pose && !direct) { this.camera.matrixAutoUpdate = false; this.camera.matrix.fromArray(pose.transform.matrix); this.camera.matrix.decompose(this.camera.position, this.camera.quaternion, this.camera.scale); this.camera.matrixWorld.copy(this.camera.matrix); }
       this.result = this.source ? frame.getHitTestResults(this.source)[0] ?? null : null; const hp = this.result?.getPose(ref);
       this.point = null; if (hp) { this.hitM.fromArray(hp.transform.matrix); if (this.hitM.elements[5] > 0.9) this.point = new THREE.Vector3().setFromMatrixPosition(this.hitM); }
       if (this.pending) { const go = this.pending; this.pending = null; go(frame, ref); }
-      if (this.xrAnchor) { const ap = frame.trackedAnchors?.has(this.xrAnchor) ? frame.getPose(this.xrAnchor.anchorSpace, ref) : null; this.anchorM = ap ? this.pose.fromArray(ap.transform.matrix) : null; }
       onPose({ tracked }); if (direct) return; onFrame(dt); this.renderer.render(this.scene, this.camera); this.cover(false);
     });
   }
@@ -56,10 +63,12 @@ export class WebXRTracker {
   hit() { return this.point?.clone() ?? null; }
   // Pins a pose to the real world so ARCore can correct drift.
   anchor(position, quaternion) {
-    this.xrAnchor?.delete?.(); this.xrAnchor = null; this.anchorM = null;
+    this.unpin(); const mine = this.asked;
     if (typeof XRFrame === 'undefined' || !XRFrame.prototype.createAnchor) return Promise.resolve(null);
-    return new Promise((resolve) => { this.pending = (frame, ref) => { if (!frame.createAnchor) return resolve(null); frame.createAnchor(new XRRigidTransform({ x: position.x, y: position.y, z: position.z }, { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w }), ref).then((a) => { this.xrAnchor = a; resolve(a); }, () => resolve(null)); }; });
+    return new Promise((resolve) => { this.pending = (frame, ref) => { if (!frame.createAnchor) return resolve(null); frame.createAnchor(new XRRigidTransform({ x: position.x, y: position.y, z: position.z }, { x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w }), ref).then((a) => { if (mine !== this.asked) { a.delete?.(); return resolve(null); } this.xrAnchor = a; resolve(a); }, () => resolve(null)); }; });
   }
-  anchorPose() { return this.xrAnchor ? this.anchorM : null; }
+  unpin() { this.asked++; this.pending = null; this.xrAnchor?.delete?.(); this.xrAnchor = null; this.hold.reset(); }
+  // Where the pinned pose is now: { pos, quat }, always upright.
+  anchorPose() { return this.xrAnchor && this.hold.at !== null ? this.hold.get(performance.now() / 1000) : null; }
   async stop() { this.source?.cancel?.(); this.xrAnchor?.delete?.(); this.xrAnchor = null; await this.session?.end().catch(() => {}); }
 }

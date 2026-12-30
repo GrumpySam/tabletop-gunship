@@ -163,6 +163,8 @@ test('the smoother view is kept only by phones that keep up, and given up when t
   assert.deepEqual(play({ ar: 30, screen: 60, after: 60, work: 14 }), ['off', 'off'], 'old and busy: never tries');
   assert.deepEqual(play({ ar: 30, screen: 30, after: 30 }), ['off', 'off'], 'screen gives nothing extra'); assert.deepEqual(play({ ar: 60, screen: 60, after: 60 }), ['off', 'off'], 'already smooth');
   assert.deepEqual(play({ ar: 30, screen: 60, after: (t) => (t < 15 ? 60 : 30) }, 40), ['off', 'try,on,off'], 'gets hot and slows down'); assert.equal(play({ ar: 30, screen: 60, after: (t) => (t > 15 && t < 17 ? 30 : 60) }, 40)[0], 'on', 'a short dip is forgiven');
+  // A Pixel 10 was refused because loading took a second at the start, which made 4 ms of work look like 43 ms on average.
+  for (const at of [0, 1, 50, 60]) { const s = new Smooth('auto'); for (let i = 0; i < 400; i++) { const hitch = i === at, dt = hitch ? 1.1 : s.direct ? 1 / 60 : 1 / 30; s.ar(hitch ? 1.1 : 1 / 30); s.screen(hitch ? 1.1 : 1 / 60); s.step(dt, hitch ? 1050 : 4); } assert.equal(s.state, 'on', `hitch at frame ${at}: ${s.why}`); }
   assert.equal(play({ ar: 30, screen: 60, after: 60, failed: true })[0], 'off'); assert.equal(play({ ar: 30, screen: 60, after: 20, want: 'on' })[0], 'on'); assert.equal(play({ ar: 30, screen: 60, after: 60, want: 'off' })[0], 'off');
 });
 test('movement filled in between AR updates is much steadier than waiting for the next one', async () => {
@@ -177,6 +179,7 @@ test('drawing at the screen rate keeps real time, and AR takes over if the page 
   try { let sum = 0, n = 0; const tr = new WebXRTracker({ xr, domElement: canvas, setAnimationLoop: (f) => { loop = f; }, render() {}, getRenderTarget: () => null, setRenderTarget() {} }, {}, new T.PerspectiveCamera(), { addEventListener() {}, removeEventListener() {} }); await tr.start({ onFrame: (dt) => { sum += dt; n++; }, onPose() {}, onEnd() {} }); tr.smooth = new Smooth('on');
     const frame = { getViewerPose: () => ({ transform: { matrix: new T.Matrix4().elements } }) }, run = (secs, screen) => { const end = t + secs * 1000; for (let i = 0; t < end; i++) { t += 1000 / 60; if (i % 2 === 0) loop(t, frame); if (screen) loop(t); } };
     run(2, true); assert.equal(canvas.style.visibility, 'hidden'); n = 0; tr.setDirect(true); run(5, true); assert.ok(n > 290 && n < 310, `${n} pictures in 5 s`); assert.equal(canvas.style.visibility, 'visible'); assert.ok(Math.abs(sum * 1000 / t - 1) < 0.02, `${sum * 1000 / t}`);
+    t += 1200; loop(t, frame); assert.equal(tr.direct, true, 'one long hitch is not a stop'); run(1, true); assert.equal(tr.direct, true);
     n = 0; run(2, false); assert.equal(tr.direct, false); assert.ok(n > 40); assert.equal(canvas.style.visibility, 'hidden'); assert.equal(xr.enabled, true);
   } finally { performance.now = real; Object.defineProperty(globalThis, 'navigator', nav); }
 });
@@ -198,6 +201,29 @@ test('the squad gets off, moves and boards one at a time, in uneven places', () 
 });
 test('the pilot is freed at the truck, stays with the squad, and firing at the truck first brings a warning', () => {
   const s = new Sim({ seed: 2, tuning: TUNING, options: defaults() }); let far = 0, warned = 0; while (!s.outcome) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(s.phase === 'objective' ? down(s, 12, 9, 'rockets', Math.floor(s.time * 4) % 2 === 0) : null); for (const e of s.drain()) if (e.type === 'careful') warned++; if (s.phase === 'insert' || s.phase === 'move1' || s.phase === 'objective') assert.equal(s.pilot, null); else if (!s.pilot.aboard) far = Math.max(far, Math.min(...s.squad.map((m) => Math.hypot(m.x - s.pilot.x, m.z - s.pilot.z)))); } assert.ok(warned >= 1 && warned <= 3, `${warned}`); assert.ok(far < 14, `${far} m from anyone`);
+});
+test('the play area stays steady when the phone corrects its map, and never jumps or tilts', async () => {
+  const { Hold } = await import('../src/track/hold.js'), T = await import('../vendor/three.module.js'), up = new T.Vector3(0, 1, 0), tilt = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), 0.05);
+  // The phone sways by hand. fix(t): how the phone's map is shifted. both: whether phone and pin are corrected together.
+  const run = (fix, both, secs = 12) => { const h = new Hold(); let was = null, step = 0, end = 0, next = 0, s; for (let i = 0; i < secs * 60; i++) { const t = i / 60, sway = new T.Vector3(0.04 * Math.sin(t * 2.1), 1.5 + 0.02 * Math.sin(t * 3.3), 0.8 + 0.03 * Math.sin(t * 1.7)), look = new T.Quaternion().setFromAxisAngle(up, 0.2 * Math.sin(t * 1.3)); if (t >= next) s = fix(t); // the map only changes with an AR update
+    const turn = new T.Quaternion().setFromAxisAngle(up, s.yaw), move = (v) => v.clone().applyQuaternion(turn).add(s.pos), pin = move(new T.Vector3(0, 0, -0.3)), cam = both ? move(sway) : sway, camQ = both ? turn.clone().multiply(look) : look;
+    if (t >= next) { h.add(pin, turn.clone().multiply(tilt), cam, camQ, t); next += 1 / 30; } const g = h.get(t), inv = both ? turn.clone().invert() : new T.Quaternion(), seen = both ? g.pos.clone().sub(s.pos).applyQuaternion(inv) : g.pos.clone(); assert.ok(Math.abs(g.quat.x) + Math.abs(g.quat.z) < 1e-9, 'stays level');
+    if (was) step = Math.max(step, Math.abs(seen.y - was.y)); was = seen; end = seen.distanceTo(new T.Vector3(0, 0, -0.3)); } return { step, end, worst: h.worst }; };
+  const jump = (y, yaw = 0) => (t) => ({ pos: new T.Vector3(t > 4 ? y / 2 : 0, t > 4 ? y : 0, 0), yaw: t > 4 ? yaw : 0 });
+  const calm = run(() => ({ pos: new T.Vector3(), yaw: 0 }), false); assert.ok(calm.step < 1e-9 && calm.end < 1e-9);
+  const together = run(jump(0.12, 0.06), true); console.log('steady together', together); assert.ok(together.step < 0.006, 'nothing seems to move'); assert.ok(together.end < 0.01);
+  const alone = run(jump(0.1), false); console.log('steady alone', alone); assert.ok(alone.step < 0.0006, 'glides at 2.5 cm a second'); assert.ok(alone.end > 0.1, 'and gets there'); assert.ok(alone.worst > 0.1);
+  const creep = run((t) => ({ pos: new T.Vector3(0, 0.004 * t, 0), yaw: 0 }), true); console.log('steady creep', creep); assert.ok(creep.end < 0.01, 'slow corrections leave no gap');
+});
+test('the room scan needs several directions, some movement and a settled height', async () => {
+  const { Scan } = await import('../src/track/scan.js'), go = (o) => { const s = new Scan(); let n = 0; for (; n < 900 && !s.done; n++) { const t = n / 30, a = o.turn * Math.sin(t * 0.7); s.add({ x: o.walk * Math.sin(t * 0.5), y: 1.4, z: 0.5 }, new Vec(Math.sin(a) * 0.7, -0.7, -Math.cos(a) * 0.7), { x: Math.sin(a) * 1.4, y: -0.01 * Math.sin(t) + (o.rough ? 0.05 * (n % 2) : 0), z: -Math.cos(a) * 1.4 + t * 0.03 }); } return [s.done, n / 30]; }; function Vec(x, y, z) { Object.assign(this, { x, y, z }); }
+  const good = go({ turn: 1.3, walk: 0.4 }); console.log('steady scan', good); assert.ok(good[0] && good[1] > 2 && good[1] < 14); assert.equal(go({ turn: 0, walk: 0.4 })[0], false); assert.equal(go({ turn: 1.3, walk: 0 })[0], false); assert.equal(go({ turn: 1.3, walk: 0.4, rough: true })[0], false);
+});
+test('a marked rectangle follows the pin while it is being set', async () => {
+  const { Placement } = await import('../src/placement.js'), T = await import('../vendor/three.module.js'), p = new Placement(new T.Scene()), cam = { position: new T.Vector3(0, 1.5, 1) }, q = new T.Quaternion(), at = (x, z, y = 0) => new T.Vector3(x, y, z);
+  for (const y of [0, 0.004, -0.003, 0.03, 0.002, 0.001]) p.update(at(-0.5, -0.5, y), cam); p.set(); assert.ok(Math.abs(p.a.y) < 0.004, 'one odd reading does not set the height'); p.follow({ pos: at(-0.5, -0.5), quat: q });
+  p.update(at(0.5, -0.5), cam); p.set(); p.update(at(0, 0.3), cam); p.set(); assert.equal(p.step, 'adjust'); p.raise(0.75); const before = p.surface(); p.follow({ pos: at(-0.4, -0.5, 0.05), quat: q }); const after = p.surface(); assert.ok(Math.abs(after.position.y - before.position.y - 0.05) < 1e-6 && Math.abs(after.position.x - before.position.x - 0.1) < 1e-6); assert.equal(p.lift, 0.75);
+  p.back(); p.back(); p.back(); assert.equal(p.step, 'a'); assert.equal(p.root.position.length(), 0);
 });
 test('the play area can be raised above the surface it was marked on', async () => {
   const { Placement, TABLE, LIMIT } = await import('../src/placement.js'), THREE = await import('../vendor/three.module.js'), p = new Placement(new THREE.Scene()), cam = { position: new THREE.Vector3(0, 1.5, 1) };

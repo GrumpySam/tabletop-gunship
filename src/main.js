@@ -7,7 +7,8 @@ import { Audio } from './view/audio.js';
 import { Sight } from './view/sight.js';
 import { Quality } from './view/quality.js';
 import { loadModels } from './view/models.js';
-import { Placement, TABLE } from './placement.js';
+import { Placement, HEIGHTS } from './placement.js';
+import { Scan } from './track/scan.js';
 import { Recorder } from './recorder.js';
 import { FrameLog } from './framelog.js';
 import { DesktopTracker } from './track/desktop.js';
@@ -72,24 +73,29 @@ function goHome() { clear(); audio.stop(); g.mode = 'home'; g.paused = false; $(
 async function quit() { const t = tracker; if (!t) return goHome(); await t.stop(); if (tracker) goHome(); }
 
 // ---------- Placing the play area ----------
-function startPlacing() { clear(); g.anchored = false; g.mode = 'place'; g.paused = false; tracker.seek?.(); show('place'); placement = new Placement(scene); if (tracker.room) tracker.room.visible = true; placeUi(); }
+function startPlacing() { clear(); g.anchored = false; g.mode = 'place'; g.paused = false; tracker.seek?.(); show('place'); tracker.unpin?.(); placement = new Placement(scene); if (tracker.kind === 'ar' && !tracker.scanned) placement.scan = new Scan(); if (tracker.room) tracker.room.visible = true; placeUi(); }
 function placeUi() {
-  const p = placement, done = p.step === 'adjust';
-  $('sizer').hidden = !done; $('place-quick').hidden = p.step !== 'a'; $('place-set').textContent = done ? 'Start' : 'Set corner';
-  $('place-table').hidden = !done; $('place-table').textContent = p.lift ? 'Surface height' : 'Table height'; $('size-y').textContent = p.lift ? `+${p.lift.toFixed(2)} m` : '0 m';
+  const p = placement, done = p.step === 'adjust', scan = !!p.scan;
+  $('sizer').hidden = !done; $('place-quick').hidden = p.step !== 'a' || scan; $('place-set').textContent = scan ? 'Skip scan' : done ? 'Start' : 'Set corner'; $('scan').hidden = !scan;
+  $('size-y').textContent = `${Math.round(p.lift * 100)} cm`; if (document.activeElement !== $('height') || Number($('height').value) !== Math.round(p.lift * 100)) $('height').value = Math.round(p.lift * 100);
+  for (const b of $('heights').children) b.classList.toggle('on', Math.abs(b.dataset.lift - p.lift) < 0.005);
   $('size-x').textContent = `${p.size.x.toFixed(2)} m`; $('size-z').textContent = `${p.size.z.toFixed(2)} m`;
 }
 function placeTip() {
   const p = placement, seen = !!p.point;
-  $('place-tip').textContent = p.step === 'adjust' ? 'Check the size, raise it if you like, clear the space around you, then start.' : !seen ? 'Move the phone slowly over the table or floor until a marker appears.'
+  if (p.scan) { text('place-tip', p.scan.tip); $('scan').firstElementChild.style.transform = `scaleX(${p.scan.part.toFixed(2)})`; $('place-set').disabled = false; return; }
+  $('place-tip').textContent = p.step === 'adjust' ? 'Pick a height, check the size and clear the space around you, then start.' : !seen ? 'Move the phone slowly over the table or floor until a marker appears.'
     : { a: 'Aim at one corner of the play area and set it.', b: `Aim along the edge to the next corner. ${p.size.x.toFixed(2)} m`, c: `Aim across to set the depth. ${p.size.x.toFixed(2)} × ${p.size.z.toFixed(2)} m` }[p.step];
   $('place-set').disabled = p.step !== 'adjust' && !(seen && p.valid); $('place-quick').disabled = !seen;
 }
-$('place-set').onclick = async () => { if (placement.step !== 'adjust') { placement.set(); return placeUi(); } if (!g.locking) { g.locking = true; try { await lockArea(); } finally { g.locking = false; } } };
-$('place-quick').onclick = () => { placement.quick(camera); placeUi(); };
-$('place-back').onclick = () => { if (placement.step === 'a') quit(); else { placement.back(); placeUi(); } };
+$('place-set').onclick = async () => { if (placement.scan) { placement.scan = null; return placeUi(); } if (placement.step !== 'adjust') { const first = placement.step === 'a'; placement.set(); if (first) pinPlacing(); return placeUi(); } if (!g.locking) { g.locking = true; try { await lockArea(); } finally { g.locking = false; } } };
+$('place-quick').onclick = () => { placement.quick(); pinPlacing(); placeUi(); };
+// Pinned from the first corner on, so the rectangle stays put while the rest is being set.
+function pinPlacing() { if (placement.step === 'a') return; const s = placement.a ? { position: placement.a, quaternion: camera.quaternion.clone().identity() } : placement.surface(); tracker.anchor(s.position, s.quaternion); }
+$('place-back').onclick = () => { if (placement.step === 'a') quit(); else { placement.back(); if (placement.step === 'a') tracker.unpin?.(); placeUi(); } };
 function raise(to) { const was = placement.lift; placement.raise(to); tracker.follow?.(placement.lift - was); placeUi(); }
-$('place-table').onclick = () => raise(placement.lift ? 0 : TABLE);
+for (const [name, lift] of HEIGHTS) { const b = document.createElement('button'); b.textContent = name; b.dataset.lift = lift; b.onclick = () => raise(lift); $('heights').append(b); }
+$('height').oninput = () => raise(Number($('height').value) / 100);
 // Tap for one step, hold to keep going.
 for (const b of document.querySelectorAll('[data-size]')) {
   const [a, d] = b.dataset.size.split(','), go = () => { if (placement?.step !== 'adjust') return stop(); if (a === 'y') raise(placement.lift + Number(d)); else { placement.resize(a, Number(d)); placeUi(); } }; let t = 0; const stop = () => { clearTimeout(t); t = 0; };
@@ -99,8 +105,7 @@ for (const b of document.querySelectorAll('[data-size]')) {
 
 async function lockArea() {
   // The anchor stays on the real surface, where tracking is firm. The battlefield is drawn lift metres above it.
-  const { position, quaternion } = placement.group, size = { ...placement.size }, lift = placement.lift;
-  g.area = { position: position.clone().setY(position.y - lift), quaternion: quaternion.clone(), size, lift };
+  g.area = { ...placement.surface(), size: { ...placement.size }, lift: placement.lift };
   const anchored = await tracker.anchor(g.area.position, g.area.quaternion);
   if (!tracker) return; g.anchored = !!anchored; launch();
 }
@@ -153,7 +158,7 @@ const para = (t) => { const p = document.createElement('p'); p.textContent = t; 
 // The report stays on this device until the player copies it.
 function perfReport() {
   const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), chip = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), model = navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? 'unknown', chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '?';
-  const report = log.report([['Mode', tracker?.kind === 'ar' ? 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m`]]);
+  const report = log.report([['Mode', tracker?.kind === 'ar' ? 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m, raised ${Math.round((g.area?.lift ?? 0) * 100)} cm`], ...(tracker?.hold ? [['Steadiness', `${g.anchored ? 'pinned to the room' : 'NOT pinned'}, room scan ${tracker.scanned ? 'finished' : 'skipped'}, largest jump smoothed ${Math.round(tracker.hold.worst * 100)} cm`]] : [])]);
   store.set('gunship.report', report); return report;
 }
 // Android hides the model from the ordinary browser name, but hands it over when asked.
@@ -244,11 +249,13 @@ function frame(dt) {
   const began = performance.now(); let ran = false;
   g.time = (g.time ?? 0) + dt; if (g.time > sayUntil) $('callout').classList.remove('on');
   const turn = !upright && portrait.matches; if ($('turn').hidden === turn) $('turn').hidden = !turn;
-  const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) { ap.decompose(root.position, root.quaternion, new THREE.Vector3()); root.position.y += g.area.lift; }
+  const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) { root.position.copy(ap.pos); root.quaternion.copy(ap.quat); root.position.y += g.area.lift; }
   org.setFromMatrixPosition(camera.matrixWorld); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld);
   if (sight) { sight.track(dt, camera, g.mode === 'play' ? TUNING.weapons[g.weapon].zoom : 1, TUNING.aim); org.copy(sight.pos); fwd.set(0, 0, -1).applyQuaternion(sight.quat); tracker.gain = 1 / sight.zoom; }
   if (stage && sight) { const e = camera.projectionMatrix.elements; stage.look(sight.pos, sight.quat, Math.hypot(1 / e[0], 1 / e[5]) / sight.zoom, sight.target.height > 8 ? sight.target.height : 500); }
-  if (g.mode === 'place') { placement.update(tracker.hit(), camera); placeTip(); }
+  if (g.mode === 'place') {
+    if (placement.scan && g.tracked) { const p = tracker.hit(); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld); if (placement.scan.add(camera.position, fwd, p)) { placement.scan = null; tracker.scanned = true; placeUi(); } }
+    placement.follow(ap); placement.update(tracker.hit(), camera); placeTip(); }
   if (g.mode === 'record') { if (g.tracked && !g.paused && recorder.update(dt, org, fwd)) { const ok = store.set('gunship.poses', recorder.data(tracker.kind)); g.mode = 'over'; modal(ok ? 'Recording saved' : 'Recording too large to save', [para(ok ? 'Quit to the first screen, then open Measure on this phone to download it.' : 'Free some browser storage and try again.')], [['Record again', launch], ['Quit', quit, true]]); } text('task', 'Follow the target'); text('detail', `${Math.ceil(60 - recorder.t)} s left`); }
   if (stage) {
     const running = g.mode === 'play' && !g.paused && g.tracked && $('turn').hidden;

@@ -12,8 +12,10 @@ export class Glide {
     const w = this.spin.length() * k; if (w > 1e-7) quat.setFromAxisAngle(this.v.copy(this.spin).normalize(), w).multiply(this.quat); else quat.copy(this.quat);
   }
   // A new AR update.
-  add(pos, quat, t) {
+  // together: the room was corrected along with the phone, so follow at once and keep the speed.
+  add(pos, quat, t, together = false) {
     const gap = this.at === null ? Infinity : t - this.at; if (gap <= 0) return;
+    if (together && gap <= 0.2) { this.pos.copy(pos); this.quat.copy(quat); this.offP.set(0, 0, 0); this.offQ.identity(); this.at = t; return; }
     if (gap > 0.2) { this.pos.copy(pos); this.quat.copy(quat); this.vel.set(0, 0, 0); this.spin.set(0, 0, 0); this.offP.set(0, 0, 0); this.offQ.identity(); this.at = t; return; }
     this.get(t, this.a, this.b); this.every += (gap - this.every) * 0.1; const dt = Math.max(this.every, gap * 0.6);
     this.vel.lerp(this.v.copy(pos).sub(this.pos).divideScalar(dt), SMOOTH);
