@@ -36,3 +36,15 @@ Spread and blast sizes were tuned for play. No published figures were found: the
 The simulated gunner's hand shake is reduced by the square root of the zoom. That is an assumption, not a measurement.
 
 AR behaviour follows the [WebXR hit test](https://immersive-web.github.io/hit-test/) and [DOM overlay](https://immersive-web.github.io/dom-overlays/) specifications and [Google's WebXR requirements](https://developers.google.com/ar/develop/webxr/requirements).
+
+## Filling in phone movement between AR updates
+
+Many phones update AR 30 times a second while the screen refreshes at 60. Simulated hand-held aim (sway, tremor and quick turns, two minutes) compared ways to fill the gap. "Uneven" is the error in movement from one picture to the next, in degrees.
+
+| Method | Uneven | Off by |
+|---|---|---|
+| Hold the last position | 0.119 | 0.14 |
+| Show everything one update late | 0.045 | 0.23 |
+| Carry the movement on at 75% (used) | 0.045 | 0.09 to 0.11 |
+
+With a 40 ms camera delay the order was the same. The hand movement was synthetic, so this still needs a check on a real phone.

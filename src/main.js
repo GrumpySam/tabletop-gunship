@@ -12,6 +12,7 @@ import { Recorder } from './recorder.js';
 import { FrameLog } from './framelog.js';
 import { DesktopTracker } from './track/desktop.js';
 import { WebXRTracker } from './track/webxr.js';
+import { Smooth } from './track/smooth.js';
 import * as between from './view/between.js';
 
 const $ = (id) => document.getElementById(id);
@@ -33,7 +34,7 @@ function field(key) {
   const o = OPTIONS[key], label = document.createElement('label'), span = document.createElement('span'), sel = document.createElement('select');
   label.className = 'field'; span.textContent = o.label;
   for (const [v, t] of Object.entries(o.values)) sel.add(new Option(t, v, false, options[key] === v));
-  sel.onchange = () => { options[key] = sel.value; store.set('gunship.options', options); };
+  sel.dataset.option = key; sel.onchange = () => { options[key] = sel.value; store.set('gunship.options', options); };
   label.append(span, sel); return label;
 }
 for (const k in OPTIONS) $(OPTIONS[k].test ? 'opts-test' : 'opts-main').append(field(k));
@@ -64,7 +65,9 @@ $('save-record').onclick = () => {
   a.href = url; a.download = 'aim-recording.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
 };
 function show(id) { for (const s of ['home', 'place', 'hud', 'modal']) $(s).hidden = s !== id; g.trigger = g.tap = false; $('fire').classList.remove('down'); }
-function clear() { stage?.dispose(); stage = null; sight?.dispose(); sight = null; if (tracker) tracker.gain = 1; sim = null; recorder?.dispose(); recorder = null; placement?.dispose(); placement = null; }
+let smooth = null; // how the picture reaches the screen in AR
+function applySmooth() { tracker?.setDirect?.(!!smooth?.direct); }
+function clear() { smooth = null; if (tracker) { tracker.smooth = null; applySmooth(); } stage?.dispose(); stage = null; sight?.dispose(); sight = null; if (tracker) tracker.gain = 1; sim = null; recorder?.dispose(); recorder = null; placement?.dispose(); placement = null; }
 function goHome() { clear(); audio.stop(); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); savedPoses(); show('home'); }
 async function quit() { const t = tracker; if (!t) return goHome(); await t.stop(); if (tracker) goHome(); }
 
@@ -100,8 +103,16 @@ function launch() {
   sim = new Sim({ seed: Number(query.get('seed')) || (g.what === 'stress' ? 1 : 1 + Math.floor(Math.random() * 1e6)), tuning: TUNING, options: { ...options }, half });
   stage = new Stage(sim, { sizeX: size.x, sizeZ: size.z, metresPerMetre, options }); stage.root.position.copy(position); stage.root.quaternion.copy(quaternion); scene.add(stage.root);
   sight = new Sight(renderer, scene, options.look !== 'day', quality.now); stage.puffs.max = quality.now.puffs;
+  if (tracker.setDirect) startSmooth();
   if (tracker.room) tracker.room.visible = options.look !== 'full'; // in AR there is no virtual room to hide
   g.mode = 'play'; show('hud'); $('hud').classList.toggle('thermal', options.look !== 'day'); hudFor(true); say('Gunship, you are cleared in. Watch for our strobes.', 4);
+}
+
+// A phone that failed twice is not asked again for a week.
+function startSmooth() { const f = store.get('gunship.smooth'); smooth = tracker.smooth = new Smooth(options.smooth, f?.fails >= 2 && Date.now() - f.at < 6048e5); applySmooth(); }
+function smoothChanged(was) {
+  applySmooth(); if (was !== 'watch') quality.again(quality.start); log.note(`${smooth.direct ? 'smooth view' : 'drawn with AR'} at ${Math.round(sim.time)} s (${smooth.why})`);
+  if (smooth.state === 'on') store.set('gunship.smooth', null); else if (smooth.state === 'off' && was !== 'watch') store.set('gunship.smooth', { fails: (store.get('gunship.smooth')?.fails ?? 0) + 1, at: Date.now() });
 }
 
 // ---------- Controls ----------
@@ -133,7 +144,7 @@ const para = (t) => { const p = document.createElement('p'); p.textContent = t; 
 // The report stays on this device until the player copies it.
 function perfReport() {
   const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), chip = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), model = navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? 'unknown', chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '?';
-  const report = log.report([['Mode', tracker?.kind === 'ar' ? 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ['Device', phoneModel || model], ['Browser', `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m`]]);
+  const report = log.report([['Mode', tracker?.kind === 'ar' ? 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m`]]);
   store.set('gunship.report', report); return report;
 }
 // Android hides the model from the ordinary browser name, but hands it over when asked.
@@ -147,7 +158,7 @@ async function copyReport(button, text) {
 }
 const REPORT = phone ? 'Share performance report' : 'Copy performance report', reportButton = () => [REPORT, (e) => copyReport(e.currentTarget, perfReport())];
 $('last-report').onclick = (e) => copyReport(e.currentTarget, store.get('gunship.report'));
-function pause() { g.paused = true; setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], reportButton(), ['Restart mission', launch], ['Move the play area', startPlacing], ['Quit', quit]]); }
+function pause() { g.paused = true; setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], ...(smooth ? [[`Smoother view: turn ${smooth.direct ? 'off' : 'on'}`, () => { options.smooth = smooth.direct ? 'off' : 'on'; store.set('gunship.options', options); const box = document.querySelector('[data-option=smooth]'); if (box) box.value = options.smooth; startSmooth(); quality.again(quality.start); log.note(`smoother view turned ${options.smooth} by hand at ${Math.round(sim.time)} s`); resume(); }]] : []), reportButton(), ['Restart mission', launch], ['Move the play area', startPlacing], ['Quit', quit]]); }
 function resume() { g.paused = false; $('modal').hidden = true; }
 $('pause').onclick = pause;
 function finish() {
@@ -233,13 +244,14 @@ function frame(dt) {
     if (g.mode === 'play' && !g.tracked && !g.paused) { g.lost = (g.lost ?? 0) + dt; } if (g.mode === 'play' && !g.tracked) say('Tracking lost. Point at the play area.', 0.5, true);
     if (running) {
       ran = true; log.add(tracker.clock?.raw || dt, sim.enemies.length); g.acc = Math.min(0.1, g.acc + dt); g.real = (g.real ?? 0) + (tracker.clock?.raw ?? dt);
-      if (quality.add(tracker.clock?.raw || dt)) { log.note(`level ${quality.level} at ${Math.round(sim.time)} s`); sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
+      const was = smooth?.state; if (smooth?.step(tracker.clock.raw, (g.work ?? 0) + drawCost)) smoothChanged(was);
+      if (!smooth?.busy && quality.add(tracker.clock?.raw || dt)) { log.note(`level ${quality.level} at ${Math.round(sim.time)} s`); sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
       if (g.what === 'stress') stress();
       const ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; between.keep(sim); sim.step({ ...ray, trigger: g.trigger || g.tap, weapon: g.weapon }); g.tap = false; }
       between.show(sim, g.acc / DT, () => stage.update(dt)); events(); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
     } else between.show(sim, g.acc / DT, () => stage.update(0)); // paused: nothing moves, but what is in view still changes
   }
-  const drawing = performance.now(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
+  const drawing = performance.now(); g.work = drawing - began; if (!ran) smooth?.reset(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
   // When the sight covers the screen there is no need to draw the battlefield behind it as well.
   scene.matrixWorldAutoUpdate = true; if (stage) { stage.root.visible = true; const full = sight.draw(camera, [tracker?.room]); drawCost = performance.now() - drawing; stage.root.visible = !full; if (tracker?.room) tracker.room.visible = !full && options.look !== 'full'; scene.matrixWorldAutoUpdate = !full; } // the picture hides everything else, so nothing else needs working out
   if ($('debug').checked && g.time >= (g.statsAt ?? 0)) { g.statsAt = g.time + 0.25; $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}${sight ? `\npicture ${sight.target.width}x${sight.target.height}, level ${quality.level}${quality.auto ? ' auto' : ''}, ${Math.round((sight.drawn?.tris ?? 0) / 1000)}k triangles` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }

@@ -6,6 +6,7 @@ export const OPTIONS = {
   look:     { label: 'Gunsight view', values: { table: 'Thermal on the play area', full: 'Thermal full screen, hides the room', day: 'Daylight colours' } },
   scale:    { label: 'Larger play area', values: { zoom: 'Enlarges the battlefield', more: 'Shows more battlefield' }, test: true },
   aim:      { label: 'Aiming', values: { assist: 'Light assist', raw: 'Raw crosshair', smooth: 'Smoothed' }, test: true },
+  smooth:   { label: 'Smoother view in AR', values: { auto: 'On if the phone keeps up', on: 'Always', off: 'Never' } },
   shots:    { label: 'Projectiles', values: { stylised: 'Stylised speed', real: 'Real speed' }, test: true },
   edge:     { label: 'Play area edge', values: { hard: 'Hard cut', fade: 'Dissolve' }, test: true },
   ground:   { label: 'Ground detail', values: { grid: 'Grid and texture', plain: 'Plain' }, test: true },

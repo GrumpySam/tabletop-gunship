@@ -154,3 +154,29 @@ test('screen refreshes between AR frames do not eat game time', async () => {
     for (let i = 0; i < 600; i++) { t += 8.3; loop(t, i % 4 === 0 ? { getViewerPose: () => null } : undefined); } assert.ok(Math.abs(sum * 1000 / t - 1) < 0.02, `${sum * 1000 / t}`);
   } finally { performance.now = real; Object.defineProperty(globalThis, 'navigator', nav); }
 });
+test('the smoother view is kept only by phones that keep up, and given up when they stop keeping up', async () => {
+  const { Smooth } = await import('../src/track/smooth.js');
+  // ar, screen: frames a second before the switch; after: frames a second once drawing at the screen's rate
+  const play = (o, secs = 12, s = new Smooth(o.want, o.failed)) => { let a = 0; const seen = []; for (let t = 0; t < secs;) { const fps = s.direct ? (typeof o.after === 'function' ? o.after(t) : o.after) : o.ar, dt = 1 / fps; t += dt; a += dt; while (a > 1 / o.ar) { a -= 1 / o.ar; s.ar(1 / o.ar); } if (s.direct) s.screen(dt); else for (let k = 0; k < Math.round(o.screen / o.ar); k++) s.screen(1 / o.screen); if (s.step(dt, o.work ?? 3)) seen.push(s.state); } return [s.state, seen.join()]; };
+  assert.deepEqual(play({ ar: 30, screen: 60, after: 60 }), ['on', 'try,on'], 'a phone like the Pixel 10');
+  assert.deepEqual(play({ ar: 30, screen: 60, after: 38 }), ['off', 'try,off'], 'tries, cannot keep up');
+  assert.deepEqual(play({ ar: 30, screen: 60, after: 60, work: 14 }), ['off', 'off'], 'old and busy: never tries');
+  assert.deepEqual(play({ ar: 30, screen: 30, after: 30 }), ['off', 'off'], 'screen gives nothing extra'); assert.deepEqual(play({ ar: 60, screen: 60, after: 60 }), ['off', 'off'], 'already smooth');
+  assert.deepEqual(play({ ar: 30, screen: 60, after: (t) => (t < 15 ? 60 : 30) }, 40), ['off', 'try,on,off'], 'gets hot and slows down'); assert.equal(play({ ar: 30, screen: 60, after: (t) => (t > 15 && t < 17 ? 30 : 60) }, 40)[0], 'on', 'a short dip is forgiven');
+  assert.equal(play({ ar: 30, screen: 60, after: 60, failed: true })[0], 'off'); assert.equal(play({ ar: 30, screen: 60, after: 20, want: 'on' })[0], 'on'); assert.equal(play({ ar: 30, screen: 60, after: 60, want: 'off' })[0], 'off');
+});
+test('movement filled in between AR updates is much steadier than waiting for the next one', async () => {
+  const { Glide } = await import('../src/track/glide.js'), T = await import('../vendor/three.module.js'), g = new Glide(), up = new T.Vector3(0.1, 1, 0).normalize(), P = new T.Vector3(), Q = new T.Quaternion(), yaw = (t) => 0.02 * Math.sin(t * 8) + 0.25 * Math.sin(t * 1.3), x = (t) => 0.03 * Math.sin(t * 5), at = (t) => new T.Quaternion().setFromAxisAngle(up, yaw(t));
+  let next = 0, held = null, was = null, a = 0, b = 0, off = 0; for (let i = 0; i < 1200; i++) { const t = i / 60 + 0.004; while (next <= t) { held = { q: at(next), p: x(next) }; g.add(new T.Vector3(held.p, 0, 0), held.q, next); next += 1 / 30; } g.get(t, P, Q); const now = { g: Q.clone(), h: held.q.clone(), r: at(t) }; if (was && i > 30) { const real = was.r.angleTo(now.r); a += (was.g.angleTo(now.g) - real) ** 2; b += (was.h.angleTo(now.h) - real) ** 2; off = Math.max(off, Q.angleTo(now.r), Math.abs(P.x - x(t))); } was = now; }
+  assert.ok(a < b * 0.2, `${a} against ${b}`); assert.ok(off < 0.012, `${off}`); g.add(new T.Vector3(1, 0, 0), at(0), next); g.get(next, P, Q); assert.ok(Math.abs(P.x - 1) < 1e-6, 'goes straight to a corrected position');
+});
+test('drawing at the screen rate keeps real time, and AR takes over if the page stops refreshing', async () => {
+  const { WebXRTracker } = await import('../src/track/webxr.js'), { Smooth } = await import('../src/track/smooth.js'), T = await import('../vendor/three.module.js'); let loop, t = 0; const real = performance.now, nav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const session = { visibilityState: 'visible', addEventListener() {}, requestReferenceSpace: async () => ({}), requestHitTestSource: async () => null, end: async () => {} }, xr = { setReferenceSpaceType() {}, setFramebufferScaleFactor() {}, setSession: async () => {}, getReferenceSpace: () => ({}) }, canvas = { style: {} };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { xr: { requestSession: async () => session } } }); performance.now = () => t;
+  try { let sum = 0, n = 0; const tr = new WebXRTracker({ xr, domElement: canvas, setAnimationLoop: (f) => { loop = f; }, render() {}, getRenderTarget: () => null, setRenderTarget() {} }, {}, new T.PerspectiveCamera(), { addEventListener() {}, removeEventListener() {} }); await tr.start({ onFrame: (dt) => { sum += dt; n++; }, onPose() {}, onEnd() {} }); tr.smooth = new Smooth('on');
+    const frame = { getViewerPose: () => ({ transform: { matrix: new T.Matrix4().elements } }) }, run = (secs, screen) => { const end = t + secs * 1000; for (let i = 0; t < end; i++) { t += 1000 / 60; if (i % 2 === 0) loop(t, frame); if (screen) loop(t); } };
+    run(2, true); assert.equal(canvas.style.visibility, 'hidden'); n = 0; tr.setDirect(true); run(5, true); assert.ok(n > 290 && n < 310, `${n} pictures in 5 s`); assert.equal(canvas.style.visibility, 'visible'); assert.ok(Math.abs(sum * 1000 / t - 1) < 0.02, `${sum * 1000 / t}`);
+    n = 0; run(2, false); assert.equal(tr.direct, false); assert.ok(n > 40); assert.equal(canvas.style.visibility, 'hidden'); assert.equal(xr.enabled, true);
+  } finally { performance.now = real; Object.defineProperty(globalThis, 'navigator', nav); }
+});

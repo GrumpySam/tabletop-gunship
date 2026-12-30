@@ -87,3 +87,7 @@ Three.js is included in `vendor/` under its MIT licence.
 ## Speed on phones
 
 `node tools/old-phone.mjs` stands in for an old phone. It plays the last stand in a hidden Chrome or Edge with the processor slowed down and no graphics card, and compares the cost of a frame with fixed limits. It cannot copy a real graphics chip, heat, or AR's camera and tracking, so reports from real phones still matter.
+
+## Drawing in AR
+
+Phones often limit AR to 30 pictures a second. The gunsight hides the camera picture anyway, so a phone with power to spare draws it at the screen's own rate and uses AR only for tracking. The game watches for a second, tries it for three, and keeps it only if the phone keeps up. If the phone slows down later, it goes back. A phone that fails twice is not tried again for a week. "Smoother view in AR" on the first screen, or the button in the pause menu, sets it by hand.

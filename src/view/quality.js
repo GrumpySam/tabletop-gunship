@@ -7,6 +7,8 @@ const WINDOW = 1.2, SLOW = 1 / 48;
 export class Quality {
   constructor(phone, fixed = null) { this.auto = fixed === null; this.start = this.level = fixed ?? (phone ? 2 : 0); this.level = this.start = Math.max(0, Math.min(LEVELS.length - 1, this.start)); this.reset(); this.first = null; this.done = false; }
   get now() { return LEVELS[this.level]; }
+  // The way of drawing changed, so what was learned no longer holds.
+  again(level) { if (!this.auto) return; this.level = this.start = level; this.first = null; this.done = false; this.reset(); }
   reset() { this.times = []; this.sum = 0; this.skip = 0.4; }
   // Call once per frame of play. Returns true when the level has just changed.
   add(dt) {
