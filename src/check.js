@@ -41,27 +41,37 @@ function ended() {
 }
 
 // ---------- Link ----------
-// As much as the game would send: 20 updates a second of about 450 bytes.
-const EVERY = 50, SIZE = 450; let tie = null, l = null, timer = 0;
+// As much as the game would send: 20 updates a second of about 450 bytes, or 10 when going round by a relay.
+const DIRECT = 50, ROUND = 100, SIZE = 450, INVITE = 'Send this page to the other phone'; let tie = null, l = null, timer = 0;
 $('code').value = new URLSearchParams(location.search).get('code')?.replace(/\D/g, '').slice(0, 4) ?? '';
+const fresh = () => Object.assign(l, { pings: [], gaps: [], last: null, from: performance.now(), route: null, viaDirect: tie.direct });
+const pump = () => { clearInterval(timer); timer = setInterval(() => tie?.send(new Uint8Array(SIZE)), tie.direct ? DIRECT : ROUND); };
 $('link').onclick = async () => {
-  if (tie) { finishLink(); await tie.close(); tie = null; $('link').textContent = 'Link'; $('invite').hidden = true; return text('link-note', 'Not linked'); }
-  const { Link, newCode } = await import('./net/link.js'); if (!/^\d{4}$/.test($('code').value)) $('code').value = newCode(); const code = $('code').value;
-  l = { began: performance.now(), pings: [], gaps: [], got: 0, bytes: 0, last: null, live: 'waiting', drops: 0 }; $('link').textContent = 'Unlink'; $('invite').hidden = false; $('invite').textContent = INVITE; text('link-note', `Waiting for the other phone. Enter ${code} there and tap Link.`); const mine = l; setTimeout(() => { if (l === mine && !l.from && !l.failed && tie) text('link-note', `Still waiting. The other phone needs to show ${code}, with Link tapped.`); }, 20000); lines.link = `code entered, no other phone joined`;
+  if (tie) { const old = tie; tie = null; clearInterval(timer); finishLink(old); $('link').textContent = 'Link'; $('invite').hidden = true; text('link-note', 'Not linked'); return old.close(); }
+  const { Link, newCode } = await import('./net/link.js'); net ??= await import('./net/probe.js'); if (!/^\d{4}$/.test($('code').value)) $('code').value = newCode(); const code = $('code').value;
+  l = { began: performance.now(), pings: [], gaps: [], last: null, live: 'waiting', drops: 0 }; const mine = l; $('link').textContent = 'Unlink'; $('invite').hidden = false; $('invite').textContent = INVITE; lines.link = 'code entered, no other phone joined'; text('link-note', `Waiting for the other phone. Enter ${code} there and tap Link.`);
+  setTimeout(() => { if (l === mine && !l.from && tie) text('link-note', `Still waiting. The other phone needs to show ${code}, with Link tapped.`); }, 25000);
   tie = new Link(code, {
-    join: async () => { l.failed = false; $('invite').hidden = true; l.after ??= (performance.now() - l.began) / 1000; l.from = performance.now(); l.last = null; clearInterval(timer); timer = setInterval(() => tie?.send(new Uint8Array(SIZE)), EVERY); beat(); },
-    leave: () => { l.drops++; clearInterval(timer); finishLink(); l.live = 'other phone left'; text('link-note', 'The other phone left.'); },
-    message: (d) => { const now = performance.now(); if (l.last !== null) l.gaps.push(now - l.last); l.last = now; l.got++; l.bytes += d.byteLength ?? 0; },
-    error: (e) => { if (tie?.peer) return; l.failed = true; lines.link = `failed: ${e}`; text('link-note', e === 'peer-connect-failed' ? 'The phones found each other, but could not connect directly. Put both on the same Wi-Fi with any VPN off, then unlink and link again.' : `Could not link (${e}). Unlink and link again.`); },
+    join: () => { l.after ??= (performance.now() - l.began) / 1000; $('invite').hidden = true; fresh(); pump(); beat(l); },
+    change: () => { if (l.viaDirect !== tie.direct) { fresh(); pump(); } },
+    leave: () => { l.drops++; clearInterval(timer); finishLink(tie); l.live = 'other phone left'; text('link-note', 'The other phone left, or the link dropped. Waiting for it to come back.'); },
+    message: () => { const now = performance.now(); if (l.last !== null) l.gaps.push(now - l.last); l.last = now; },
+    error: (e) => { lines.link = `failed: ${e}`; text('link-note', `Could not link (${e}). Unlink and link again.`); },
   });
 };
-const INVITE = 'Send this page to the other phone';
 // The address carries the code, so the other phone only has to tap Link.
 $('invite').onclick = (e) => { const u = new URL('check.html', location.href); u.searchParams.set('code', $('code').value); shareText(e.currentTarget, 'Phone check', u.href, phone); };
-async function beat() {
-  while (tie?.peer) { const t = await tie.ping(); if (t !== null) l.pings.push(t); l.route ??= await tie.route().catch(() => null); finishLink(); l.live = `linked, ${ms(t)}`; text('link-note', `Linked, ${l.route ?? 'route not known'}. ${ms(mid(l.pings))} there and back.`); await new Promise((r) => setTimeout(r, 1000)); }
+let net = null;
+async function beat(mine) {
+  if (mine.beating) return; mine.beating = true;
+  while (tie?.linked && l === mine) { const direct = tie.direct, t = await tie.ping(); if (!tie || l !== mine) break; if (t !== null && direct === tie.direct) l.pings.push(t); l.route = await tie.route().catch(() => null) ?? l.route; if (!tie || l !== mine) break; finishLink(tie); l.live = `linked${tie.direct ? '' : ' (relay)'}, ${ms(t)}`;
+    text('link-note', `Linked, ${l.route ?? 'route not known'}. ${ms(mid(l.pings))} there and back.${tie.direct ? '' : tie.blocked ? ` No direct link: ${net.why(tie.mine, tie.theirs)}.` : ' Still trying for a direct link.'}`); await new Promise((r) => setTimeout(r, 1000)); }
+  mine.beating = false;
 }
-function finishLink() { if (l?.from) lines.link = `linked after ${l.after.toFixed(1)} s, ${l.route ?? 'route not known'}\nThere and back: ${ms(mid(l.pings))}, slowest 5% ${ms(mid(l.pings, 0.95))}\nUpdates: ${(l.gaps.length / Math.max(0.05, l.gaps.reduce((x, y) => x + y, 0) / 1000)).toFixed(1)} a second arrived, longest gap ${ms(l.gaps.length ? l.gaps.reduce((x, y) => Math.max(x, y), 0) : null)}, dropped ${l.drops} times`; }
+function finishLink(t) {
+  if (!l?.from) return; const secs = l.gaps.reduce((x, y) => x + y, 0) / 1000;
+  lines.link = `linked after ${l.after.toFixed(1)} s, ${l.route ?? 'route not known'}\nThere and back: ${ms(mid(l.pings))}, slowest 5% ${ms(mid(l.pings, 0.95))}\nUpdates: ${secs ? (l.gaps.length / secs).toFixed(1) : '0'} a second arrived (${l.viaDirect ? 1000 / DIRECT : 1000 / ROUND} sent), longest gap ${ms(l.gaps.length ? l.gaps.reduce((x, y) => Math.max(x, y), 0) : null)}, dropped ${l.drops} times${l.viaDirect ? '' : `\nNo direct link: ${t.blocked ? net.why(t.mine, t.theirs) : 'was still being tried'}${t.failed ? ` (${t.failed})` : ''}`}\nThis phone's connection: ${net.tell(t.mine)}\nOther phone's connection: ${net.tell(t.theirs)}`;
+}
 
 // ---------- Report ----------
 const can = () => { const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'); return [['Device', navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? '?'], ['Opened in', inViewer ? 'Variant Launch viewer' : iPhone ? 'iPhone browser' : 'browser'], ['Start-up', lines.state ?? 'not finished'], ['Graphics', `${gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)}, fine colour ${gl.getExtension('EXT_color_buffer_float') ? 'full' : gl.getExtension('EXT_color_buffer_half_float') ? 'half' : 'no'}`], ['Screen', `${innerWidth}x${innerHeight} at ${devicePixelRatio}`], ['Direct links', 'RTCPeerConnection' in window ? 'offered' : 'NOT offered'], ['AR', lines.ar ?? 'not tried'], ['Link', lines.link ?? 'not tried']]; };

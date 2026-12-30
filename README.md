@@ -73,7 +73,7 @@ On iPhones and iPads, the page then loads Variant's script, which sends Variant 
 
 ## Phone check
 
-[`check.html`](check.html) tests whether AR runs well on a phone, and whether two phones can talk to each other directly, which a two-player mode would need. Open it on both phones, enter the same four digits, start AR and share the report. The phones find each other through public relays, which see their internet addresses but not what they send.
+[`check.html`](check.html) tests whether AR runs well on a phone, and whether two phones can talk to each other directly, which a two-player mode would need. Open it on both phones, enter the same four digits, start AR and share the report. The phones find each other through public relays. If they cannot connect directly, their messages go through a free public test relay instead (HiveMQ, or EMQX as backup), and the page says why. Relays see the phones' internet addresses. Messages are scrambled with the four-digit code, which hides them from passers-by but could be guessed. A finished two-player mode should have a relay of its own, because the free ones promise nothing.
 
 ## Code
 
@@ -86,7 +86,7 @@ On iPhones and iPads, the page then loads Variant's script, which sends Variant 
 - `models/`: the finished models, made by `tools/build_models.py`
 - `src/track/`: AR tracking and the preview without AR. `webxr.js` is Android, `viewer.js` holds the iPhone's differences
 - `src/launch.js`: opens the iPhone viewer
-- `src/net/link.js`: a direct link between two phones, using [Trystero](https://github.com/dmotz/trystero)
+- `src/net/`: the link between two phones. `link.js` connects them directly with [Trystero](https://github.com/dmotz/trystero), `relay.js` is the way round, `probe.js` works out why a direct link failed
 - `tools/`: local server, balance runs, experiments, aim replay
 
 `npm test` runs the tests, `npm run balance` the 200-mission balance check, and `npm run experiments` the design comparisons. None of them need an install. Add `?debug` to the address for frame rate and tracking details, or `?seed=5` to repeat a mission.
