@@ -25,7 +25,7 @@ export function autoplay(game) {
       const w = s.weapons;
       const k = best.type === 'armour' ? (w.atgm.reload <= 0 ? 2 : 1) : best.type === 'soft' && w.rockets.reload <= 0 ? 1 : 0;
       while (game.g.weapon !== keys[k]) btn.click();
-      want = Math.abs(yaw - t.yaw) + Math.abs(pitch - t.pitch) < 0.03 && !(k === 2 && down);
+      want = Math.abs(yaw - t.yaw) + Math.abs(pitch - t.pitch) < 0.012 && !(k === 2 && down);
     }
     if (want !== down) { down = want; ev(want ? 'pointerdown' : 'pointerup'); }
     requestAnimationFrame(tick);

@@ -54,8 +54,10 @@ export class Gunner {
         if (this.weapon === 'atgm' && sim.trigger) trigger = false; // release between presses
       }
     }
-    const yaw = this.yaw + (this.nx + this.rng.gauss() * this.k.tremorDeg * 0.4) * Math.PI / 180;
-    const pitch = this.pitch + (this.ny + this.rng.gauss() * this.k.tremorDeg * 0.4) * Math.PI / 180;
+    // Assumption: seeing the error magnified lets a person correct more of it.
+    const calm = 1 / Math.sqrt(sim.T.weapons[this.weapon].zoom);
+    const yaw = this.yaw + calm * (this.nx + this.rng.gauss() * this.k.tremorDeg * 0.4) * Math.PI / 180;
+    const pitch = this.pitch + calm * (this.ny + this.rng.gauss() * this.k.tremorDeg * 0.4) * Math.PI / 180;
     const c = Math.cos(pitch);
     return { origin: o, dir: { x: Math.sin(yaw) * c, y: Math.sin(pitch), z: Math.cos(yaw) * c }, trigger, weapon: this.weapon };
   }

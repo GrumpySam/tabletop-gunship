@@ -1,11 +1,35 @@
-// Synthesised placeholder sound. Threat sounds are panned to where the threat is relative to the camera.
+// Recorded effects and squad voices from /sounds. Until a file has loaded, a synthesised sound stands in. Threat sounds are panned to where the threat is relative to the camera.
+const TAKES = { cannon: 4, rocket: 3, blast: 3, rifle: 3, shout: 3 }, ONE = ['missile', 'big-blast', 'vehicle-blast', 'rpg', 'rotor'];
+export const LINES = ['contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'planted', 'pickup', 'aboard', 'spread'];
 export class Audio {
   constructor() { this.last = {}; }
   start() {
-    if (!this.ctx) { const C = window.AudioContext ?? window.webkitAudioContext; if (!C) return; this.ctx = new C(); const n = this.ctx.sampleRate; this.noise = this.ctx.createBuffer(1, n, n); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.out = this.ctx.createGain(); this.out.gain.value = 0.5; this.out.connect(this.ctx.destination); }
+    if (!this.ctx) { const C = window.AudioContext ?? window.webkitAudioContext; if (!C) return; this.ctx = new C(); const n = this.ctx.sampleRate; this.noise = this.ctx.createBuffer(1, n, n); const d = this.noise.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1; this.out = this.ctx.createGain(); this.out.gain.value = 0.5; this.out.connect(this.ctx.destination); this.load(); }
     this.ctx.resume();
   }
   stop() { this.ctx?.suspend(); }
+  async load() {
+    this.clips = {}; this.quiet = 0; this.rank = 0;
+    // A narrow, slightly crushed channel makes the voices sound like a radio.
+    const c = this.ctx, hi = c.createBiquadFilter(), lo = c.createBiquadFilter(), dirt = c.createWaveShaper(), g = c.createGain();
+    hi.type = 'highpass'; hi.frequency.value = 420; lo.type = 'lowpass'; lo.frequency.value = 3100; dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.6)); g.gain.value = 0.85; hi.connect(lo).connect(dirt).connect(g).connect(this.out); this.radioIn = hi;
+    const names = [...Object.entries(TAKES).flatMap(([k, n]) => Array.from({ length: n }, (_, i) => `${k}-${i + 1}`)), ...ONE, ...LINES.map((l) => 'v-' + l)];
+    await Promise.all(names.map(async (n) => { try { const r = await fetch(new URL(`../../sounds/${n}.mp3`, import.meta.url)); if (r.ok) this.clips[n] = await c.decodeAudioData(await r.arrayBuffer()); } catch { /* the synthesised sound stays in use */ } }));
+    this.rotor();
+  }
+  rotor() { if (!this.clips?.rotor || this.hum) return; const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = this.clips.rotor; s.loop = true; g.gain.value = 0.16; s.connect(g).connect(this.out); s.start(); this.hum = s; }
+  // Play a clip, or one of its takes at random. Returns false when it has not loaded.
+  clip(name, vol, pan = 0, rate = 1) {
+    const b = this.clips?.[TAKES[name] ? `${name}-${1 + Math.floor(Math.random() * TAKES[name])}` : name]; if (!b) return false;
+    const c = this.ctx, s = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner(); s.buffer = b; s.playbackRate.value = rate * (0.95 + Math.random() * 0.1); g.gain.value = vol; p.pan.value = pan; s.connect(g).connect(p).connect(this.out); s.start(); return true;
+  }
+  // One voice at a time. A more important line cuts off a less important one.
+  bark(line, rank = 1) {
+    const b = this.clips?.['v-' + line]; if (!b) return false; const c = this.ctx, t = c.currentTime;
+    if (t < this.quiet && rank <= this.rank) return false; if (rank < 3 && !this.gate('v-' + line, 9000)) return false;
+    try { this.voice?.stop(); } catch { /* already finished */ }
+    this.burst(5200, 0.07, 0.12); const s = this.voice = c.createBufferSource(); s.buffer = b; s.connect(this.radioIn); s.start(t + 0.08); this.quiet = t + b.duration + 0.5; this.rank = rank; return true;
+  }
   gate(k, ms) { const t = performance.now(); if (t - (this.last[k] ?? -1e9) < ms) return false; this.last[k] = t; return true; }
   burst(freq, len, vol, pan = 0) {
     if (!this.ctx) return; const c = this.ctx, t = c.currentTime, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(), p = c.createStereoPanner();
@@ -15,11 +39,15 @@ export class Audio {
   tone(freq, len, vol, pan = 0) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner(); o.type = 'triangle'; o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); p.pan.value = pan; o.connect(g).connect(p).connect(this.out); o.start(t); o.stop(t + len); }
   radio() { if (!this.gate('radio', 250)) return; this.burst(5200, 0.07, 0.12); setTimeout(() => this.burst(4200, 0.05, 0.08), 110); }
   event(e, pan) {
-    if (e.type === 'fire') e.weapon === 'cannon' ? this.burst(1300, 0.12, 0.5) : e.weapon === 'rockets' ? this.burst(3400, 0.4, 0.4) : this.burst(1700, 0.8, 0.55);
+    if (e.type === 'fire' && !this.clip({ cannon: 'cannon', rockets: 'rocket', atgm: 'missile' }[e.weapon], e.weapon === 'cannon' ? 0.55 : 0.7)) e.weapon === 'cannon' ? this.burst(1300, 0.12, 0.5) : e.weapon === 'rockets' ? this.burst(3400, 0.4, 0.4) : this.burst(1700, 0.8, 0.55);
     // Impacts are heard a beat after they are seen, as they would be from altitude.
     if (e.type === 'impact' && e.weapon === 'cannon' && this.gate('ci', 90)) this.burst(700, 0.16, 0.3, pan);
-    if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
-    if (e.type === 'tracer' && this.gate('tr' + e.side, 80)) this.burst(3200, 0.04, 0.06, pan);
+    if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { if (this.clip(e.weapon === 'atgm' ? 'big-blast' : 'blast', e.weapon === 'atgm' ? 1 : 0.7, pan, e.weapon === 'shell' ? 1.15 : 1)) return; this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
+    if (e.type === 'tracer' && this.gate('tr' + (e.side === 'squad'), 170) && !this.clip('rifle', e.side === 'squad' ? 0.2 : 0.14, pan, e.side === 'soft' ? 0.8 : 1)) this.burst(3200, 0.04, 0.06, pan);
+    if (e.type === 'rpg') this.clip('rpg', 0.5, pan);
+    if (e.type === 'planted') this.clip('big-blast', 1);
+    if (e.type === 'kill' && e.kind !== 'soldier') setTimeout(() => this.clip('vehicle-blast', 0.8, pan), 200);
+    if (e.type === 'panic' && this.gate('shout', 2600)) setTimeout(() => this.clip('shout', 0.28, pan), 250);
     if (e.type === 'dry') this.tone(180, 0.08, 0.25);
     if (e.type === 'ready') this.tone(720, 0.1, 0.2);
     if (e.type === 'ricochet' && this.gate('ric', 140)) this.tone(1900, 0.09, 0.12, pan);

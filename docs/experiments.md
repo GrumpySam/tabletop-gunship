@@ -4,14 +4,16 @@ The runs behind this are in [experiments-data.md](experiments-data.md) and [bala
 
 | Question | What was seen | Recommendation | Status |
 |---|---|---|---|
-| Should a larger area enlarge the battlefield, or show more of it? | On a 2.5 m floor, showing more shrinks a soldier from 1.7° to 0.7° of view. It also makes the mission too easy (100% success, against 78%), because enemies have further to walk under fire. | Enlarge | Settled for difficulty. Check on a real floor |
-| Scroll speed | At 3.6 m/s, with the walk animation matched to it, ground movement per step is a natural 1.20 m. At 5.2 m/s it is 1.74 m, so feet slide. Success rates overlapped. | 3.6 m/s | Settled for sliding. Feel needs you |
+| Should a larger area enlarge the battlefield, or show more of it? | On a 2.5 m floor, showing more shrinks a soldier from 0.9° to 0.4° of view at 1×, and success falls from 85% to 30%. | Enlarge | Settled for difficulty. Check on a real floor |
+| Scroll speed | At 3.6 m/s, with the walk animation matched to it, ground movement per step is a natural 1.20 m. At 5.2 m/s it is 1.74 m, so feet slide, and the mission gets easier (93% success, against 72%). | 3.6 m/s | Settled for sliding. Feel needs you |
 | Play area edge | The hard cut reads as a solid model. The dissolve looks noisy where vehicles cross it. | Hard cut | From screenshots only |
-| Aiming | On synthetic hand movement, light assist stayed on target 83% of the time, raw 67%, smoothed 62% with 100 ms of lag. Mission success overlapped across all three. | Light assist. Drop smoothing | Provisional until replayed with your recordings |
-| Projectile speed | At real speed rockets are visible for 5 frames, against 26 stylised. Real speed makes the mission much easier (95% success, against 68%), because rockets hit moving targets more often. | Stylised | Settled for visibility and difficulty |
+| Aiming | On synthetic hand movement, light assist stayed on target 74% of the time, raw 38%, smoothed 34% with 100 ms of lag. Smoothing cut mission success to 33%; raw and assist were level at 70% and 72%. | Light assist. Drop smoothing | Provisional until replayed with your recordings |
+| Projectile speed | At real speed rockets are visible for 5 frames, against 26 stylised. Real speed makes the mission much easier (100% success, against 72%), because rockets hit moving targets more often. | Stylised | Settled for visibility and difficulty |
 | Threats beyond the edge | You asked for no indication of where enemies come from. Edge markers, spoken directions and directional warning sounds are gone. A callout still says when a vehicle or armour is inbound, without saying where. | None | Your choice |
-| How far out to zoom | A 1 m area first showed 60 m of battlefield, then 100 m, and now 160 m. Soldiers are about 1.6° of view. | 160 m | Your choice. Change `span` in `src/tuning.js` |
-| Thermal view | Not in the original question list. White targets stand out strongly, but friend and enemy share a colour, so the squad has rings and strobes. | Thermal on the play area only | Unsettled. Needs people |
+| How far out to zoom | A 1 m area first showed 60 m of battlefield, then 100 m, 160 m, and now 280 m. | 280 m | Your choice. Change `span` in `src/tuning.js` |
+| Zoom per weapon | In the reference video each gun has its own zoom, the fastest-firing gun being closest. A phone's AR camera cannot zoom, so 2× and 4× draw the battlefield again as a full-screen gunsight, steadied against hand shake. | Autocannon 4×, rockets 2×, ATGM 1× | Your choice. Comfort needs a phone |
+| Engagement distance | Soldiers used to open fire at 25 to 50 m. In the video, fights cross fields and tree lines, roughly 50 to 100 m by the size of the houses. Soldiers now appear 85 to 125 m out, hold where they open fire, and fall back if the squad closes within 58 m. | 50 to 100 m | A rough estimate by eye from one video |
+| Thermal view | Not in the original question list. White targets stand out strongly, but friend and enemy share a colour, so the squad has strobes. | Thermal on the play area only | Unsettled. Needs people |
 
 ## Sources and departures from reality
 
@@ -21,6 +23,8 @@ The runs behind this are in [experiments-data.md](experiments-data.md) and [bala
 | Rockets | None looked up | 150 m/s, 12 in a pod, about 8 a second. The 700 m/s used for the "real speed" comparison is an estimate |
 | ATGM | Mach 1.3, about 445 m/s ([Hellfire](https://en.wikipedia.org/wiki/AGM-114_Hellfire)) | 120 m/s, steered by the crosshair |
 
-Spread and blast sizes were tuned for play. No published figures were found: the Army gunnery manual page that might hold them refused access. Original gun-camera footage was not studied.
+Spread and blast sizes were tuned for play. No published figures were found: the Army gunnery manual page that might hold them refused access. Real gun-camera footage was not studied. The look, zoom steps, movement and effects follow [a video of Call of Duty 4's gunship mission](https://www.youtube.com/watch?v=1eXVxxqIk7Y), watched frame by frame; nothing was copied from it. Enemies running from near misses is an inference from its captions.
+
+The simulated gunner's hand shake is reduced by the square root of the zoom. That is an assumption, not a measurement.
 
 AR behaviour follows the [WebXR hit test](https://immersive-web.github.io/hit-test/) and [DOM overlay](https://immersive-web.github.io/dom-overlays/) specifications and [Google's WebXR requirements](https://developers.google.com/ar/develop/webxr/requirements).

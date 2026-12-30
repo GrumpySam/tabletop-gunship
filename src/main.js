@@ -4,6 +4,7 @@ import { OPTIONS, sanitise } from './options.js';
 import { Sim, DT, halfExtents } from './sim/sim.js';
 import { Stage } from './view/stage.js';
 import { Audio } from './view/audio.js';
+import { Sight } from './view/sight.js';
 import { Placement } from './placement.js';
 import { Recorder } from './recorder.js';
 import { FrameLog } from './framelog.js';
@@ -21,7 +22,7 @@ const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.0
 const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1.5, 3, 1); scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8d88, 1.7), sun);
 const audio = new Audio(), log = new FrameLog();
 const g = { mode: 'home', what: 'mission', weapon: 'cannon', trigger: false, acc: 0, kick: 0, paused: false, tracked: true };
-let tracker, stage, sim, placement, recorder;
+let tracker, stage, sight, sim, placement, recorder;
 
 // ---------- Home ----------
 function field(key) {
@@ -58,7 +59,7 @@ $('save-record').onclick = () => {
   a.href = url; a.download = 'aim-recording.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
 };
 function show(id) { for (const s of ['home', 'place', 'hud', 'modal']) $(s).hidden = s !== id; g.trigger = g.tap = false; $('fire').classList.remove('down'); }
-function clear() { stage?.dispose(); stage = null; sim = null; recorder?.dispose(); recorder = null; placement?.dispose(); placement = null; }
+function clear() { stage?.dispose(); stage = null; sight?.dispose(); sight = null; if (tracker) tracker.gain = 1; sim = null; recorder?.dispose(); recorder = null; placement?.dispose(); placement = null; }
 function goHome() { clear(); audio.stop(); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); savedPoses(); show('home'); }
 async function quit() { const t = tracker; if (!t) return goHome(); await t.stop(); if (tracker) goHome(); }
 
@@ -93,6 +94,7 @@ function launch() {
   const { metresPerMetre, half } = halfExtents(size.x, size.z, options.scale, TUNING.scale);
   sim = new Sim({ seed: Number(query.get('seed')) || (g.what === 'stress' ? 1 : 1 + Math.floor(Math.random() * 1e6)), tuning: TUNING, options: { ...options }, half });
   stage = new Stage(sim, { sizeX: size.x, sizeZ: size.z, metresPerMetre, options }); stage.root.position.copy(position); stage.root.quaternion.copy(quaternion); scene.add(stage.root);
+  sight = new Sight(renderer, scene, options.look !== 'day');
   if (tracker.room) tracker.room.visible = options.look !== 'full'; // in AR there is no virtual room to hide
   g.mode = 'play'; show('hud'); $('hud').classList.toggle('thermal', options.look !== 'day'); hudFor(true); say('Gunship, you are cleared in. Watch for our strobes.', 4);
 }
@@ -102,7 +104,7 @@ const WKEYS = Object.keys(TUNING.weapons), wbtn = $('weapon');
 wbtn.querySelector('span').replaceChildren(...WKEYS.map(() => document.createElement('i')));
 function pick(k) {
   g.weapon = k; const W = TUNING.weapons[k], next = TUNING.weapons[WKEYS[(WKEYS.indexOf(k) + 1) % WKEYS.length]];
-  text('w-name', W.label); $('cross').dataset.w = k; wbtn.setAttribute('aria-label', `Weapon: ${W.label}. Tap for ${next.label}`);
+  text('w-name', W.label); text('s-zoom', `${W.zoom}×`); $('cross').dataset.w = k; wbtn.setAttribute('aria-label', `Weapon: ${W.label}. Tap for ${next.label}`);
   [...wbtn.querySelector('span').children].forEach((el, i) => el.classList.toggle('sel', WKEYS[i] === k));
 }
 const rotate = () => { pick(WKEYS[(WKEYS.indexOf(g.weapon) + 1) % WKEYS.length]); audio.tone(520, 0.05, 0.15); };
@@ -143,6 +145,8 @@ const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Move to 
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 function hud() {
   const [a, b] = TASK[sim.phase]; text('task', a);
+  if (g.said !== sim.phase) { g.said = sim.phase; const line = { move1: 'landed', objective: 'objective', hold: 'pickup', leave: 'aboard' }[sim.phase]; if (line) audio.bark(line, 5); g.chatAt = g.time + 18; }
+  if (g.time > (g.chatAt ?? 0)) { g.chatAt = g.time + 16 + Math.random() * 14; if (sim.phase === 'move1' || sim.phase === 'move2') audio.bark('spread'); }
   text('detail', b ?? `${Math.round(Math.hypot(sim.goal[0] - sim.center.x, sim.goal[1] - sim.center.z))} m to go${sim.contact ? ', slowed by contact' : ''}`);
   const M = TUNING.mission, p = sim.phase === 'objective' ? sim.progress : sim.phase === 'hold' ? sim.phaseTime / M.hold : 0;
   $('bar').hidden = !p; $('bar').firstElementChild.style.transform = `scaleX(${p})`;
@@ -165,16 +169,19 @@ function events() {
   for (const e of sim.drain()) {
     stage.handle(e); const s = e.x !== undefined ? side(e.x, e.z) : e.from ? side(e.from.x, e.from.z) : { pan: 0 };
     audio.event(e, e.type === 'contact' ? 0 : s.pan); // contact calls never give away a direction
-    if (e.type === 'contact' && e.kind !== 'soldier') say(e.kind === 'armour' ? 'Armour inbound! Need an ATGM' : 'Vehicle inbound', 2.2);
+    if (e.type === 'contact' && e.kind !== 'soldier') { audio.bark(e.kind === 'armour' ? 'armour' : 'vehicle', 2); say(e.kind === 'armour' ? 'Armour inbound! Need an ATGM' : 'Vehicle inbound', 2.2); }
     if (e.type === 'fire') { g.kick = { cannon: 4, rockets: 9, atgm: 16 }[e.weapon]; if (e.weapon !== 'cannon') buzz(e.weapon === 'rockets' ? 22 : 60); else if (g.time > (g.buzzAt ?? 0)) { buzz(12); g.buzzAt = g.time + 0.12; } }
     if (e.type === 'impact' && (e.weapon === 'rockets' || e.weapon === 'atgm')) { g.kick = e.weapon === 'atgm' ? 14 : 6; if (e.weapon === 'atgm') buzz(120); }
-    if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') say(e.kind === 'armour' ? 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8);
+    if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') { audio.bark('hit', 2); say(e.kind === 'armour' ? 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8); }
     if (e.type === 'hit') g.hitUntil = g.time + 0.12;
-    if (e.type === 'down') { say('Man down, man down', 3, true); buzz([80, 60, 80]); }
-    if (e.type === 'friendly') say('Check fire! That is us', 2, true);
+    if (e.type === 'down') { audio.bark('down', 4); say('Man down, man down', 3, true); buzz([80, 60, 80]); }
+    if (e.type === 'friendly') { audio.bark('check', 3) ; say('Check fire! That is us', 2, true); }
     if (e.type === 'ricochet') say('Rounds bouncing off armour', 1.4, true);
     if (e.type === 'overheat') say('Gun overheated', 1.6, true);
-    if (e.type === 'planted') { say('Charge is set. Moving to pickup', 3); buzz(200); }
+    if (e.type === 'planted') { audio.bark('planted', 5); say('Charge is set. Moving to pickup', 3); buzz(200); }
+    if (e.type === 'rpg') audio.bark('rpg', 2);
+    // The first shots after a lull get a call. It never says where they came from.
+    if (e.type === 'tracer') { if (e.side !== 'squad') { if (g.time - (g.shotAt ?? -99) > 14) audio.bark('contact', 2); else if (Math.random() < 0.01) audio.bark('fire'); g.shotAt = g.time; } else if (Math.random() < 0.006) audio.bark('mags'); }
     if (e.type === 'end') finish();
   }
 }
@@ -187,6 +194,7 @@ function frame(dt) {
   const turn = !upright && matchMedia('(pointer: coarse) and (orientation: portrait)').matches; if ($('turn').hidden === turn) $('turn').hidden = !turn;
   const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) ap.decompose(root.position, root.quaternion, new THREE.Vector3());
   org.setFromMatrixPosition(camera.matrixWorld); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld);
+  if (sight) { sight.track(dt, camera, g.mode === 'play' ? TUNING.weapons[g.weapon].zoom : 1, TUNING.aim.steadyTau); org.copy(sight.pos); fwd.set(0, 0, -1).applyQuaternion(sight.quat); tracker.gain = 1 / sight.zoom; }
   if (g.mode === 'place') { placement.update(tracker.hit(), camera); placeTip(); }
   if (g.mode === 'record') { if (g.tracked && !g.paused && recorder.update(dt, org, fwd)) { const ok = store.set('gunship.poses', recorder.data(tracker.kind)); g.mode = 'over'; modal(ok ? 'Recording saved' : 'Recording too large to save', [para(ok ? 'Quit to the first screen, then open Measure on this phone to download it.' : 'Free some browser storage and try again.')], [['Record again', launch], ['Quit', quit, true]]); } text('task', 'Follow the target'); text('detail', `${Math.ceil(60 - recorder.t)} s left`); }
   if (stage) {
@@ -196,15 +204,17 @@ function frame(dt) {
       log.add(dt, sim.enemies.length); g.acc = Math.min(0.1, g.acc + dt);
       if (g.what === 'stress') stress();
       while (g.acc >= DT && !sim.outcome) { g.acc -= DT; const ray = stage.toSim(org, fwd); sim.step({ ...ray, trigger: g.trigger || g.tap, weapon: g.weapon }); g.tap = false; }
-      stage.update(dt); events(); if (stage && sim) hud();
+      stage.update(dt); events(); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim) hud();
     }
   }
+  // When the sight covers the screen there is no need to draw the battlefield behind it as well.
+  if (stage) { stage.root.visible = true; const grain = stage.clip.uGrain, was = grain.value; grain.value = 0; const full = sight.draw(camera, [tracker?.room]); grain.value = was; stage.root.visible = !full; }
   if ($('debug').checked) { $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${renderer.info.render.calls}  tris ${renderer.info.render.triangles}` : ''}`; }
 }
 function stress() {
   for (const m of sim.squad) m.hp = 1e6; if (sim.phase === 'insert') sim.phaseTime = Math.max(sim.phaseTime, 13);
-  if (sim.enemies.length < 38) sim.spawnGroup(5, 1, 1);
+  if (sim.enemies.length + sim.pending.length < 38) sim.spawnGroup(5, 1, 1);
   g.trigger = true; if (Math.floor(g.time) % 3 === 0) pick('rockets'); else pick('cannon');
   if (g.time > 45) { sim.finish('done'); }
 }
-if (query.has('debug')) window.game = { g, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
+if (query.has('debug')) window.game = { g, audio, sight: () => sight, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
