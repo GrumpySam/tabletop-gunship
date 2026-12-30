@@ -36,13 +36,15 @@ Then tap **Start in AR**, turn the phone sideways, and move it slowly over the s
 
 | Weapon | Zoom | Use it on | Cost |
 |---|---|---|---|
-| Autocannon | 4× | Infantry and cars | Overheats. Does nothing to armour |
-| Rockets | 2× | Vehicles and groups | Unguided. Hold Fire to ripple all 12, then a 2.5 second reload |
-| ATGM | 1×, the whole area | Armour | One shot, 5.5 second reload. Keep the crosshair on the target to steer it |
+| Autocannon | 3.6× | Infantry and cars | Overheats. Does nothing to armour |
+| Rockets | 2.8× | Vehicles and groups | Hold Fire to ripple all 12, then a 1.25 second reload |
+| ATGM | 2× | Armour | One shot, 5.5 second reload. Fire and forget: it flies to where you aimed |
 
-Ticks on the weapon button show which weapons are ready. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. At 1× you see the battlefield on your table.
+Ticks on the weapon button show which weapons are ready. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
 
-Your squad is marked by flashing strobes. Two of them carry rocket launchers and fire at vehicles by themselves, about every 16 seconds. Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
+All rounds lean slightly towards an enemy close to where you aimed, to make up for hand shake.
+
+Your squad is marked by flashing strobes. Two of them carry rocket launchers and fire at vehicles by themselves, about every 16 seconds. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy. Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
 
 ## iPhone
 

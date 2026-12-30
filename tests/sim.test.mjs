@@ -33,7 +33,7 @@ test('enemies keep to the streets and buildings block sight and fire', () => {
   const p = f.raycast({ x: f.center.x + 20, y: 60, z: f.center.z }, { x: 0, y: -1, z: 0 }); assert.ok(Math.abs(p.y - 30) < 0.01, 'rounds stop on the roof');
 });
 test('the ground undulates and drops to the shore', () => { const hs = []; for (let x = -100; x <= 100; x += 10) for (let z = -120; z <= 40; z += 10) hs.push(heightAt(x, z)); assert.ok(Math.max(...hs) - Math.min(...hs) > 5); assert.ok(heightAt(0, 170) < 0); });
-test('the faster a weapon fires, the closer it zooms', () => { const { cannon, rockets, atgm } = TUNING.weapons; assert.ok(cannon.zoom > rockets.zoom && rockets.zoom > atgm.zoom); assert.equal(atgm.zoom, 1); });
+test('the faster a weapon fires, the closer it zooms', () => { const { cannon, rockets, atgm } = TUNING.weapons; assert.ok(cannon.zoom > rockets.zoom && rockets.zoom > atgm.zoom); assert.ok(atgm.zoom > 1); });
 test('one direct rocket or a few cannon hits destroy a car; armour is unchanged', () => { const { soft, armour } = TUNING.enemies, { cannon, rockets } = TUNING.weapons; assert.ok(soft.hp <= rockets.damage * rockets.vs.soft); assert.ok(soft.hp / (cannon.damage * cannon.vs.soft) < 6); assert.equal(armour.hp, 600); });
 test('squad launchers hit vehicles, reload slowly and do not kill armour in one hit', () => {
   const G = TUNING.squad.rpg; assert.ok(G.cooldown >= 12 && G.damage < TUNING.enemies.armour.hp);
@@ -45,4 +45,18 @@ test('fights open at a distance and few vehicles are out at once', () => {
   const first = []; let most = 0;
   for (let seed = 1; seed <= 6; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }), seen = new Set(); while (!s.outcome && s.time < 120) { s.step(null); most = Math.max(most, s.enemies.filter((e) => e.type !== 'soldier').length); for (const e of s.drain()) if (e.type === 'tracer' && e.side === 'soldier') { const k = Math.round(e.from.x) + ',' + Math.round(e.from.z); if (!seen.has(k)) { seen.add(k); first.push(Math.hypot(e.from.x - s.center.x, e.from.z - s.center.z)); } } } }
   first.sort((a, b) => a - b); const mid = first[first.length >> 1]; assert.ok(mid > 50 && mid < 100, `typical range ${mid}`); assert.ok(most <= TUNING.director.maxVehicles, `${most} vehicles`);
+});
+test('the ATGM is fire and forget: moving the crosshair away does not steer it', () => { const s = fresh(), e = foe(s, 'armour', 30, 0); s.step(down(s, e.x, e.z, 'atgm', false)); s.step(down(s, e.x, e.z, 'atgm')); for (let i = 0; i < 180; i++) s.step(down(s, e.x - 90, e.z + 60, 'cannon', false)); assert.ok(e.hp <= 0); });
+test('rounds lean towards a close enemy but not a distant one', () => {
+  for (const [w, W] of Object.entries(TUNING.weapons)) {
+    const s = fresh(), near = foe(s, 'soft', 30, 0), a = { x: near.x + W.homing.radius * 0.8, z: near.z };
+    if (W.vs.soft) assert.equal(s.nearAim(a, W), near, w); assert.equal(s.nearAim({ x: near.x + W.homing.radius * 1.2, z: near.z }, W), null, w);
+  }
+});
+test('rounds arrive within about a second at 300 m', () => { for (const W of Object.values(TUNING.weapons)) { let d = 0, t = 0; while (d < 300) { d += W.speed / 60 * (W.motor ? Math.min(1, W.motor + t) : 1); t += 1 / 60; } assert.ok(t < 1.1, `${W.label} ${t}`); } });
+test('the director backs off when the squad is hurt and presses when it is healthy', () => {
+  const sent = (hp) => { let n = 0; for (let seed = 1; seed <= 6; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }); while (s.time < 80 && !s.outcome) { for (const m of s.squad) m.hp = hp; s.step(null); for (const e of s.enemies) if (s.time - (e.born ??= s.time) > 12) e.hp = 0; s.drain(); } n += s.nextId; } return n; };
+  assert.ok(sent(100) > sent(25) * 1.15, `${sent(100)} against ${sent(25)}`);
+  const s = new Sim({ seed: 2, tuning: TUNING, options: defaults() }); while (s.time < 30) { for (const m of s.squad) m.hp = 100; s.step(null); }
+  s.hurtSquad(s.squad[0], 999); s.step(null); assert.equal(s.mood, 'ease'); const id = s.enemies.length + s.pending.length; for (let i = 0; i < 300; i++) { for (const m of s.squad) if (m.alive) m.hp = 100; s.step(null); } assert.ok(s.enemies.length + s.pending.length <= id, 'nobody new arrives while easing');
 });

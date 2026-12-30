@@ -7,36 +7,45 @@ export const TUNING = {
   },
   squad: {
     count: 6, hp: 100, speed: 3.6, contactSpeed: 0.6, contactRange: 60,
-    range: 85, damage: 9, interval: 0.9, accuracy: 0.34,
+    range: 85, damage: 9, interval: 0.9, accuracy: 0.13,
     regen: 1.2, regenDelay: 5, friendlyFire: 0.35,
     vs: { soldier: 1, soft: 0.35, armour: 0 },
     // Two of the squad carry launchers. They pick vehicles themselves and reload slowly.
     rpg: { carriers: [1, 4], cooldown: 16, range: 105, damage: 210, accuracy: 0.75, speed: 75 },
   },
   enemies: {
-    soldier: { hp: 30,  speed: 6.4, range: 84, damage: 5.5, interval: 1.5,  accuracy: 0.30, radius: 0.8, height: 1.8, splash: 0 },
+    soldier: { hp: 30,  speed: 6.4, range: 84, damage: 5.5, interval: 1.5,  accuracy: 0.40, radius: 0.8, height: 1.8, splash: 0 },
     soft:    { hp: 60,  speed: 9.5, range: 92, damage: 8,   interval: 0.55, accuracy: 0.30, radius: 1.9, height: 2.2, splash: 0 },
     armour:  { hp: 600, speed: 6,   range: 105, damage: 34,  interval: 3.4,  accuracy: 0.55, radius: 2.5, height: 2.6, splash: 3 },
   },
   weapons: {
     // Hold to fire. Overheats.
-    cannon:  { label: 'Autocannon', role: 'Infantry', zoom: 4, interval: 0.15, damage: 31, splash: 2.4, spread: 1.1, speed: 340, realSpeed: 880,
-               heatPerShot: 0.05, cool: 0.24, vs: { soldier: 1, soft: 0.4, armour: 0 } },
-    // Unguided. Hold to ripple the whole pod; they spread and land where they land.
-    rockets: { label: 'Rockets', role: 'Vehicles', zoom: 2, interval: 0.13, damage: 62, splash: 5, spread: 3, speed: 150, realSpeed: 700,
-               mag: 12, reload: 2.5, motor: 0.8, vs: { soldier: 1, soft: 1, armour: 0.2 } },
-    // Steers to the crosshair while in flight. One per press.
-    atgm:    { label: 'ATGM', role: 'Armour', zoom: 1, interval: 0.5, damage: 800, splash: 4.4, spread: 0, speed: 120, realSpeed: 445,
-               mag: 1, reload: 5.5, motor: 0.35, guided: true, vs: { soldier: 1, soft: 1, armour: 1 } },
+    cannon:  { label: 'Autocannon', role: 'Infantry', zoom: 3.6, interval: 0.09, damage: 31, splash: 3.6, spread: 0.9, speed: 880, realSpeed: 880,
+               heatPerShot: 0.03, cool: 0.24, homing: { radius: 5, rate: 14 }, vs: { soldier: 1, soft: 0.4, armour: 0 } },
+    // homing: rounds drift towards an enemy within `radius` metres of where they were aimed, at `rate` metres a second.
+    // Hold to ripple the whole pod.
+    rockets: { label: 'Rockets', role: 'Vehicles', zoom: 2.8, interval: 0.13, damage: 62, splash: 7.5, spread: 3, speed: 420, realSpeed: 700,
+               mag: 12, reload: 1.25, motor: 0.8, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, soft: 1, armour: 0.2 } },
+    // Fire and forget: it flies to where the crosshair was. One per press.
+    atgm:    { label: 'ATGM', role: 'Armour', zoom: 2, interval: 0.5, damage: 800, splash: 7, spread: 0, speed: 340, realSpeed: 445,
+               mag: 1, reload: 5.5, motor: 0.6, single: true, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, soft: 1, armour: 1 } },
   },
+  // The director watches the fight and decides when, how many and what to send. Threat is counted in points.
   director: {
-    maxAlive: 30, first: 5, interval: [4.1, 5.9], spawnBeyondEdge: 14, doors: [85, 125], // infantry come out of buildings this far from the squad
-    standoff: 58, // soldiers fall back, still firing, when the squad gets closer than this
-    maxVehicles: 2, // alive at once
-    group: [4, 6], softChance: 0.2, armourChance: 0.14, armourAfter: 45,
-    intensity: { move1: 1, objective: 1.35, move2: 1.25, hold: 1.4 },
+    first: 3, cost: { soldier: 1, soft: 3, armour: 5 },
+    threat: [8, 15],     // points it aims to keep on the map: squad in bad shape, squad in full health
+    rampTime: 60,        // seconds to build from the low figure to the full one
+    gap: [4, 7],         // shortest pause between groups
+    group: [3, 5], maxAlive: 16, maxVehicles: 2,
+    painLimit: 110,       // recent damage to the squad that makes it back off
+    painFade: 6,         // seconds for recent damage to fade
+    ease: [5, 8],       // how long it backs off; longer when the squad is hurt
+    softChance: 0.25, armourChance: 0.3, armourAfter: 45, armourGap: 35, armourHealth: 0.5, // no armour against a squad below half health
+    spawnBeyondEdge: 14, doors: [85, 125], // infantry come out of buildings this far from the squad
+    standoff: 58,        // soldiers fall back, still firing, when the squad gets closer than this
+    intensity: { move1: 1, objective: 1.15, move2: 1.1, hold: 1.2 },
   },
   mission: { insert: 14, plant: 38, hold: 26, transportLead: 11, board: 5, leave: 7 },
-  aim: { steadyTau: 0.03, // seconds of steadying per step of zoom, so magnified hand shake stays usable
+  aim: { steadyTau: 0.045, // seconds of steadying per step of zoom, so magnified hand shake stays usable
     assistDeg: 1.2, smoothTau: 0.12 },
 };

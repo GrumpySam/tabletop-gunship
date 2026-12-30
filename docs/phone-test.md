@@ -14,7 +14,7 @@ These need a real phone or real people. Nothing on this page has been done yet.
    npm run aim -- standing.json seated.json
    ```
 
-6. **Zoom.** Switch between the three weapons while moving the phone. Pass: 4× is steady enough to track a running soldier, and nobody feels queasy.
+6. **Zoom.** Switch between the three weapons while moving the phone. Pass: 3.6× is steady enough to track a running soldier, and nobody feels queasy.
 7. **Sound.** Pass: voices are understandable over the guns on the phone's speaker.
 8. **Comparisons.** Play a minute of each choice under "Compare design choices" and note your preference.
 

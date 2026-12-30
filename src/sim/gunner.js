@@ -26,9 +26,8 @@ export class Gunner {
   step(sim, dt) {
     this.time += dt;
     const o = { x: sim.center.x + this.eye.x, y: this.eye.y, z: sim.center.z + this.eye.z };
-    const guiding = sim.shots.some((s) => s.weapon === 'atgm') && this.target?.hp > 0;
     if (this.time >= (this.lookAt ?? 0) || !(this.pick?.hp > 0)) { this.pick = this.choose(sim, o); this.lookAt = this.time + 0.15; }
-    const t = guiding ? this.target : this.pick;
+    const t = this.pick;
     if (t?.id !== this.target?.id) { this.target = t; this.settled = 0; }
     // Ornstein-Uhlenbeck wander plus tremor.
     const a = Math.sqrt(2 * dt / 0.5) * this.k.wanderDeg;
@@ -42,7 +41,7 @@ export class Gunner {
         const ey = Math.atan2(Math.sin(wy - this.yaw), Math.cos(wy - this.yaw)), ep = wp - this.pitch, e = Math.hypot(ey, ep);
         const step = Math.min(e, (this.k.slewDeg * Math.PI / 180) * dt, e * dt * 9 + 1e-5);
         if (e > 1e-6) { this.yaw += ey / e * step; this.pitch += ep / e * step; }
-        if (this.policy === 'mixed' && !guiding) {
+        if (this.policy === 'mixed') {
           const W = sim.weapons;
           if (t.type === 'armour') this.weapon = W.atgm.reload <= 0 ? 'atgm' : 'rockets';
           else if (t.type === 'soft') this.weapon = W.rockets.reload <= 0 ? 'rockets' : 'cannon';

@@ -19,6 +19,7 @@ export class Sim {
     this.enemies = []; this.pending = []; this.rpgs = []; this.shots = []; this.events = [];
     this.heading = 0; this.leg = 1; this.progress = 0; this.outcome = null;
     this.nextWave = tuning.director.first; this.lastAngle = 0; this.greeted = false; this.contact = false;
+    this.mood = 'build'; this.pain = 0; this.easeUntil = 0; this.builtFrom = tuning.mission.insert; this.lastArmour = -99; this.lastAlive = tuning.squad.count;
     this.trigger = false; this.flow = new Uint16Array(MAP.w * MAP.h); this.flowAt = -1;
     const { insert } = this.level;
     this.center = { x: insert.from[0], z: insert.from[1] };
@@ -188,14 +189,22 @@ export class Sim {
     if (!k || this.time < this.T.mission.insert + 2) return;
     for (const p of this.pending) if (p.at <= this.time) this.place('soldier', p.x, p.z, 1.2);
     this.pending = this.pending.filter((p) => p.at > this.time);
-    this.nextWave -= DT;
+    this.pain *= Math.exp(-DT / D.painFade); this.nextWave -= DT;
+    const health = this.squad.reduce((h, m) => h + (m.alive ? Math.max(0, m.hp) : 0), 0) / (this.squad.length * this.T.squad.hp), alive = this.alive.length;
+    // Back off when the squad is being hurt badly or has just lost someone.
+    if (this.mood !== 'ease' && (this.pain > D.painLimit || alive < this.lastAlive)) { this.mood = 'ease'; this.easeUntil = this.time + this.rng.range(...D.ease) * (1.5 - 0.5 * health); }
+    this.lastAlive = alive;
+    if (this.mood === 'ease') { if (this.time < this.easeUntil) return; this.mood = 'build'; this.pain = 0; this.builtFrom = this.time - D.rampTime * 0.4; }
     if (this.nextWave > 0) return;
-    this.nextWave = this.rng.range(...D.interval) / k;
-    if (this.enemies.length + this.pending.length >= D.maxAlive) return;
-    const room = this.enemies.filter((e) => e.type !== 'soldier').length < D.maxVehicles;
-    const soft = this.rng.next() < D.softChance && room ? 1 : 0;
-    const armour = this.time > D.armourAfter && this.rng.next() < D.armourChance && room && !soft ? 1 : 0;
-    this.spawnGroup(this.rng.int(...D.group), soft, armour);
+    const count = this.enemies.length + this.pending.length, threat = this.enemies.reduce((n, e) => n + D.cost[e.type], this.pending.length * D.cost.soldier);
+    const ramp = clamp01((this.time - this.builtFrom) / D.rampTime), want = (D.threat[0] + (D.threat[1] - D.threat[0]) * ramp * health) * k, room = want - threat;
+    if (room < D.group[0] || count >= D.maxAlive) { this.nextWave = 0.5; return; }
+    // Fill the gap: perhaps a vehicle, then soldiers with what is left.
+    const free = this.enemies.filter((e) => e.type !== 'soldier').length < D.maxVehicles;
+    const armour = free && health > D.armourHealth && this.time > D.armourAfter && this.time - this.lastArmour > D.armourGap && this.rng.next() < D.armourChance ? 1 : 0;
+    const soft = free && !armour && this.rng.next() < D.softChance ? 1 : 0; if (armour) this.lastArmour = this.time;
+    const men = Math.max(armour || soft ? 2 : D.group[0], Math.min(D.group[1], Math.floor(room - armour * D.cost.armour - soft * D.cost.soft), D.maxAlive - count));
+    this.nextWave = this.rng.range(...D.gap); this.spawnGroup(men, soft, armour);
   }
   openNear(x, z) {
     const outside = (p) => !this.inView(p[0], p[1]);
@@ -295,7 +304,7 @@ export class Sim {
   }
   hurtSquad(s, dmg) {
     if (!s.alive || s.aboard) return;
-    s.hp -= dmg; s.hurtAt = this.time;
+    s.hp -= dmg; s.hurtAt = this.time; this.pain += dmg;
     if (s.hp <= 0) { s.alive = false; this.emit('down', { x: s.x, z: s.z, id: s.id }); }
   }
   hurtEnemy(e, dmg, weapon) {
@@ -359,7 +368,7 @@ export class Sim {
     if (!input.trigger) { this.trigger = false; return; }
     const pressed = !this.trigger; this.trigger = true;
     if (w.cool > 0 || w.locked || w.reload > 0) { if (pressed && w.cool <= 0) this.emit('dry', { weapon: key }); return; }
-    if (W.guided && !pressed) return; // one missile per press; rockets ripple while held
+    if (W.single && !pressed) return; // one missile per press; rockets ripple while held
     w.cool = W.interval; this.stats.shots[key]++;
     if (W.heatPerShot) { w.heat += W.heatPerShot; if (w.heat >= 1) { w.heat = 1; w.locked = true; this.emit('overheat'); } }
     if (W.mag && --w.ammo <= 0) w.reload = W.reload;
@@ -367,14 +376,29 @@ export class Sim {
     const to = { x: a.x + this.rng.gauss() * sp, y: a.y, z: a.z + this.rng.gauss() * sp };
     const from = { x: o.x + (a.x - o.x) * 0.08, y: o.y + (a.y - o.y) * 0.08 - 2, z: o.z + (a.z - o.z) * 0.08 };
     const speed = this.opt.shots === 'real' ? W.realSpeed : W.speed;
-    this.shots.push({ id: this.nextId++, weapon: key, from, pos: { ...from }, to, speed, age: 0, travelled: 0 });
+    this.shots.push({ id: this.nextId++, weapon: key, from, pos: { ...from }, to, speed, age: 0, travelled: 0, target: this.nearAim(a, W) });
     this.emit('fire', { weapon: key });
+  }
+  // The enemy a round will lean towards: the closest one to the aim point that this weapon can hurt.
+  nearAim(a, W) {
+    let best = null, score = W.homing.radius;
+    for (const e of this.enemies) {
+      if (e.hp <= 0 || !W.vs[e.type] || !this.inView(e.x, e.z)) continue;
+      const r = Math.hypot(e.x - a.x, e.z - a.z); if (r > W.homing.radius) continue;
+      const v = r * (W.homing.vehiclesFirst && e.type !== 'soldier' ? 0.3 : 1); if (v < score) { score = v; best = e; }
+    }
+    return best;
+  }
+  home(s, W, dt) {
+    const e = s.target; if (!e || e.hp <= 0) return;
+    const x = e.x - s.to.x, y = heightAt(e.x, e.z) - s.to.y, z = e.z - s.to.z, d = Math.hypot(x, z), k = Math.min(1, W.homing.rate * dt / (d || 1));
+    s.to.x += x * k; s.to.y += y * k; s.to.z += z * k;
   }
   flyShots(dt) {
     const keep = [];
     for (const s of this.shots) {
       s.age += dt;
-      const W = this.T.weapons[s.weapon]; if (W.guided && this.aimPoint) s.to = this.aimPoint;
+      const W = this.T.weapons[s.weapon]; this.home(s, W, dt);
       const dx = s.to.x - s.pos.x, dy = s.to.y - s.pos.y, dz = s.to.z - s.pos.z, d = Math.hypot(dx, dy, dz);
       const step = s.speed * dt * (W.motor && this.opt.shots !== 'real' ? Math.min(1, W.motor + s.age) : 1);
       s.dir = { x: dx / (d || 1), y: dy / (d || 1), z: dz / (d || 1) };
