@@ -1,0 +1,62 @@
+# Tabletop Gunship
+
+A greybox AR game. Mark out a play area on a table or floor, and a special forces squad crosses it while the terrain slides beneath them. Your phone is the attack helicopter: move it to look around, and keep the squad alive.
+
+All shapes, sounds and wording are original placeholders. The gunsight view takes its mood from gunship missions in military shooters, and uses no material from any of them.
+
+## Play on an Android phone
+
+You need Chrome on a phone that supports [Google Play Services for AR](https://developers.google.com/ar/devices).
+
+**From a computer over USB.** This works with a private repository.
+
+1. On the phone, turn on Developer options, then USB debugging. Connect it by USB and accept the prompt.
+2. On the computer, start the game server:
+
+   ```
+   node tools/serve.mjs
+   ```
+
+3. In Chrome on the computer, open `chrome://inspect/#devices`, choose **Port forwarding**, add port `8080` to `localhost:8080`, and tick **Enable port forwarding**.
+4. In Chrome on the phone, open `http://localhost:8080`.
+
+AR needs `https` or `localhost`, so opening the computer's network address on the phone will not work.
+
+**From GitHub Pages.** This needs a public repository or a paid GitHub plan, and the page itself is normally public. In the repository, open Settings, then Pages, and deploy from `main` and `/ (root)`. There is no build step.
+
+Then tap **Start in AR**, turn the phone sideways, and move it slowly over the surface until a marker appears. Set two corners along one edge, then the depth. **Use 1 m square** skips the corners.
+
+## Controls
+
+| | Phone | Computer preview |
+|---|---|---|
+| Look | Move the phone | Drag, with W A S D and Q E to move |
+| Change weapon | Tap the bottom-left button to rotate | 1, 2, 3 |
+| Fire | Hold the bottom-right button | Space |
+
+| Weapon | Use it on | Cost |
+|---|---|---|
+| 7.62 mm | Infantry | Overheats. Does nothing to armour |
+| 40 mm | Vehicles | 8 rounds, then a 5 second reload |
+| Missile | Armour | One shot, 11 second reload. Keep the crosshair on the target to steer it |
+
+Ticks on the weapon button show which weapons are ready. In the thermal view, your squad has rings and flashing strobes.
+
+## iPhone
+
+Safari on iPhone has no WebXR, so AR does not run there. **Play without AR** should work by dragging, but has not been tried on an iPhone. A real iPhone version needs another tracker with the same methods as `src/track/webxr.js`. The candidates are the 8th Wall engine, whose licence does not allow it in a paid product that relies mainly on it and requires attribution, or a native app.
+
+## Code
+
+- `src/tuning.js`: every number that shapes the game
+- `src/options.js`: player choices and design comparisons
+- `src/sim/`: the mission, seeded and independent of the browser
+- `src/view/`: drawing and sound
+- `src/track/`: AR tracking and the preview without AR
+- `tools/`: local server, balance runs, experiments, aim replay
+
+`npm test` runs the tests, `npm run balance` the 200-mission balance check, and `npm run experiments` the design comparisons. None of them need an install. Add `?debug` to the address for frame rate and tracking details, or `?seed=5` to repeat a mission.
+
+To add an insertion method such as a parachute or truck, add an entry to `TRANSPORTS` in `src/sim/level.js`, a shape in `src/view/models.js` and its name to the craft list in `src/view/stage.js`, then use it in `MISSIONS`.
+
+Three.js is included in `vendor/` under its MIT licence.

@@ -1,0 +1,32 @@
+# Phone and playtest checks
+
+These need a real phone or real people. Nothing on this page has been done yet.
+
+## On your phone, about 15 minutes
+
+1. **Size.** Set a play area to 1.00 m wide and measure it with a tape. Pass: within 3 cm.
+2. **Staying put.** Mark a corner with tape, walk around the area once, and check the corner again. Pass: it has not visibly moved.
+3. **Frame rate.** Under "Measure on this phone", run the heavy fight. Pass: 30 fps or better, with few frames over 33 ms.
+4. **Controls.** Hold Fire while tapping the weapon button. Pass: both respond, and the phone stays in landscape.
+5. **Aim recording.** Record once standing and once seated, downloading each. Then on the computer:
+
+   ```
+   npm run aim -- standing.json seated.json
+   ```
+
+6. **Comparisons.** Play a minute of each choice under "Compare design choices" and note your preference.
+
+## With three people who have not seen the game
+
+Hand over the phone on the first screen and say only: "Keep the squad alive." Do not help. Write down:
+
+| | Person 1 | Person 2 | Person 3 |
+|---|---|---|---|
+| Placed the area without help? | | | |
+| After a minute: "Where is the squad heading?" Correct? | | | |
+| First weapon used on armour | | | |
+| Weapon used on armour the second time | | | |
+| Fired on the squad by mistake? | | | |
+| Noticed an enemy before it entered the area? How? | | | |
+
+Pass: all three place the area, say where the squad is heading, and use a missile on armour by the second time.

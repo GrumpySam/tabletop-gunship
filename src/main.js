@@ -1,0 +1,210 @@
+import * as THREE from '../vendor/three.module.js';
+import { TUNING } from './tuning.js';
+import { OPTIONS, sanitise } from './options.js';
+import { Sim, DT, halfExtents } from './sim/sim.js';
+import { Stage } from './view/stage.js';
+import { Audio } from './view/audio.js';
+import { Placement } from './placement.js';
+import { Recorder } from './recorder.js';
+import { FrameLog } from './framelog.js';
+import { DesktopTracker } from './track/desktop.js';
+import { WebXRTracker } from './track/webxr.js';
+
+const $ = (id) => document.getElementById(id);
+const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
+const query = new URLSearchParams(location.search);
+const options = sanitise({ ...store.get('gunship.options'), ...Object.fromEntries(query) });
+
+const renderer = new THREE.WebGLRenderer({ canvas: $('view'), antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(2, devicePixelRatio));
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(62, 1, 0.01, 30);
+const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1.5, 3, 1); scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8d88, 1.7), sun);
+const audio = new Audio(), log = new FrameLog();
+const g = { mode: 'home', what: 'mission', weapon: 'mg', trigger: false, acc: 0, kick: 0, paused: false, tracked: true };
+let tracker, stage, sim, placement, recorder;
+
+// ---------- Home ----------
+function field(key) {
+  const o = OPTIONS[key], label = document.createElement('label'), span = document.createElement('span'), sel = document.createElement('select');
+  label.className = 'field'; span.textContent = o.label;
+  for (const [v, t] of Object.entries(o.values)) sel.add(new Option(t, v, false, options[key] === v));
+  sel.onchange = () => { options[key] = sel.value; store.set('gunship.options', options); };
+  label.append(span, sel); return label;
+}
+for (const k in OPTIONS) $(OPTIONS[k].test ? 'opts-test' : 'opts-main').append(field(k));
+$('debug').checked = query.has('debug');
+let arReady = false;
+WebXRTracker.supported().then((ok) => {
+  arReady = ok; const b = $('go-ar'); b.disabled = !ok; b.textContent = ok ? 'Start in AR' : 'AR not available here';
+  if (!ok) { $('go-preview').classList.add('primary'); b.classList.remove('primary');
+    $('ar-note').textContent = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : /iPhone|iPad/.test(navigator.userAgent) ? 'Safari on iPhone does not offer the AR tracking this needs. You can still play without AR.' : 'AR needs Chrome on an Android phone that supports Google Play Services for AR.'; }
+});
+const savedPoses = () => $('save-record').hidden = !store.get('gunship.poses'); savedPoses();
+
+async function begin(what, ar) {
+  if (!ar && matchMedia('(pointer: coarse)').matches) await document.documentElement.requestFullscreen?.().catch(() => {});
+  g.what = what; audio.start(); show(null);
+  tracker = ar ? new WebXRTracker(renderer, scene, camera, $('app')) : new DesktopTracker(renderer, scene, camera, $('look'));
+  try { await tracker.start({ onFrame: frame, onPose: ({ tracked }) => { g.tracked = tracked; }, onEnd: goHome }); }
+  catch (e) { goHome(); $('ar-note').textContent = `AR could not start (${e.name}). Check camera permission and that Google Play Services for AR is up to date.`; return; }
+  // Works in full screen on Android; where it is refused, the turn-sideways prompt takes over.
+  try { await screen.orientation?.lock?.('landscape'); } catch { /* prompt covers it */ }
+  startPlacing();
+}
+$('go-ar').onclick = () => begin('mission', true); $('go-preview').onclick = () => begin('mission', false);
+$('go-stress').onclick = () => begin('stress', arReady); $('go-record').onclick = () => begin('record', arReady);
+$('save-record').onclick = () => {
+  const a = document.createElement('a'), url = URL.createObjectURL(new Blob([localStorage.getItem('gunship.poses')], { type: 'application/json' }));
+  a.href = url; a.download = 'aim-recording.json'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+};
+function show(id) { for (const s of ['home', 'place', 'hud', 'modal']) $(s).hidden = s !== id; g.trigger = g.tap = false; $('fire').classList.remove('down'); }
+function clear() { stage?.dispose(); stage = null; sim = null; recorder?.dispose(); recorder = null; placement?.dispose(); placement = null; }
+function goHome() { clear(); audio.stop(); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); savedPoses(); show('home'); }
+async function quit() { const t = tracker; if (!t) return goHome(); await t.stop(); if (tracker) goHome(); }
+
+// ---------- Placing the play area ----------
+function startPlacing() { clear(); g.anchored = false; g.mode = 'place'; g.paused = false; show('place'); placement = new Placement(scene); if (tracker.room) tracker.room.visible = true; placeUi(); }
+function placeUi() {
+  const p = placement, done = p.step === 'adjust';
+  $('sizer').hidden = !done; $('place-quick').hidden = p.step !== 'a'; $('place-set').textContent = done ? 'Start' : 'Set corner';
+  $('size-x').textContent = `${p.size.x.toFixed(2)} m`; $('size-z').textContent = `${p.size.z.toFixed(2)} m`;
+}
+function placeTip() {
+  const p = placement, seen = !!p.point;
+  $('place-tip').textContent = p.step === 'adjust' ? 'Check the size, clear the space around you, then start.' : !seen ? 'Move the phone slowly over the table or floor until a marker appears.'
+    : { a: 'Aim at one corner of the play area and set it.', b: `Aim along the edge to the next corner. ${p.size.x.toFixed(2)} m`, c: `Aim across to set the depth. ${p.size.x.toFixed(2)} × ${p.size.z.toFixed(2)} m` }[p.step];
+  $('place-set').disabled = p.step !== 'adjust' && !(seen && p.valid); $('place-quick').disabled = !seen;
+}
+$('place-set').onclick = async () => { if (placement.step !== 'adjust') { placement.set(); return placeUi(); } if (!g.locking) { g.locking = true; try { await lockArea(); } finally { g.locking = false; } } };
+$('place-quick').onclick = () => { placement.quick(camera); placeUi(); };
+$('place-back').onclick = () => { if (placement.step === 'a') quit(); else { placement.back(); placeUi(); } };
+for (const b of document.querySelectorAll('[data-size]')) b.onclick = () => { const [a, d] = b.dataset.size.split(','); placement.resize(a, Number(d)); placeUi(); };
+
+async function lockArea() {
+  const { position, quaternion } = placement.group, size = { ...placement.size };
+  g.area = { position: position.clone(), quaternion: quaternion.clone(), size };
+  const anchored = await tracker.anchor(g.area.position, g.area.quaternion);
+  if (!tracker) return; g.anchored = !!anchored; launch();
+}
+function launch() {
+  clear(); g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.weapon = 'mg';
+  const { size, position, quaternion } = g.area;
+  if (g.what === 'record') { recorder = new Recorder($('posture').value); recorder.root.position.copy(position); recorder.root.quaternion.copy(quaternion); scene.add(recorder.root); recorder.fit(size); g.mode = 'record'; show('hud'); hudFor(false); return; }
+  const { metresPerMetre, half } = halfExtents(size.x, size.z, options.scale, TUNING.scale);
+  sim = new Sim({ seed: Number(query.get('seed')) || (g.what === 'stress' ? 1 : 1 + Math.floor(Math.random() * 1e6)), tuning: TUNING, options: { ...options }, half });
+  stage = new Stage(sim, { sizeX: size.x, sizeZ: size.z, metresPerMetre, options }); stage.root.position.copy(position); stage.root.quaternion.copy(quaternion); scene.add(stage.root);
+  if (tracker.room) tracker.room.visible = options.look !== 'full'; // in AR there is no virtual room to hide
+  g.mode = 'play'; show('hud'); $('hud').classList.toggle('thermal', options.look !== 'day'); hudFor(true); say('Gunship, you are cleared in. Watch for our strobes.', 4);
+}
+
+// ---------- Controls ----------
+const WKEYS = Object.keys(TUNING.weapons), wbtn = $('weapon');
+wbtn.querySelector('span').replaceChildren(...WKEYS.map(() => document.createElement('i')));
+function pick(k) {
+  g.weapon = k; const W = TUNING.weapons[k], next = TUNING.weapons[WKEYS[(WKEYS.indexOf(k) + 1) % WKEYS.length]];
+  text('w-name', W.label); $('cross').dataset.w = k; wbtn.setAttribute('aria-label', `Weapon: ${W.label}. Tap for ${next.label}`);
+  [...wbtn.querySelector('span').children].forEach((el, i) => el.classList.toggle('sel', WKEYS[i] === k));
+}
+const rotate = () => { pick(WKEYS[(WKEYS.indexOf(g.weapon) + 1) % WKEYS.length]); audio.tone(520, 0.05, 0.15); };
+// Switch on touch-down for speed; the click that follows a touch is ignored, but keyboard clicks count.
+wbtn.addEventListener('pointerdown', (e) => { e.preventDefault(); rotate(); });
+wbtn.addEventListener('click', (e) => { if (e.detail === 0) rotate(); });
+// A quick tap can start and end between frames, so each press is held until one step has used it.
+const setFire = (on) => { if (on) g.tap = true; g.trigger = on; $('fire').classList.toggle('down', on); };
+$('fire').addEventListener('pointerdown', (e) => { e.preventDefault(); try { $('fire').setPointerCapture(e.pointerId); } catch { /* not capturable */ } setFire(true); });
+for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fire').addEventListener(n, () => setFire(false));
+$('app').addEventListener('contextmenu', (e) => e.preventDefault());
+addEventListener('keydown', (e) => { if (g.mode !== 'play' || e.repeat) return; if (e.code === 'Space') { e.preventDefault(); setFire(true); } const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (i >= 0) pick(WKEYS[i]); if (e.code === 'Escape') g.paused ? resume() : pause(); });
+addEventListener('keyup', (e) => { if (e.code === 'Space') setFire(false); });
+addEventListener('blur', () => setFire(false));
+document.addEventListener('visibilitychange', () => { if (document.hidden && g.mode === 'play' && !g.paused) pause(); });
+
+// ---------- Modal ----------
+function modal(title, body, actions) { $('m-title').textContent = title; $('m-body').replaceChildren(...body); $('m-actions').replaceChildren(...actions.map(([t, f, p]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; if (p) b.className = 'primary'; return b; })); $('modal').hidden = false; }
+const table = (rows) => { const t = document.createElement('table'); for (const [a, b] of rows) { const r = t.insertRow(); r.insertCell().textContent = a; r.insertCell().textContent = b; } return t; };
+const para = (t) => { const p = document.createElement('p'); p.textContent = t; return p; };
+function pause() { g.paused = true; setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], ['Restart mission', launch], ['Move the play area', startPlacing], ['Quit', quit]]); }
+function resume() { g.paused = false; $('modal').hidden = true; }
+$('pause').onclick = pause;
+function finish() {
+  g.mode = 'over'; setFire(false); const s = sim.stats, won = sim.outcome === 'won', f = log.summary();
+  const mm = `${Math.floor(sim.time / 60)}:${String(Math.floor(sim.time % 60)).padStart(2, '0')}`, stress = g.what === 'stress';
+  const rows = stress ? [] : [['Squad home', `${won ? sim.alive.length : 0} of ${sim.squad.length}`], ['Time', mm], ['Your kills', s.playerKills], ['Rounds on your own squad', s.friendlyHits]];
+  if (f) rows.push(['Typical frame rate', `${f.medianFps} fps`], ['Slowest 5% of frames', `${f.p95ms} ms or more`]);
+  if (stress) rows.push(['Frames over 33 ms', `${f?.slow ?? '-'}%`]);
+  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The charge is set and the squad is out.' : 'Armour needs missiles. The 40 mm stops vehicles before they reach the squad.'), table(rows)], [['Play again', launch, true], ['Move the play area', startPlacing], ['Quit', quit]]);
+}
+
+// ---------- HUD ----------
+let sayUntil = 0;
+function say(text, secs = 2.6, bad = false) { const c = $('callout'); if (c.textContent !== text || g.time > sayUntil) audio.radio(); c.textContent = text; c.className = bad ? 'on bad' : 'on'; sayUntil = g.time + secs; }
+function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = !play; $('bar').hidden = true; pick('mg'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
+const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Move to the compound', null], objective: ['Planting the charge', 'Hold them off'], move2: ['Move to extraction', null], hold: ['Hold for pickup', 'Transport on its way'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
+const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+function hud() {
+  const [a, b] = TASK[sim.phase]; text('task', a);
+  text('detail', b ?? `${Math.round(Math.hypot(sim.goal[0] - sim.center.x, sim.goal[1] - sim.center.z))} m to go${sim.contact ? ', slowed by contact' : ''}`);
+  const M = TUNING.mission, p = sim.phase === 'objective' ? sim.progress : sim.phase === 'hold' ? sim.phaseTime / M.hold : 0;
+  $('bar').hidden = !p; $('bar').firstElementChild.style.transform = `scaleX(${p})`;
+  sim.squad.forEach((m, i) => { const el = $('pips').children[i]; el.style.setProperty('--hp', `${Math.max(0, m.hp)}%`); el.classList.toggle('out', !m.alive); });
+  for (const k of WKEYS) { const w = sim.weapons[k], W = TUNING.weapons[k], ready = W.heatPerShot ? 1 - w.heat : w.reload > 0 ? 1 - w.reload / W.reload : w.ammo / W.mag; const wait = w.locked || w.reload > 0; wbtn.querySelector('span').children[WKEYS.indexOf(k)].classList.toggle('off', wait); if (k === g.weapon) { wbtn.querySelector('u').style.transform = `scaleX(${ready})`; wbtn.classList.toggle('wait', wait); } }
+  const ap = sim.aimPoint, near = (list, r) => ap && list.some((e) => Math.hypot(e.x - ap.x, e.z - ap.z) < r);
+  const cls = near(sim.alive.filter((m) => !m.aboard), TUNING.weapons[g.weapon].splash) ? 'friend' : near(sim.enemies, 2.6) ? 'on' : '';
+  $('cross').className = `cross ${cls}${g.time < g.hitUntil ? ' hit' : ''}`; text('warn', cls === 'friend' ? 'Squad in blast area' : '');
+  if (ap) { const o = stage.toSim(org, fwd).origin; text('s-range', `${Math.round(Math.hypot(ap.x - o.x, ap.y - o.y, ap.z - o.z))} m`); }
+  g.kick *= 0.8; $('cross').style.setProperty('--kick', `${-g.kick}px`);
+}
+// Direction of a battlefield point as the player sees it from where they are standing.
+function side(x, z) {
+  const d = new THREE.Vector3(x - sim.center.x, 0, z - sim.center.z).applyQuaternion(stage.root.quaternion), f = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion); f.y = 0; if (f.lengthSq() < 0.01) f.set(0, 1, 0).applyQuaternion(camera.quaternion).setY(0); f.normalize();
+  const ahead = d.dot(f), right = d.x * -f.z + d.z * f.x, l = Math.hypot(ahead, right) || 1;
+  return { name: Math.abs(ahead) > Math.abs(right) ? (ahead > 0 ? 'far side' : 'near side') : right > 0 ? 'right' : 'left', pan: Math.max(-1, Math.min(1, right / l)) };
+}
+function events() {
+  const th = options.threats, buzz = (p) => { if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(p); };
+  for (const e of sim.drain()) {
+    stage.handle(e); const s = e.x !== undefined ? side(e.x, e.z) : e.from ? side(e.from.x, e.from.z) : { pan: 0 };
+    if (e.type !== 'contact' || th === 'all' || th === 'sound') audio.event(e, s.pan);
+    if (e.type === 'contact' && (th === 'all' || th === 'callouts')) say(`${{ soldier: 'Foot mobiles', soft: 'Vehicle inbound', armour: 'Armour! Need a missile' }[e.kind]}, ${s.name}`, 2.6);
+    if (e.type === 'fire') { g.kick = { mg: 3, cannon: 11, missile: 16 }[e.weapon]; if (e.weapon !== 'mg') buzz(e.weapon === 'cannon' ? 25 : 60); else if (g.time > (g.buzzAt ?? 0)) { buzz(12); g.buzzAt = g.time + 0.12; } }
+    if (e.type === 'impact' && (e.weapon === 'cannon' || e.weapon === 'missile')) { g.kick = e.weapon === 'missile' ? 14 : 6; if (e.weapon === 'missile') buzz(120); }
+    if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') say(e.kind === 'armour' ? 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8);
+    if (e.type === 'hit') g.hitUntil = g.time + 0.12;
+    if (e.type === 'down') { say('Man down, man down', 3, true); buzz([80, 60, 80]); }
+    if (e.type === 'friendly') say('Check fire! That is us', 2, true);
+    if (e.type === 'ricochet') say('Rounds bouncing off armour', 1.4, true);
+    if (e.type === 'overheat') say('Gun overheated', 1.6, true);
+    if (e.type === 'planted') { say('Charge is set. Moving to pickup', 3); buzz(200); }
+    if (e.type === 'end') finish();
+  }
+}
+
+// ---------- Frame ----------
+let upright = false; $('turn-skip').onclick = () => { upright = true; };
+const fwd = new THREE.Vector3(), org = new THREE.Vector3();
+function frame(dt) {
+  g.time = (g.time ?? 0) + dt; if (g.time > sayUntil) $('callout').classList.remove('on');
+  const turn = !upright && matchMedia('(pointer: coarse) and (orientation: portrait)').matches; if ($('turn').hidden === turn) $('turn').hidden = !turn;
+  const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) ap.decompose(root.position, root.quaternion, new THREE.Vector3());
+  org.setFromMatrixPosition(camera.matrixWorld); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld);
+  if (g.mode === 'place') { placement.update(tracker.hit(), camera); placeTip(); }
+  if (g.mode === 'record') { if (g.tracked && !g.paused && recorder.update(dt, org, fwd)) { const ok = store.set('gunship.poses', recorder.data(tracker.kind)); g.mode = 'over'; modal(ok ? 'Recording saved' : 'Recording too large to save', [para(ok ? 'Quit to the first screen, then open Measure on this phone to download it.' : 'Free some browser storage and try again.')], [['Record again', launch], ['Quit', quit, true]]); } text('task', 'Follow the target'); text('detail', `${Math.ceil(60 - recorder.t)} s left`); }
+  if (stage) {
+    const running = g.mode === 'play' && !g.paused && g.tracked && $('turn').hidden;
+    if (g.mode === 'play' && !g.tracked) say('Tracking lost. Point at the play area.', 0.5, true);
+    if (running) {
+      log.add(dt, sim.enemies.length); g.acc = Math.min(0.1, g.acc + dt);
+      if (g.what === 'stress') stress();
+      while (g.acc >= DT && !sim.outcome) { g.acc -= DT; const ray = stage.toSim(org, fwd); sim.step({ ...ray, trigger: g.trigger || g.tap, weapon: g.weapon }); g.tap = false; }
+      stage.update(dt); events(); if (stage && sim) hud();
+    }
+  }
+  if ($('debug').checked) { $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${renderer.info.render.calls}  tris ${renderer.info.render.triangles}` : ''}`; }
+}
+function stress() {
+  for (const m of sim.squad) m.hp = 1e6; if (sim.phase === 'insert') sim.phaseTime = Math.max(sim.phaseTime, 13);
+  if (sim.enemies.length < 38) sim.spawnGroup(5, 1, 1);
+  g.trigger = true; if (Math.floor(g.time) % 3 === 0) pick('cannon'); else pick('mg');
+  if (g.time > 45) { sim.finish('done'); }
+}
+if (query.has('debug')) window.game = { g, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };

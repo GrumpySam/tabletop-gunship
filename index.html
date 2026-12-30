@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#15191c">
+<title>Tabletop Gunship</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2315191c'/><path d='M16 5v7M16 20v7M5 16h7M20 16h7' stroke='%23ffc23d' stroke-width='3'/></svg>">
+<link rel="stylesheet" href="src/style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="app">
+  <div id="look"></div>
+
+  <main id="home" class="screen">
+    <div class="sheet">
+      <h1>Tabletop Gunship</h1>
+      <p class="lede">Your phone is the attack helicopter. Keep the squad alive while they cross your table.</p>
+      <button id="go-ar" class="primary" disabled>Checking for AR</button>
+      <button id="go-preview">Play without AR</button>
+      <p id="ar-note" class="note"></p>
+      <section><h2>Mission</h2><div id="opts-main"></div></section>
+      <details><summary>Compare design choices</summary><p class="note">Switch one at a time, play a minute of each, and note which you prefer.</p><div id="opts-test"></div></details>
+      <details><summary>Measure on this phone</summary>
+        <label class="check"><input type="checkbox" id="debug"> Show frame rate and tracking</label>
+        <p class="note">The heavy fight runs for 45 seconds and reports frame times.</p><button id="go-stress">Run the heavy fight</button>
+        <p class="note">Aim recording follows a moving target for 60 seconds. It saves phone movement only, on this phone, until you download it.</p>
+        <label class="field"><span>Position</span><select id="posture"><option value="standing">Standing</option><option value="seated">Seated</option></select></label>
+        <button id="go-record">Record aiming</button><button id="save-record" hidden>Download last recording</button>
+      </details>
+    </div>
+  </main>
+
+  <div id="place" class="screen pass" hidden>
+    <div class="cross small"></div>
+    <div class="tip" id="place-tip"></div>
+    <div class="dock"><div id="sizer" hidden>
+      <div class="step"><span>Width</span><button data-size="x,-0.05" aria-label="Narrower">−</button><b id="size-x"></b><button data-size="x,0.05" aria-label="Wider">+</button></div>
+      <div class="step"><span>Depth</span><button data-size="z,-0.05" aria-label="Shallower">−</button><b id="size-z"></b><button data-size="z,0.05" aria-label="Deeper">+</button></div></div>
+      <div class="row"><button id="place-back">Back</button><button id="place-quick">Use 1 m square</button><button id="place-set" class="primary">Set corner</button></div></div>
+  </div>
+
+  <div id="hud" class="screen pass" hidden>
+    <header><div><b id="task"></b><span id="detail"></span></div><div id="pips"></div><button id="pause" aria-label="Pause">II</button></header>
+    <div id="bar"><i></i></div>
+    <div id="callout" role="status"></div>
+    <div class="cross" id="cross" data-w="mg"><i></i></div>
+    <div id="sight"><span id="s-range"></span></div>
+    <div id="warn"></div>
+    <button id="weapon"><b id="w-name"></b><span></span><u></u></button>
+    <button id="fire">Fire</button>
+  </div>
+
+  <div id="modal" class="screen shade" hidden><div class="sheet"><h1 id="m-title"></h1><div id="m-body"></div><div id="m-actions"></div></div></div>
+  <div id="turn" class="screen shade" hidden><div class="sheet"><h1>Turn your phone sideways</h1><p class="note">The game is laid out for landscape. If the screen stays upright, turn on auto-rotate.</p><button id="turn-skip">Play upright anyway</button></div></div>
+  <pre id="stats" hidden></pre>
+</div>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

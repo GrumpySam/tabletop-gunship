@@ -1,0 +1,9 @@
+node_modules/
+*.log
+.DS_Store
+.claude/
+.env*
+*.pem
+*.key
+# Pose recordings are motion data from a real person; share them deliberately.
+traces/
