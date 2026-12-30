@@ -136,7 +136,7 @@ export class Audio {
     // Impacts are heard a beat after they are seen, as they would be from altitude.
     if (e.type === 'impact' && e.weapon === 'cannon' && this.gate('ci', 85) && !this.clip('dirt', 0.26, pan, 0.9)) this.burst(700, 0.16, 0.3, pan);
     if (e.type === 'clang' && this.gate('cl', 65)) this.clip('clang', 0.4, pan, 0.9);
-    if (e.type === 'glance' && this.gate('ric', 110)) this.clip('ric', 0.34, pan, 0.85 + Math.random() * 0.3);
+    if (e.type === 'glance' && this.gate('ric', 160)) this.clip('ric', 0.18, pan, 0.85 + Math.random() * 0.3); // they ring for a second and pile up, so they are kept well under the gun
     if (e.type === 'broke') { this.clip('breakdown', 0.8, pan, 0.92); this.clip('clang', 0.6, pan, 0.7); this.thump(0.5, pan); }
     if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { const big = e.weapon === 'atgm'; this.thump(big ? 1 : 0.7, pan, big ? 110 : 140, big ? 30 : 42, big ? 0.8 : 0.45); if (this.clip(big ? 'big-blast' : 'blast', big ? 1 : 0.75, pan, e.weapon === 'shell' ? 1.1 : e.weapon === 'mortar' ? 0.82 : 0.95)) return; this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
     if (e.type === 'tracer' && e.gun === 'mini') { if (this.gate('mini', 62) && !this.clip('mg', 0.3, pan, 1.2)) this.burst(2600, 0.04, 0.08, pan); }
