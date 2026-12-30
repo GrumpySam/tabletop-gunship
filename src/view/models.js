@@ -6,7 +6,8 @@ export const grey = (l) => { const v = Math.max(0, Math.min(255, Math.round(l * 
 // Thermal stand-in for a painted colour.
 export const heat = (color) => color === COLOR.friend || color === COLOR.goal || color === COLOR.hostile ? 0xffffff : grey((((color >> 16) & 255) * 0.3 + ((color >> 8) & 255) * 0.59 + (color & 255) * 0.11) * 0.42 / 255);
 let index, blob, loading;
-export const loadModels = () => loading ??= Promise.all(['json', 'bin'].map((e) => fetch(new URL(`../../models/models.${e}`, import.meta.url)).then((r) => { if (!r.ok) throw new Error(`models.${e} ${r.status}`); return e === 'json' ? r.json() : r.arrayBuffer(); })))
+// no-cache: a kept copy is used only if the server says it is still the current one, so the two files always belong together.
+export const loadModels = () => loading ??= Promise.all(['json', 'bin'].map((e) => fetch(new URL(`../../models/models.${e}`, import.meta.url), { cache: 'no-cache' }).then((r) => { if (!r.ok) throw new Error(`models.${e} ${r.status}`); return e === 'json' ? r.json() : r.arrayBuffer(); })))
   .then(([j, b]) => { index = j; blob = b; }).catch((e) => { loading = null; throw e; });
 // Vertex layout, 24 bytes: position 3 floats, normal 3 bytes, pad, red, green, blue, heat, bone a, bone b, share of b, pad.
 export function geometry(name, rigged = false) {

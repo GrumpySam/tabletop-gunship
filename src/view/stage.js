@@ -11,8 +11,8 @@ import { LAMPS, light, paint, PEAK, SUN } from './paint.js';
 import { noiseTexture } from './noise.js';
 export { SUN };
 
-const NEAR = 5, TILE = 100, CELL = { squad: 0.14, hostile: 0.14, armour: 0.24, 'armour-top': 0.2, soft: 0.2, 'soft-top': 0.13, bale: 0.4, sandbags: 0.3, car: 0.25, objective: 0.3, crates: 0.25, brick: 0.4, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
-const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 5 }; // rough heights for shadows
+const NEAR = 5, TILE = 100, CELL = { squad: 0.14, hostile: 0.14, armour: 0.24, 'armour-top': 0.2, soft: 0.2, 'soft-top': 0.13, bale: 0.4, sandbags: 0.3, car: 0.25, objective: 0.1, radar: 0.08, crates: 0.25, brick: 0.4, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
+const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 6.5 }; // rough heights for shadows
 const LIFT = 0.012; // terrain sits this far above the real surface, in real metres
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -37,7 +37,8 @@ export class Stage {
     this.unit = this.paint({ vcol: true, ...warm }); this.people = this.paint({ vcol: true, people: true, ...warm });
     this.eye = null; this.lods = []; this.wide = 9;
     this.fxMat = new THREE.MeshBasicMaterial({ color: 0xffffff }); this.models = {};
-    this.pool = {}; this.fallen = {}; this.stillAt = null; this.corpses = []; this.tracers = []; this.fires = []; this.scars = []; this.boom = 0; this.euler = new THREE.Euler(0, 0, 0, 'YXZ');
+    this.pool = {}; this.fallen = {}; this.stillAt = null; this.corpses = []; this.tracers = []; this.skips = []; this.spin = 0.9; this.fell = 0; this.fires = []; this.scars = []; this.boom = 0; this.euler = new THREE.Euler(0, 0, 0, 'YXZ');
+    // skips: rounds that bounced off. spin, fell: the radar's antenna.
     this.terrain(); this.units(); this.effects(); this.frame();
   }
   model(name) {
@@ -186,7 +187,7 @@ export class Stage {
     this.spotOf = new Map(); this.falls = []; for (const p of L.props) { const spot = at(p.x, heightAt(p.x, p.z) - 0.1, p.z, p.yaw, p.k, green.includes(p.kind) ? tone(rng.range(0.75, 1.15), 0) : tone(rng.range(0.88, 1.08)), p.sx, p.sz); (by[p.kind] ??= []).push(spot); this.spotOf.set(p, spot); }
     this.field = new Map(); crops(L.rows, { tile: TILE, height: (x, z) => heightAt(x, z) - 0.1 }).forEach(({ x, z, kind, geo }, i) => { const name = 'crop' + i; this.models[name] = geo; this.lods.push({ g: geo, cell: 1, full: geo.index, low: geo.index }); by[name] = [{ x, z, tint: white, k: 1, m: new THREE.Matrix4(), crop: kind }]; });
     this.village(by);
-    { const o = OBJECTIVE, k = 1.35, y = heightAt(o.x, o.z) - 0.1; this.radar = new THREE.Mesh(this.model('radar'), this.prop); this.radar.position.set(o.x - Math.sin(o.yaw) * 1.4 * k, y + 6.7 * k, o.z - Math.cos(o.yaw) * 1.4 * k); this.radar.scale.setScalar(k); this.radar.frustumCulled = false; this.world.add(this.radar); }
+    { const o = OBJECTIVE, k = 1.35, y = heightAt(o.x, o.z) - 0.1; this.radar = new THREE.Mesh(this.model('radar'), this.prop); this.radar.position.set(o.x - Math.sin(o.yaw) * 1.4 * k, y + 6.7 * k, o.z - Math.cos(o.yaw) * 1.4 * k); this.radar.scale.setScalar(k); this.radar.rotation.order = 'YXZ'; this.radarAt = this.radar.position.clone(); this.radar.frustumCulled = false; this.world.add(this.radar); }
     // Sagging wires between the poles.
     const wire = []; for (const [a, b] of L.wires) for (const o of [-0.93, 0.93]) { const end = (p) => new THREE.Vector3(p.x + Math.cos(p.yaw) * o, heightAt(p.x, p.z) + 8.4, p.z - Math.sin(p.yaw) * o), p = end(a), q2 = end(b); for (let i = 0; i < 6; i++) for (const j of [i, i + 1]) { const t = j / 6; wire.push(p.x + (q2.x - p.x) * t, p.y + (q2.y - p.y) * t - 4 * t * (1 - t) * 1.1, p.z + (q2.z - p.z) * t); } }
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)); wg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(wire.length).fill(0.5), 3)); const lines = new THREE.LineSegments(wg, this.paint({ color: 0x3a3a3a})); lines.frustumCulled = false; this.world.add(lines); this.wire = wg.attributes.position;
@@ -214,6 +215,7 @@ export class Stage {
     const mark = (map) => this.paint({ map, clear: true, heat: true }), sheet = () => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     this.splats = []; this.drops = []; for (const [name, map, cap] of [['splat0', splash(3), 40], ['splat1', splash(11), 40], ['splat2', splash(23), 40], ['drop', soft, 260]]) { const im = this.inst(name, sheet(), mark(map), cap); for (let i = 0; i < cap; i++) im.setColorAt(i, col.set(0xffffff)); }
     this.inst('shadow', new THREE.PlaneGeometry(2.7, 2.7).rotateX(-Math.PI / 2), this.paint({ color: 0x141414, map: soft, clear: true, opacity: 0.6 }), 90);
+    { const im = this.inst('part', build([[0.44, 0.56, 0.24, 0, 0, 0, 0xffffff], [0.3, 0.1, 0.26, 0, 0.1, 0, 0x9a9a9a]]), this.unit, 1); im.setColorAt(0, col.set(0xffffff)); } // what the squad took out of the radar
     this.inst('mate', new THREE.RingGeometry(0.88, 1, 6, 1, -0.35, 0.7).rotateX(-Math.PI / 2), this.paint({ color: 0xe8e8e8}), 4); // four short arcs where the other gunship is aiming
     this.craft = {};
     const part = (name, x = 0, y = 0, z = 0) => { const p = new THREE.Mesh(this.model(name), this.unit); p.frustumCulled = false; p.position.set(x, y, z); return p; };
@@ -284,6 +286,13 @@ export class Stage {
         P.flash(x, y, z, 30, 0.45); P.sparks(x, y, z, 40, 42, 1, 1.6); P.smoke(x, y, z, 7, 11, 25, 2.2, 0.85, 1, 0.45); P.smoke(x, y, z, 10, 13, 32, 6.5, 0.5, 0.85, 0.7); this.scar(x, y, z, 4.5); this.boom = 1;
       } else { this.lamp(x, y + 3, z, 3.6, 34, 0.3); const s = ev.weapon === 'shell' ? 0.7 : ev.weapon === 'mortar' ? 1.15 : 1; if (ev.weapon === 'mortar') { P.sparks(x, y, z, 16, 30, 0.8, 1.3); P.smoke(x, y, z, 5, 2, 9, 3.4, 0.6, 0.72, 0.25); } this.last = { x, z, at: this.time }; P.flash(x, y, z, 7.5 * s, 0.18); P.sparks(x, y, z, 14, 24, 0.5, 0.9); P.smoke(x, y, z, 3, 2, 7 * s, 2.6, 0.5, 0.9); this.scar(x, y, z, 1.8 * s); }
     }
+    // A round skips off the ground: sparks thrown forward, and the round itself glowing away at a new angle.
+    if (ev.type === 'glance') {
+      const { x, y, z, dir: d } = ev; for (let i = 0; i < 4; i++) { const k = 12 + Math.random() * 26; P.add(x, y + 0.3, z, { vx: (d.x + Math.random() * 0.5 - 0.25) * k, vy: d.y * k + Math.random() * 7, vz: (d.z + Math.random() * 0.5 - 0.25) * k, fall: 20, r: [0.22, 0.08], life: 0.25 + Math.random() * 0.35, shade: [1, 0.95] }); }
+      this.skips.push({ x, y: y + 0.3, z, vx: d.x * ev.speed, vy: d.y * ev.speed, vz: d.z * ev.speed, age: 0, life: 0.5 + Math.random() * 0.6 }); if (this.skips.length > 40) this.skips.shift();
+    }
+    if (ev.type === 'clang') P.sparks(ev.x, ev.y + 0.6, ev.z, 4, 20, 0.2, 0.45);
+    if (ev.type === 'broke') { const { x, z } = ev, y = heightAt(x, z); P.flash(x, y + 1, z, 2.6, 0.14); this.lamp(x, y + 3, z, 1.6, 18, 0.2); P.sparks(x, y + 1.4, z, 14, 20, 0.26, 0.8); P.smoke(x, y + 1, z, 4, 0.8, 4.5, 1.8, 0.5, 0.97); for (let i = 0; i < 3; i++) { const a = Math.random() * 6.3; this.toss(null, x, y + 2, z, Math.cos(a) * 6, 5 + Math.random() * 5, Math.sin(a) * 6, 0.4 + Math.random() * 0.4); } }
     if (ev.type === 'rpg') { const y = heightAt(ev.x, ev.z) + 3; P.flash(ev.x, y, ev.z, 2.2, 0.12); P.smoke(ev.x, y - 1, ev.z, 3, 0.6, 2.4, 1.4, 0.4, 0.8); }
     if (ev.type === 'crush') {
       const { p } = ev, spot = this.spotOf.get(p), y = heightAt(p.x, p.z) - 0.05, tall = ['wall', 'brick', 'fence', 'pole', 'tree', 'tree2', 'pine', 'poplar'].includes(p.kind); if (!spot) return;
@@ -296,7 +305,7 @@ export class Stage {
     if (ev.type === 'kill') {
       const from = ev.at ?? (this.last && this.time - this.last.at < 0.2 && Math.hypot(ev.x - this.last.x, ev.z - this.last.z) < 12 ? this.last : null), heavy = from && ev.weapon !== 'cannon', huge = ev.weapon === 'atgm';
       let dx = from ? ev.x - from.x : -Math.sin(ev.yaw), dz = from ? ev.z - from.z : -Math.cos(ev.yaw); const gap = Math.hypot(dx, dz); if (gap < 0.2) { const a = Math.random() * 6.3; dx = Math.sin(a); dz = Math.cos(a); } else { dx /= gap; dz /= gap; }
-      const c = { kind: ev.kind, x: ev.x, z: ev.z, dx: 0, dz: 0, up: 0, fly: 0, at: this.time, ...(ev.kind !== 'soldier' && { hull: ev.body?.look?.hull ?? ev.yaw }), tip: (Math.random() - 0.5) * 0.3, turn: Math.random() * 6, yaw: ev.yaw + (Math.random() - 0.5) };
+      const c = { kind: ev.kind, x: ev.x, z: ev.z, dx: 0, dz: 0, up: 0, fly: 0, at: this.time, ...(ev.kind !== 'soldier' && { hull: ev.hulk ? ev.yaw : ev.body?.look?.hull ?? ev.yaw }), tip: (Math.random() - 0.5) * 0.3, turn: Math.random() * 6, yaw: ev.yaw + (Math.random() - 0.5) };
       if (ev.kind === 'soldier') {
         const near = Math.max(0.35, 1 - gap / 9);
         if (heavy) { // thrown clear, turning over in the air, and left where they land
@@ -312,8 +321,21 @@ export class Stage {
       if (ev.kind !== 'soldier') { const y = heightAt(ev.x, ev.z); for (let i = 0; i < 9; i++) { const a = Math.random() * 6.3, o = 4 + Math.random() * 9; this.toss(null, ev.x, y + 2.5, ev.z, Math.cos(a) * o, 8 + Math.random() * 12, Math.sin(a) * o, 0.7 + Math.random() * 1.1); } P.flash(ev.x, y + 1, ev.z, 9, 0.3); this.lamp(ev.x, y + 4, ev.z, 4.5, 45, 0.55); P.sparks(ev.x, y + 1, ev.z, 22, 24, 0.5, 1.1); P.smoke(ev.x, y, ev.z, 4, 3, 8, 3.5, 0.55, 0.95); this.fires.push({ x: ev.x, y, z: ev.z, until: this.time + 14, next: 0 }); }
     }
     if (ev.type === 'detonate') {
-      const { x, z } = ev, y = heightAt(x, z); this.lamp(x, y + 9, z, 9, 100, 1.2); P.flash(x, y + 4, z, 34, 0.5); P.sparks(x, y + 3, z, 60, 46, 0.9, 2); P.smoke(x, y, z, 10, 9, 26, 7, 0.6, 0.95); this.scar(x, y, z, 7); this.boom = 1; this.radar.visible = false; for (let i = 0; i < 3; i++) this.fires.push({ x: x + i * 2 - 2, y: y + 1, z: z + i - 1, until: this.time + 60, next: 0 });
+      const { x, z } = ev, y = heightAt(x, z); this.lamp(x, y + 9, z, 9, 100, 1.2); P.flash(x, y + 4, z, 34, 0.5); P.sparks(x, y + 3, z, 60, 46, 0.9, 2); P.smoke(x, y, z, 10, 9, 26, 7, 0.6, 0.95); this.scar(x, y, z, 7); this.boom = 1; this.wreckRadar(); for (let i = 0; i < 3; i++) this.fires.push({ x: x + i * 2 - 2, y: y + 1, z: z + i - 1, until: this.time + 60, next: 0 });
+      for (let i = 0; i < 12; i++) { const a = Math.random() * 6.3, o = 6 + Math.random() * 13; this.toss(null, x, y + 4, z, Math.cos(a) * o, 10 + Math.random() * 14, Math.sin(a) * o, 0.7 + Math.random() * 1.2); }
     }
+  }
+  // The truck burns out and slumps, and the antenna comes down beside it. quiet: it had already happened before this phone joined.
+  wreckRadar(quiet = false) {
+    if (this.wrecked) return; this.wrecked = true; if (quiet) this.fell = 1; const o = OBJECTIVE, spot = this.spotOf.get(this.sim.level.props.find((p) => p.kind === 'objective')); if (!spot) return; const y = heightAt(o.x, o.z) - 0.1;
+    spot.tint = new THREE.Color(0.32, 0.32, 0.32); this.knock(spot); this.falls.push({ spot, t: quiet ? 0.99 : 0, time: 0.5, x: o.x, y, z: o.z, lean: 0.13, squash: 0.66, axis: new THREE.Vector3(Math.sin(o.yaw), 0, Math.cos(o.yaw)), rest: new THREE.Matrix4().makeTranslation(-o.x, -y, -o.z).multiply(spot.m) });
+  }
+  // The antenna turns until its part is taken out, then runs down. Blown up, it is thrown clear and lands on its back.
+  turnRadar(dt) {
+    const S = this.sim, R = this.radar, o = this.radarAt; if (S.detonated && !this.wrecked) { this.late = (this.late ?? 0) + dt; if (this.late > 1) this.wreckRadar(true); }
+    if (!this.wrecked) { this.spin += ((S.taken ? 0 : 0.9) - this.spin) * Math.min(1, dt * 0.7); R.rotation.y += this.spin * dt; return; }
+    if (this.fell >= 1 && this.laid) return; this.fell = Math.min(1, this.fell + dt / 1.7); this.laid = this.fell >= 1; const h = this.fell, x = o.x - 1.5 * h, z = o.z - 9 * h, floor = heightAt(x, z) + 0.9; R.position.set(x, o.y + (floor - o.y) * h * h + 34 * h * (1 - h), z); R.rotation.x = -(Math.PI * 2 + 1.25) * h; R.rotation.z = 0.12 * h;
+    if (this.laid && dt) { this.puffs.smoke(x, floor, z, 5, 2, 7, 2.4, 0.45, 0.7); this.fires.push({ x, y: floor, z, until: this.time + 40, next: 0 }); }
   }
   // Warm ground left by an explosion. It cools until it is gone.
   scar(x, y, z, r) { if (y > heightAt(x, z) + 1.5) return; this.scars.push({ x, z, r, at: this.time }); if (this.scars.length > 60) this.scars.shift(); }
@@ -327,7 +349,7 @@ export class Stage {
     const S = this.sim, P = this.pool, f = S.T.scale.figure; this.time += dt;
     this.root.updateWorldMatrix(true, false); this.clip.uArea.value.copy(this.root.matrixWorld).invert();
     this.puffs.frozen = dt === 0; this.world.position.set(-S.center.x, 0, -S.center.z);
-    this.refresh(); this.sea.material.uniforms.uWave.value.set(this.time * 0.006, Math.sin(this.time * 0.5) * 0.012); this.radar.rotation.y = this.time * 1.4;
+    this.refresh(); this.sea.material.uniforms.uWave.value.set(this.time * 0.006, Math.sin(this.time * 0.5) * 0.012); this.turnRadar(dt);
     const n = {}, add = (name, ...a) => { const i = n[name] ?? 0; if (i >= P[name].cap) return; n[name] = i + 1; this.put(P[name], i, ...a); };
     const cooled = (age, span) => { const t = Math.min(1, age / span); return 0.9 * (1 - t) ** 2 + 0.1; };
     // One soldier: matrix, tint, and which frames of the skeleton to show.
@@ -349,15 +371,17 @@ export class Stage {
       let fa = A.was, fb = A.now, fm = A.mix * A.mix * (3 - 2 * A.mix); if (A.mix >= 1) [fa, fb, fm] = framesOf(clip, ph);
       // Recoil rocks the shooter back. With nothing to shoot at, the squad keeps looking around.
       const rock = moving ? 0 : 0.2 * Math.max(0, 1 - (this.time - (A.shotAt ?? -9)) / 0.09), scan = friend && !fighting && !moving ? Math.sin(this.time * 0.75 * A.tempo + e.id * 1.9) * 0.45 + Math.sin(this.time * 0.31 + e.id * 4.1) * 0.3 : 0;
-      figure(kind, e.x - Math.sin(A.yaw) * rock, heightAt(e.x, e.z), e.z - Math.cos(A.yaw) * rock, A.leg, fa, fb, fm, clip === 'run' || clip === 'dash' || clip === 'reload' || clip === 'prone' || clip === 'plant' ? 0 : clamp(wrap(A.yaw - A.leg) + scan, -1.25, 1.25), 1, 1, e.unarmed ? NO_GUN : 0);
+      figure(kind, e.x - Math.sin(A.yaw) * rock, heightAt(e.x, e.z), e.z - Math.cos(A.yaw) * rock, A.leg, fa, fb, fm, clip === 'run' || clip === 'dash' || clip === 'reload' || clip === 'prone' || clip === 'plant' ? 0 : clamp(wrap(A.yaw - A.leg) + scan, -1.25, 1.25), 1, 1, 0);
+      // The part rides on the back of whoever carries it, through every pose.
+      if (e === S.carrier) { const B = bones(C, C.once ? Math.min(1, ph) : ((ph % 1) + 1) % 1)[1], im = P.part; q.setFromAxisAngle(up, A.leg); m4.compose(v.set(e.x, heightAt(e.x, e.z), e.z), q, s3.setScalar(f)).multiply(B).multiply((this.m6 ??= new THREE.Matrix4()).makeTranslation(0, 1.3, -0.26)); im.setMatrixAt(0, m4); n.part = 1; }
       if ((clip === 'run' || clip === 'dash') && Math.random() < dt * 5 && S.inView(e.x, e.z)) this.puffs.add(e.x, heightAt(e.x, e.z) + 0.3, e.z, { vy: 0.7, r: [0.35, 1.3], life: 0.7, alpha: 0.22, shade: [0.62, 0.5] });
     };
     // Vehicles lie on the slope and turn their guns separately from the hull.
-    const vehicle = (type, x, z, hull, gun, glow, { lift = 0, wreck = null } = {}) => {
+    const vehicle = (type, x, z, hull, gun, glow, { lift = 0, wreck = null, slump = 0 } = {}) => {
       const i = n[type] ?? 0; if (i >= P[type].cap || !this.seen(x, heightAt(x, z) + 2, z, 9 * f + (wreck ? 24 : 0))) return; n[type] = n[type + '-top'] = i + 1; const k = f * 0.86, r = 5, y = heightAt(x, z), nx = heightAt(x - r, z) - heightAt(x + r, z), nz = heightAt(x, z - r) - heightAt(x, z + r);
       const Q = this.q1 ??= new THREE.Quaternion(), Q2 = this.q2 ??= new THREE.Quaternion(), T = type === 'armour' ? [0, 1.58, 0.15] : [0, 1.02, -1.2]; Q.setFromUnitVectors(up, v.set(nx, r * 2, nz).normalize()).multiply(Q2.setFromAxisAngle(up, hull)); if (lift) Q.multiply(Q2.setFromAxisAngle(s3.set(1, 0, 0), lift)); if (wreck) Q.multiply(Q2.setFromAxisAngle(s3.set(0, 0, 1), wreck.tip));
       P[type].setMatrixAt(i, m4.compose(v.set(x, y, z), Q, s3.setScalar(k))); P[type].setColorAt(i, col.setScalar(glow));
-      const top = v.set(...T).multiplyScalar(k).applyQuaternion(Q), blown = !!wreck; if (blown) { const h = Math.min(1, wreck.age / 1.3); top.set(Math.sin(wreck.turn) * 8 * h, 1 + 22 * h * (1 - h), Math.cos(wreck.turn) * 8 * h); Q.setFromEuler(this.euler.set(h * 6.6, wreck.turn, 0)); } else Q.multiply(Q2.setFromAxisAngle(up, gun - hull));
+      const top = v.set(...T).multiplyScalar(k).applyQuaternion(Q), blown = !!wreck; if (blown) { const h = Math.min(1, wreck.age / 1.3); top.set(Math.sin(wreck.turn) * 8 * h, 1 + 22 * h * (1 - h), Math.cos(wreck.turn) * 8 * h); Q.setFromEuler(this.euler.set(h * 6.6, wreck.turn, 0)); } else { Q.multiply(Q2.setFromAxisAngle(up, gun - hull)); if (slump) Q.multiply(Q2.setFromAxisAngle(s3.set(1, 0, 0), -slump)); }
       P[type + '-top'].setMatrixAt(i, m4.compose(top.add(this.at ??= new THREE.Vector3()).set(top.x + x, top.y + y, top.z + z), Q, s3.setScalar(k))); P[type + '-top'].setColorAt(i, col.setScalar(glow));
     };
     for (const m of S.squad) {
@@ -368,7 +392,15 @@ export class Stage {
       strobe(m.id, 0.95 + m.id * 0.03, m.x, y + 4.6, m.z, 1.5);
       add('shadow', m.x, y + 0.2, m.z, 0, 0.55 * f);
     }
-    if (S.pilot && !S.pilot.aboard) { const m = S.pilot, y = heightAt(m.x, m.z); person('squad', m); strobe(9, 1.5, m.x, y + 4.6, m.z, 1.5); add('shadow', m.x, y + 0.2, m.z, 0, 0.55 * f); }
+    // Cutting tools at work in the radar's open bay.
+    if (S.phase === 'objective' && Math.random() < dt * 5) { const o = OBJECTIVE, w = toWorld({ x: o.x, z: o.z, c: Math.cos(o.yaw), s: Math.sin(o.yaw) }, -1.6, 0.4); this.puffs.sparks(w[0], heightAt(w[0], w[1]) + 2.6, w[1], 5, 7, 0.16, 0.5); }
+    // Cars shot to a standstill: nose down, gunner slumped, steam at first, then smoke, and flames as they come close to blowing up.
+    for (const h of S.hulks) {
+      const y = heightAt(h.x, h.z), r = S.T.enemies.soft.radius * f; h.age = (h.age ?? 0) + dt; const low = Math.min(1, h.age / 0.5); this.tread(h, r + 0.3, 0.95, 1.5);
+      vehicle('soft', h.x, h.z, h.hull, h.body?.look?.gun ?? h.yaw, 1, { lift: 0.07 * low, slump: 0.6 * low }); add('shadow', h.x, y + 0.25, h.z, 0, r * 1.05); if (!S.inView(h.x, h.z)) continue;
+      h.fume = (h.fume ?? 0) + dt * (h.age < 3 ? 16 : 7); const bx = h.x + Math.sin(h.hull) * f, bz = h.z + Math.cos(h.hull) * f; for (; h.fume >= 1; h.fume--) this.puffs.add(bx + Math.random() - 0.5, y + 2, bz + Math.random() - 0.5, { vy: 3.6, vx: 1.3, drag: 0.35, r: [0.6, 3.4], life: h.age < 3 ? 1.5 : 2.6, alpha: 0.42, shade: h.age < 3 ? [0.97, 0.6] : [0.62, 0.32] });
+      if (h.hp < h.full * 0.7 && Math.random() < dt * 26) this.puffs.add(bx + Math.random() * 1.6 - 0.8, y + 1.6, bz + Math.random() * 1.6 - 0.8, { vy: 4 + Math.random() * 4, r: [0.9 * (1 - h.hp / h.full) + 0.3, 0.2], life: 0.4, alpha: 0.6, shade: [0.93, 0.62] });
+    }
     for (const e of S.enemies) {
       const y = heightAt(e.x, e.z), r = S.T.enemies[e.type].radius * f; if (e.type !== 'soldier') this.tread(e, r + 0.3, 0.95, 1.5); else { this.tread(e, 1.5, 0.5, 1.4); person('hostile', e); add('shadow', e.x, y + 0.2, e.z, 0, r * 0.6); continue; }
       const A = (e.look ??= { x: e.x, z: e.z, hull: e.yaw, pace: 0, dust: 0 }), dx = e.x - A.x, dz = e.z - A.z, d = Math.hypot(dx, dz), was = A.pace; A.x = e.x; A.z = e.z; A.pace += ((dt > 0 ? d / dt : 0) - A.pace) * Math.min(1, dt * 5);
@@ -402,8 +434,8 @@ export class Stage {
       const vx = Math.sin(tr.yaw) * tr.v, vz = Math.cos(tr.yaw) * tr.v, on = (x, h, z) => (this.at3 ??= new THREE.Vector3()).set(x, h, z).applyMatrix4(g.matrix); { const p = on(0, boat ? 2.5 : 3.3, boat ? -2.9 : -1.6); strobe(10, 1.15, p.x, p.y, p.z, 2, vx, vz); if (!boat) { const t = on(0, 4.5, -9); strobe(11, 1.15, t.x, t.y, t.z, 1.7, vx, vz); } }
       g.guns.forEach((mesh, i) => { const w = tr.guns[i]; mesh.visible = !!w; if (w) { mesh.position.set(w.left / (f * 0.8), w.up / (f * 0.8), w.front / (f * 0.8)); mesh.rotation.y = w.yaw; } });
       if (boat) { // open deck: everyone aboard can be seen, each with their strobe
-        const sit = (id, x, z, yaw, clip, mask = 0) => { const p = on(x, 0.62, z), [a, b, m] = framesOf(clip, this.time * (0.25 + id * 0.02) + id * 0.37); figure('squad', p.x, p.y, p.z, tr.yaw + yaw + Math.sin(this.time * (0.5 + id * 0.06) + id * 2) * 0.25, a, b, m, 0, 1, 0.85, mask); if (this.thermal && id < 8) strobe(id, 0.95 + id * 0.03, p.x, p.y + 3.8, p.z, 1.4, vx, vz); };
-        for (const m of S.squad) if (m.aboard && m.alive) sit(m.id, m.id % 2 ? -0.76 : 0.76, SEATS[m.id % 6], m.id % 2 ? -0.75 : 0.75, 'kneel'); if (S.pilot?.aboard) sit(7, 0.1, 0.5, 0.1, 'kneel', NO_GUN); if (tr.guns[0]) { const a = tr.guns[0].yaw; sit(8, -Math.sin(a) * 0.75, 2.75 - Math.cos(a) * 0.75, a, 'aim', NO_GUN); }
+        const sit = (id, x, z, yaw, clip, mask = 0) => { const p = on(x, 0.62, z), [a, b, m] = framesOf(clip, this.time * (0.25 + id * 0.02) + id * 0.37); figure('squad', p.x, p.y, p.z, tr.yaw + yaw + Math.sin(this.time * (0.5 + id * 0.06) + id * 2) * 0.25, a, b, m, 0, 1, 0.85, mask); if (id < 8) strobe(id, 0.95 + id * 0.03, p.x, p.y + 3.8, p.z, 1.4, vx, vz); };
+        for (const m of S.squad) if (m.aboard && m.alive) sit(m.id, m.id % 2 ? -0.76 : 0.76, SEATS[m.id % 6], m.id % 2 ? -0.75 : 0.75, 'kneel'); if (tr.guns[0]) { const a = tr.guns[0].yaw; sit(8, -Math.sin(a) * 0.75, 2.75 - Math.cos(a) * 0.75, a, 'aim', NO_GUN); }
       }
       if (k === 'boat' && g.pace > 2) for (const o of [-1, 1]) this.puffs.add(tr.x - Math.sin(tr.yaw) * 7 + Math.cos(tr.yaw) * o * 1.4, 0.2, tr.z - Math.cos(tr.yaw) * 7 - Math.sin(tr.yaw) * o * 1.4, { vx: Math.cos(tr.yaw) * o * 1.5, vz: -Math.sin(tr.yaw) * o * 1.5, r: [0.8, 3], life: 1.6, alpha: 0.35, shade: [0.8, 0.62] });
       if (k === 'helicopter' && tr.y < 20 && Math.random() < dt * 34) { const a = Math.random() * 6.3; this.puffs.add(tr.x + Math.cos(a) * 9, y + 0.5, tr.z + Math.sin(a) * 9, { vx: Math.cos(a) * 15, vz: Math.sin(a) * 15, vy: 1, drag: 1.4, r: [1.4, 5], life: 1.5, alpha: 0.3, shade: [0.66, 0.5] }); }
@@ -421,6 +453,8 @@ export class Stage {
     let i = 0; const T = P.tracer;
     for (const t of this.tracers) { t.age += dt; const a = Math.min(1, t.age / t.life), b = Math.min(1, a + 0.2), L = (k) => ({ x: t.from.x + (t.to.x - t.from.x) * k, y: t.from.y + (t.to.y - t.from.y) * k, z: t.from.z + (t.to.z - t.from.z) * k }); if (i < T.cap && S.inView(t.from.x, t.from.z)) this.segment(T, i++, L(a), L(b), t.side === 'armour' ? 0.32 : t.side === 'door' ? 0.17 : 0.09, (t.side === 'squad' || t.side === 'door' ? 0xffffff : 0xb8b8b8)); }
     this.tracers = this.tracers.filter((t) => t.age < t.life);
+    this.skips = this.skips.filter((s) => s.age < s.life && S.inView(s.x, s.z));
+    for (const s of this.skips) { s.age += dt; s.vy -= 26 * dt; const slow = Math.exp(-0.9 * dt); s.vx *= slow; s.vz *= slow; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; if (s.y < heightAt(s.x, s.z)) s.age = s.life; const t = 0.045, w = 0.22 * (1 - s.age / s.life) + 0.06; if (i < T.cap) this.segment(T, i++, { x: s.x - s.vx * t, y: s.y - s.vy * t, z: s.z - s.vz * t }, s, w, 0xffffff); }
     let mi = 0;
     for (const p of S.lobs) if (mi < P.missile.cap && S.time >= p.at) { const o = S.lobAt(p); q.setFromAxisAngle(up, this.time * 9); P.missile.setMatrixAt(mi++, m4.compose(v.set(o.x, o.y, o.z), q, s3.set(0.6, 0.6, 0.2))); if (p.kind === 'launcher' || p.kind === 'smoke') this.puffs.add(o.x, o.y, o.z, { r: [0.18, 0.5], life: 0.5, alpha: 0.35, shade: [0.85, 0.6] }); }
     // Smoke screens: slow, wide, overlapping puffs for as long as the cloud lasts.

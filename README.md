@@ -1,6 +1,6 @@
 # Tabletop Gunship
 
-An AR game with an early-2000s military look. Mark out a play area on a table or floor, and a special forces squad crosses a hilly Eastern European village while the terrain slides beneath them. They are there to free a captured pilot held in a radar truck, and bring the pilot home. Your phone is the attack helicopter: move it to look around, and keep them alive.
+An AR game with an early-2000s military look. Mark out a play area on a table or floor, and a special forces squad crosses a hilly Eastern European village while the terrain slides beneath them. They are there to take the processor out of a new enemy radar, blow the radar up, and bring the part home. Your phone is the attack helicopter: move it to look around, and keep them alive.
 
 The models are original, built by a Blender script (`tools/build_models.py`), except the trees, bushes and crops, which are low-poly shapes made in code (`src/view/plants.js`). Soldier movement is worked out in code. The sounds and voices were generated with ElevenLabs (see `sounds/README.md`). The gunsight view takes its mood from gunship missions in military shooters, and uses no material from any of them.
 
@@ -54,9 +54,13 @@ Enemy vehicles are called out by compass direction, by voice and on the dial at 
 
 Grain and root crops grow in the fields. Vehicles flatten them and leave tracks, and soldiers leave fainter trails. Anyone standing in a crop is harder for soldiers to hit, more so in tall grain or when crouching. It makes no difference to your own weapons.
 
+The autocannon stops a car first: it rolls to a halt, steams, and its crew may climb out. Keep firing and it explodes; stop, and it cools down again. A rocket destroys it outright. Autocannon rounds that meet the ground at a shallow angle can skip off it.
+
 Rockets and missiles lean slightly towards an enemy close to where you aimed, to make up for hand shake. The autocannon fires 20 rounds a second and barely does.
 
-Your squad is marked by flashing strobes. Two of them carry rocket launchers, with six rockets between them. They leave each vehicle to you for 14 seconds before firing on it, and call out when the rockets are gone. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy.
+On the way in the squad leader explains why they are there and how the mission will go. The radar has to stay whole until they have the part, so there is a warning if you fire at it. After that their charge destroys it, or you can do it yourself.
+
+Your squad is marked by flashing strobes. Two of them carry rocket launchers, with six rockets between them. They leave each vehicle to you for 14 seconds before firing on it, and call out when the rockets are gone. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy. Every mission also draws its own opening, directions, vehicles and last stand, so no two play out alike.
 
 The pickup is a last stand: groups close in from all sides with vehicles and mortars, then charge. The director does not hold back there, apart from skipping a group when the squad is taking very heavy damage. The pickup's machine guns fire short bursts as it lands, waits and leaves; they are mostly for show.
 
@@ -64,7 +68,7 @@ In a firefight the squad takes cover and splits into two teams. One holds and fi
 
 Armour flattens walls, small trees, poles and fences. Cars only get through fences and bushes, and drive round the rest. Houses and big trees stop both.
 
-Enemies come out of buildings and in from the edges of the map, sometimes from several sides at once. Each group splits up: some hold and lay down fire, some push closer, some swing round the flank. While the squad is moving, many wait in ambush or circle to a flank first. They all attack while the pilot is being freed and during the wait for pickup.
+Enemies come out of buildings and in from the edges of the map, sometimes from several sides at once. Each group splits up: some hold and lay down fire, some push closer, some swing round the flank. While the squad is moving, many wait in ambush or circle to a flank first. They all attack while the part is being taken out and during the wait for pickup.
 
 Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
 

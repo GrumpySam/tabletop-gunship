@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { runMission } from '../tools/run.mjs'; import { Sim, DT, halfExtents } from '../src/sim/sim.js'; import { TUNING } from '../src/tuning.js'; import { defaults, sanitise } from '../src/options.js'; import { MISSIONS, makeLevel, isBlocked, canSee, heightAt, toWorld, footprint, touching, roadDist, strength, FOOT } from '../src/sim/level.js'; import { readFileSync } from 'node:fs';
+import { runMission } from '../tools/run.mjs'; import { Sim, DT, halfExtents } from '../src/sim/sim.js'; import { TUNING } from '../src/tuning.js'; import { defaults, sanitise } from '../src/options.js'; import { MISSIONS, makeLevel, isBlocked, canSee, heightAt, toWorld, footprint, touching, roadDist, strength, FOOT, OBJECTIVE } from '../src/sim/level.js'; import { readFileSync } from 'node:fs';
 const fresh = (o = {}) => { const s = new Sim({ seed: 3, tuning: TUNING, options: { ...defaults(), ...o } }); while (s.phase === 'insert') s.step(null); s.enemies = []; s.nextWave = 1e9; s.level.props = []; s.level.buildings = []; s.level.block.fill(0); s.level.tall.fill(0); return s; };
 const down = (s, x, z, weapon, trigger = true) => ({ origin: { x, y: 60, z }, dir: { x: 0, y: -1, z: 0 }, weapon, trigger });
 const foe = (s, type, dx, dz) => { const e = { id: 9000 + s.enemies.length, type, x: s.center.x + dx, z: s.center.z + dz, yaw: 0, hp: TUNING.enemies[type].hp, cool: 99, range: 25, strafe: 1 }; s.enemies.push(e); return e; };
@@ -58,9 +58,10 @@ test('voice lines wait their turn and are never cut off', async () => {
   try {
     a.burst = () => {}; a.gate = () => true; a.radioIn = {}; a.clips = Object.fromEntries(LINES.map((l) => ['v-' + l, { l, duration: 2 }])); a.ctx = { get currentTime() { return now; }, createBufferSource: () => ({ connect() {}, start(t) { said.push([this.buffer.l, t]); }, stop() { assert.fail('cut off'); } }) };
     const run = (to) => { while (now < to) { now += 0.05; if (timer && timer.at <= now) { const f = timer.f; timer = null; f(); } } };
-    a.bark('vehicle', 3, 'from-ne'); assert.equal(a.bark('mags'), false, 'chatter does not wait'); a.bark('hit', 2); a.bark('freed', 5); a.bark('freed', 5); run(15);
-    assert.deepEqual(said.map((s) => s[0]), ['vehicle', 'from-ne', 'freed'], 'most important next, no repeats, and stale news is dropped'); for (let i = 1; i < said.length; i++) assert.ok(said[i][1] >= said[i - 1][1] + 2 - 1e-9, 'no overlap');
+    a.bark('vehicle', 3, 'from-ne'); assert.equal(a.bark('mags'), false, 'chatter does not wait'); a.bark('hit', 2); a.bark('taken', 5); a.bark('taken', 5); run(15);
+    assert.deepEqual(said.map((s) => s[0]), ['vehicle', 'from-ne', 'taken'], 'most important next, no repeats, and stale news is dropped'); for (let i = 1; i < said.length; i++) assert.ok(said[i][1] >= said[i - 1][1] + 2 - 1e-9, 'no overlap');
     a.bark('hit', 2); a.bark('down', 4); run(25); assert.deepEqual(said.slice(3).map((s) => s[0]), ['hit', 'down']);
+    a.bark('brief-why', 6, ['brief-what', 'brief-boat']); a.bark('landed', 4); run(40); assert.deepEqual(said.slice(5).map((s) => s[0]), ['brief-why', 'brief-what', 'brief-boat', 'landed'], 'the briefing is spoken in one piece');
   } finally { globalThis.setTimeout = real; }
 });
 test('the gunsight zooms out when the battlefield is raised or larger, and always covers the screen', async () => {
@@ -116,9 +117,10 @@ test('nothing on the map stands inside anything else, on a road, or in a crop', 
   }
   assert.ok(things / 24 > 700, `only ${things / 24} things a map`); assert.ok(homes / 24 > 35, `only ${homes / 24} homes a map`);
 });
-test('the room each object reserves matches its model', () => {
+test('the room each object reserves matches what is drawn', async () => {
+  const { PLANTS } = await import('../src/view/plants.js');
   const index = JSON.parse(readFileSync(new URL('../models/models.json', import.meta.url))), blob = readFileSync(new URL('../models/models.bin', import.meta.url));
-  for (const [kind, want] of Object.entries(FOOT)) { const m = index[kind], e = [1e9, -1e9, 1e9, -1e9]; for (let i = 0; i < m.verts; i++) { const x = blob.readFloatLE(m.v + i * 24), z = blob.readFloatLE(m.v + i * 24 + 8); e[0] = Math.min(e[0], x); e[1] = Math.max(e[1], x); e[2] = Math.min(e[2], z); e[3] = Math.max(e[3], z); } want.forEach((w, i) => assert.ok(i % 2 ? e[i] <= w + 0.02 : e[i] >= w - 0.02, `${kind}: ${e} against ${want}`)); }
+  for (const [kind, want] of Object.entries(FOOT)) { const m = index[kind], e = [1e9, -1e9, 1e9, -1e9]; if (PLANTS[kind]) { const b = PLANTS[kind]().getAttribute('position'); for (let i = 0; i < b.count; i++) { e[0] = Math.min(e[0], b.getX(i)); e[1] = Math.max(e[1], b.getX(i)); e[2] = Math.min(e[2], b.getZ(i)); e[3] = Math.max(e[3], b.getZ(i)); } } else for (let i = 0; i < m.verts; i++) { const x = blob.readFloatLE(m.v + i * 24), z = blob.readFloatLE(m.v + i * 24 + 8); e[0] = Math.min(e[0], x); e[1] = Math.max(e[1], x); e[2] = Math.min(e[2], z); e[3] = Math.max(e[3], z); } want.forEach((w, i) => assert.ok(i % 2 ? e[i] <= w + 0.02 : e[i] >= w - 0.02, `${kind}: ${e} against ${want}`)); }
 });
 test('neighbouring farms share one boundary fence', () => {
   const L = makeLevel('boatIn', 6), F = L.props.filter((p) => p.kind === 'fence' || p.kind === 'brick'); assert.ok(F.length > 600);
@@ -212,15 +214,34 @@ for (const mission of Object.keys(MISSIONS)) test(`${mission}: transports turn s
   const s = new Sim({ seed: 4, tuning: TUNING, options: { ...defaults(), mission } }); let was = null, fired = 0, kills = 0, left = false; while (!s.outcome) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(null); const t = s.transport;
     if (t.visible) { if (was) { assert.ok(turnOf(was[2], t.yaw) < 0.035, `${s.phase} turned ${turnOf(was[2], t.yaw)}`); assert.ok(Math.hypot(t.x - was[0], t.z - was[1]) < 1, s.phase); } was = [t.x, t.z, t.yaw]; if (s.phase === 'insert' || s.phase === 'move1') assert.equal(t.guns.length, 0); if (s.phase === 'move1' && s.phaseTime > 17) left ||= Math.hypot(t.x - s.level.insert.to[0], t.z - s.level.insert.to[1]) > 60; } else was = null;
     for (const e of s.drain()) if (e.type === 'tracer' && e.side === 'door') fired++; if (s.phase === 'leave') kills = s.stats.kills.soldier; }
-  assert.ok(left, 'the first transport got away'); assert.ok(fired > 60, `${fired} rounds from the pickup`); assert.equal(s.outcome, 'won'); assert.ok(s.pilot?.aboard, 'the pilot is aboard');
+  assert.ok(left, 'the first transport got away'); assert.ok(fired > 60, `${fired} rounds from the pickup`); assert.equal(s.outcome, 'won'); assert.ok(s.taken && s.detonated, 'with the part, and the radar destroyed');
 });
 test('the squad gets off, moves and boards one at a time, in uneven places', () => {
   let together = 0, starts = 0; const rings = []; for (let seed = 1; seed <= 4; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }), off = new Set(), on = new Set(), was = {}; let last = -9; while (!s.outcome) { for (const m of s.squad) { m.hp = 1e5; } s.step(null); s.drain(); for (const m of s.squad) { if (s.phase === 'move1' && !m.aboard && !off.has(m.id)) { off.add(m.id); m.offT = s.time; } if (s.phase === 'board' && m.aboard && !on.has(m.id)) on.add(m.id); if (s.phase.startsWith('move') && m.moving && !was[m.id]) { starts++; if (s.time - last < 0.05) together++; last = s.time; } was[m.id] = m.moving; } if (s.phase === 'hold' && !s.asked) { s.asked = true; const r = s.slots.map((p) => p[1]); rings.push(Math.max(...r) - Math.min(...r)); } if (s.phase === 'board' && s.phaseTime > 6.9) assert.ok(on.size >= 5, `${on.size} aboard in time`); }
     const t = s.squad.map((m) => m.offT).sort((a, b) => a - b); for (let i = 1; i < 6; i++) assert.ok(t[i] - t[i - 1] > 0.15); }
   assert.ok(together / starts < 0.2, `${together} of ${starts}`); assert.ok(Math.min(...rings) > 3);
 });
-test('the pilot is freed at the truck, stays with the squad, and firing at the truck first brings a warning', () => {
-  const s = new Sim({ seed: 2, tuning: TUNING, options: defaults() }); let far = 0, warned = 0; while (!s.outcome) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(s.phase === 'objective' ? down(s, 12, 9, 'rockets', Math.floor(s.time * 4) % 2 === 0) : null); for (const e of s.drain()) if (e.type === 'careful') warned++; if (s.phase === 'insert' || s.phase === 'move1' || s.phase === 'objective') assert.equal(s.pilot, null); else if (!s.pilot.aboard) far = Math.max(far, Math.min(...s.squad.map((m) => Math.hypot(m.x - s.pilot.x, m.z - s.pilot.z)))); } assert.ok(warned >= 1 && warned <= 3, `${warned}`); assert.ok(far < 14, `${far} m from anyone`);
+test('the part is taken out of the radar first, then the radar is destroyed; firing at it too early brings a warning', () => {
+  let warned = 0, taken = 0, gone = 0; const s = new Sim({ seed: 2, tuning: TUNING, options: defaults() }); while (!s.outcome) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(s.phase === 'objective' ? down(s, OBJECTIVE.x, OBJECTIVE.z, 'rockets', Math.floor(s.time * 4) % 2 === 0) : null); for (const e of s.drain()) { if (e.type === 'careful') { warned++; assert.ok(!taken); } if (e.type === 'taken') { taken = s.time; assert.equal(s.phase, 'move2'); assert.ok(s.carrier); } if (e.type === 'detonate') { assert.ok(taken && s.time - taken > 4, 'time to get clear'); gone++; } } }
+  assert.ok(warned >= 1 && warned <= 3, `${warned}`); assert.ok(taken); assert.equal(gone, 1);
+});
+test('once the part is out, the gunship may blow the radar up itself', () => {
+  const s = new Sim({ seed: 2, tuning: TUNING, options: defaults() }); let at = 0; while (!s.detonated && s.time < 400) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(s.taken ? down(s, OBJECTIVE.x, OBJECTIVE.z, 'rockets', Math.floor(s.time * 4) % 2 === 0) : null); s.drain(); if (s.taken) at ||= s.time; } assert.ok(s.detonated && s.time - at < TUNING.mission.detonate - 2, `${s.time - at} s`);
+});
+test('autocannon rounds skip off the ground at a shallow angle only, and leave the ground', () => {
+  const share = (deg) => { const s = fresh(); let n = 0, hits = 0; const a = deg * Math.PI / 180, dir = { x: Math.cos(a), y: -Math.sin(a), z: 0 }; for (let k = 0; k < 900; k++) { const z = s.center.z + 25 + (k % 9), y = heightAt(s.center.x, z), L = 120; s.step({ origin: { x: s.center.x - dir.x * L, y: y - dir.y * L, z }, dir, weapon: 'cannon', trigger: true }); for (const e of s.drain()) { if (e.type === 'impact') hits++; if (e.type === 'glance') { n++; const g = (heightAt(e.x + 1, e.z) - heightAt(e.x - 1, e.z)) / 2; assert.ok(e.dir.x > 0 && e.dir.y > e.dir.x * g - 0.06, 'onwards, and away from the ground'); } } } assert.ok(hits > 100, `${hits}`); return n / hits; };
+  const flat = share(22), mid = share(38), steep = share(65); console.log('skipping', { flat, mid, steep }); assert.ok(flat > 0.6 && mid > 0.15 && mid < flat && steep < 0.03, `${flat} ${mid} ${steep}`);
+});
+test('the autocannon stops a car first; only sustained fire blows it up, while a rocket destroys it outright', () => {
+  const s = fresh(), e = foe(s, 'soft', 24, 0), seen = [], fire = (secs, w = 'cannon', on = true) => { for (let i = 0; i < secs * 60; i++) { const h = s.hulks[0] ?? e; s.step(down(s, h.x, h.z, w, on)); for (const x of s.drain()) if (x.type === 'broke' || (x.type === 'kill' && x.kind === 'soft')) { seen.push([x.type, s.time, !!x.hulk]); return; } } };
+  const t0 = s.time; fire(5); assert.equal(seen[0]?.[0], 'broke'); assert.ok(seen[0][1] - t0 < 3); assert.equal(s.hulks.length, 1); s.step(null); assert.ok(!s.enemies.includes(e)); assert.equal(s.stats.kills.soft, 1, 'counts once it is stopped');
+  const x = s.hulks[0].x; fire(0.5); const low = s.hulks[0].hp; assert.ok(low < s.hulks[0].full); fire(3, 'cannon', false); assert.equal(seen.length, 1, 'does not blow up by itself'); assert.ok(s.hulks[0].hp > low, 'cools down when the firing stops'); assert.ok(Math.abs(s.hulks[0].x - x) < 6);
+  const t1 = s.time; fire(8); assert.deepEqual([seen[1]?.[0], seen[1]?.[2]], ['kill', true]); assert.ok(seen[1][1] - t1 > 0.8, 'takes sustained fire'); assert.equal(s.hulks.length, 0); assert.equal(s.stats.kills.soft, 1, 'and not twice');
+  const r = fresh(), c = foe(r, 'soft', 24, 0); let broke = 0, killed = 0; for (let i = 0; i < 240 && !killed; i++) { r.step(down(r, c.x, c.z, 'rockets')); for (const v of r.drain()) { if (v.type === 'broke') broke++; if (v.type === 'kill') killed++; } } assert.deepEqual([broke, killed], [0, 1]);
+});
+test('no two missions open alike: directions, times, numbers and the order of vehicles differ', () => {
+  const openings = new Set(), first = new Set(), orders = new Set(), stands = new Set(); for (let seed = 1; seed <= 9; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }), come = [], order = []; while (!s.outcome && s.time < 420) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(null); for (const e of s.enemies) if (!e.noted) { e.noted = true; if (e.type === 'soldier') { if (come.length < 3) come.push(Math.round(Math.atan2(e.x - s.center.x, -(e.z - s.center.z)) / (Math.PI / 4)) & 7); } else if (!s.finale) { if (!order.length) first.add(Math.round(s.time / 5)); order.push(e.type[0]); } } if (s.finale) stands.add(JSON.stringify(s.finale.vehicles.map(([at, kind]) => [kind, Math.round(at)]))); s.drain(); if (s.finale) break; } openings.add(come.join()); orders.add(order.join('')); }
+  console.log('openings', openings.size, 'first vehicle', first.size, 'orders', [...orders], 'last stands', stands.size); assert.ok(openings.size >= 6, `${openings.size}`); assert.ok(first.size >= 5, `${first.size}`); assert.ok(orders.size >= 3); assert.ok(stands.size >= 8, `${stands.size}`);
 });
 test('the play area stays steady when the phone corrects its map, and never jumps or tilts', async () => {
   const { Hold } = await import('../src/track/hold.js'), T = await import('../vendor/three.module.js'), up = new T.Vector3(0, 1, 0), tilt = new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), 0.05);

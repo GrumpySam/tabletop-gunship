@@ -27,13 +27,18 @@ export const TUNING = {
   enemies: {
     soldier: { hp: 30,  speed: 8.4, range: 84, damage: 5.5, interval: 1.5,  accuracy: 0.40, radius: 0.8, height: 1.8, splash: 0 },
     // turn: a car's turning circle, in metres. It has to drive forwards or backwards to turn.
-    soft:    { hp: 60,  turn: 7.5, speed: 9.5, range: 92, damage: 7,   interval: 0.55, accuracy: 0.30, radius: 1.9, height: 2.2, splash: 0 },
+    soft:    { hp: 60,  turn: 7.5, speed: 9.5, range: 92, damage: 7,   interval: 0.55, accuracy: 0.30, radius: 1.9, height: 2.2, splash: 0,
+               // Bullets only break a car down: it rolls to a stop and some of the crew jump out. It takes `hp` more, without a pause, to blow it up.
+               // cools: how much of that it wins back each second once the firing stops. Rockets, missiles and grenades blow it up at once.
+               hulk: { hp: 110, cools: 70, crew: [0, 2] } },
     armour:  { hp: 600, speed: 6,   range: 105, damage: 34,  interval: 3.4,  accuracy: 0.55, radius: 2.5, height: 2.6, splash: 3 },
   },
   weapons: {
     // Hold to fire. Overheats.
     cannon:  { label: 'Autocannon', role: 'Infantry', zoom: 3.6, interval: 0.05, damage: 17, splash: 0.7, spread: 0.8, assist: 0.35, speed: 880, realSpeed: 880,
-               heatPerShot: 0.015, cool: 0.24, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, soft: 0.2, armour: 0 } },
+               heatPerShot: 0.015, cool: 0.24, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, soft: 0.2, armour: 0 },
+               // Rounds glance off open ground at a shallow angle: never above `from` degrees, up to `chance` of them at `to` and below.
+               ricochet: { from: 50, to: 25, chance: 0.8, speed: [90, 180] } },
     // homing: rounds drift towards an enemy within `radius` metres of where they were aimed, at `rate` metres a second.
     // One rocket, then a reload.
     rockets: { label: 'Rockets', role: 'Vehicles', zoom: 2.8, interval: 0.13, damage: 62, splash: 7.5, spread: 3, speed: 420, realSpeed: 700,
@@ -44,7 +49,7 @@ export const TUNING = {
   },
   // The director watches the fight and decides when, how many and what to send. Threat is counted in points.
   director: {
-    first: 3, cost: { soldier: 1, soft: 3, armour: 5 },
+    first: [1, 8], cost: { soldier: 1, soft: 3, armour: 5 },
     threat: [6, 15],     // points it aims to keep on the map: squad in bad shape, squad in full health
     rampTime: 60,        // seconds to build from the low figure to the full one
     gap: [4, 7],         // shortest pause between groups
@@ -52,13 +57,17 @@ export const TUNING = {
     painLimit: 110,       // recent damage to the squad that makes it back off
     painFade: 6,         // seconds for recent damage to fade
     ease: [5, 8],       // how long it backs off; longer when the squad is hurt
-    softChance: 0.25, armourChance: 0.3, armourAfter: 45, armourGap: 35, armourHealth: 0.5, // no armour against a squad below half health
+    softChance: 0.25, armourChance: 0.3, armourAfter: 51, armourGap: 35, armourHealth: 0.5, // no armour against a squad below half health
     spawnBeyondEdge: 14, doors: [85, 125], // infantry come out of buildings this far from the squad
     // A share of infantry walk in from the edge of the map. Now and then several groups come at once from evenly spread directions.
-    edgeShare: 0.55, surround: { chance: 0.3, after: 45, gap: 50, groups: 3, men: [2, 3] },
+    edgeShare: 0.55, surround: { chance: 0.3, after: 51, gap: 50, groups: 3, men: [2, 3] },
     // While the squad is on the move, most groups do not attack at once. ambush: wait beside the route ahead, holding fire.
     // stalk: circle round out of range, then wait on the flank. The rest probe. Being shot at, or the squad coming near, springs
-    // the whole group. Freeing the pilot and waiting for the pickup rouse everyone.
+    // the whole group. Taking the radar apart and waiting for the pickup rouse everyone.
+    // Every mission is dealt its own mix, so nobody can learn it by heart: each of these is multiplied by a number from its range.
+    vary: { edgeShare: [0.6, 1.4], softChance: [0.5, 1.5], armourChance: [0.6, 1.5], armourAfter: [0.7, 1.5], surround: [0.5, 1.6], ambush: [0.4, 1.6], stalk: [0.4, 1.6] },
+    // Who meets the landing: how likely nobody, one group or two groups are, how far along (0 to 1), and how far round from the way inland (radians).
+    welcome: { odds: [0.2, 0.5, 0.3], at: [0.35, 0.9], men: [2, 4], aside: 1.5 },
     plans: { ambush: 0.35, stalk: 0.35, ahead: [60, 95], aside: [14, 30], ring: 98, spring: { ambush: 50, stalk: 68 }, patience: [14, 26], rouse: 2.5 },
     // Every group splits up. base: a few stay together and lay down fire. push: work forward. flank: swing wide around the squad.
     // space: metres kept from others. standoff: how near they come (added to the figure below). hold, dash: seconds between moves. pace: shots.
@@ -75,21 +84,23 @@ export const TUNING = {
     maxAlive: 20, maxVehicles: 3,
     gap: [3, 4.4],       // pause between groups; each comes from a new direction
     group: [4, 5],
-    vehicles: [[7, 'soft'], [15, 'armour'], [24, 'soft'], [31, 'armour'], [38, 'soft']], // seconds into the hold
-    ring: { at: [1, 27], groups: 5, men: 3 }, // closes in from every side at once, at the start and again for the charge
-    rush: 28,            // from here soldiers stop holding back and charge
+    // Vehicles come in a new order each time. from: seconds into the hold for the first one. gap: seconds between them.
+    vehicles: { kinds: ['soft', 'armour', 'soft', 'armour', 'soft'], from: [4, 10], gap: [6, 9.5] },
+    ring: { first: [0.5, 5], men: 15, groups: [4, 6] }, // closes in from every side at once, early on and again for the charge
+    rush: [24, 31],      // somewhere in here soldiers stop holding back and charge
     rushStandoff: 24,
-    mortar: { first: 5, gap: [1.7, 3.4], warn: 1.5, near: 9, far: 34, damage: 13, splash: 6 },
+    mortar: { first: [3, 9], gap: [1.7, 3.4], warn: 1.5, near: 9, far: 34, damage: 13, splash: 6 },
     mercy: 230,          // recent damage above this skips a group
     // The pickup's guns fire short bursts as it lands, waits and leaves. Mostly noise: they keep heads down more than they kill.
     guns: { interval: 0.06, burst: [10, 20], pause: [0.8, 1.7], damage: 9, accuracy: 0.14, range: 115, pin: 1.2, pinRadius: 6 },
   },
   // What changes when two gunships support the squad. The same fight for one is far too easy for two.
   duo: {
-    director: { threat: [9, 22], gap: [3, 5.5], group: [4, 6], maxAlive: 20, maxVehicles: 3, armourGap: 24, armourAfter: 32 },
-    finale: { maxAlive: 24, maxVehicles: 4, gap: [2.4, 3.6], group: [4, 6], vehicles: [[5, 'soft'], [11, 'armour'], [17, 'soft'], [23, 'armour'], [29, 'soft'], [34, 'armour'], [39, 'soft']] },
+    director: { threat: [9, 22], gap: [3, 5.5], group: [4, 6], maxAlive: 20, maxVehicles: 3, armourGap: 24, armourAfter: 38 },
+    finale: { maxAlive: 24, maxVehicles: 4, gap: [2.4, 3.6], group: [4, 6], vehicles: { kinds: ['soft', 'armour', 'soft', 'armour', 'soft', 'armour', 'soft'], from: [3, 7], gap: [4.6, 6.9] } },
   },
-  mission: { insert: 14, rescue: 38, detonate: 8, hold: 46, transportLead: 11, board: 7, leave: 11 },
+  // insert: long enough for the squad to say why they are here. take: getting the part out of the radar. detonate: from then until it blows up.
+  mission: { insert: 20, take: 38, detonate: 8, hold: 46, transportLead: 11, board: 7, leave: 11 },
   // Weapon zooms were set with the play area on the floor: the phone about 1.4 m above an area 0.9 m long, which is 435 m up in the battlefield.
   // Nearer than that (a raised or larger area) the sight zooms out. ease: 1 would show exactly as much ground as on the floor, 0 would change nothing.
   // least: below this the camera picture would show through. Closer weapons stop a little sooner, so they never all look alike.

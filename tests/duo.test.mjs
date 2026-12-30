@@ -22,6 +22,15 @@ test('the second gunship can drop out and come back, and the mission goes on', (
   assert.ok(back.ready); assert.equal(back.phase, sim.phase); assert.ok(sim.time - back.time < 0.5); assert.equal(back.level.props.filter((q) => q.down).length, sim.level.props.filter((q) => q.down).length, 'what was flattened meanwhile is flat here too');
 });
 
+test('broken-down cars, their explosions and the radar are the same on both phones, also for one that joins late', () => {
+  const options = defaults(), sim = new Sim({ seed: 9, tuning: TUNING, options, crew: 2 }), heard = []; let now = 0; const ends = []; const add = (join) => { const feed = new Feed(sim, join), m = new Mirror({ seed: 9, tuning: TUNING, options, join, now: () => now }); ends.push([feed, m]); return m; };
+  const go = (n) => { for (let i = 0; i < n; i++) { now += DT; for (const s of sim.squad) { s.alive = true; s.hp = 100; } sim.step(null); const out = sim.drain(); for (const [feed, m] of ends) { feed.note(out); m.step(null); for (const e of m.drain()) heard.push([m, e]); if (i % 6 === 0) { m.take(feed.packet(now, {})); feed.take(m.packet(now)); } } } };
+  const a = add(1); while (sim.phase !== 'move1') go(1); for (const [dx, dz] of [[26, 0], [-26, 8]]) { sim.place('soft', sim.center.x + dx, sim.center.z + dz, 3); go(dt(1.5)); sim.hurtEnemy(sim.enemies.findLast((e) => e.type === 'soft' && e.hp > 0), 999, 'cannon', null, 0); go(dt(0.5)); } go(dt(1)); assert.equal(sim.hulks.length, 2);
+  const same = (m) => { assert.equal(m.hulks.length, sim.hulks.length); for (const h of sim.hulks) { const o = m.hulks.find((x) => x.id === h.id); assert.ok(o && Math.hypot(o.x - h.x, o.z - h.z) < 1.5, 'in the same place'); assert.ok(!m.enemies.some((e) => e.id === h.id), 'and no longer an enemy'); } }; same(a); assert.equal(heard.filter(([m, e]) => m === a && e.type === 'broke').length, 2);
+  const b = add(2); go(dt(3)); same(b); assert.equal(heard.filter(([m, e]) => m === b && e.type === 'broke').length, 0, 'old news is not played again');
+  sim.hurtHulk(sim.hulks[0], 999, 'cannon', null, 0); go(dt(1.5)); assert.equal(sim.hulks.length, 1); same(a); same(b); for (const m of [a, b]) assert.equal(heard.filter(([n, e]) => n === m && e.type === 'kill' && e.hulk).length, 1);
+  while (!sim.taken && sim.time < 400) go(6); go(dt(1.5)); assert.ok(a.taken && a.carrier && !a.detonated); while (!sim.detonated) go(6); go(dt(1.5)); for (const m of [a, b]) { assert.ok(m.detonated); assert.equal(heard.filter(([n, e]) => n === m && e.type === 'detonate').length, 1); }
+});
 test('nonsense from the other side is ignored', () => {
   const options = defaults(), sim = new Sim({ seed: 3, tuning: TUNING, options, crew: 2 }), feed = new Feed(sim, 1), m = new Mirror({ seed: 3, tuning: TUNING, options, join: 1, now: () => 0 }), rng = makeRng(5);
   for (let i = 0; i < 3000; i++) { const b = Uint8Array.from({ length: Math.floor(rng.next() * 60) }, () => Math.floor(rng.next() * 256)); if (b.length && i % 2) b[0] = i % 4 === 1 ? 2 : 3; assert.doesNotThrow(() => { feed.take(b); m.take(b); }); }

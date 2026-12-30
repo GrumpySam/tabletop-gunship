@@ -338,11 +338,31 @@ m = model('guard', .6, 2); [m.cyl((x * 1.45, -1, z * 1.45), (x * 1.1, 5, z * 1.1
 for x, z, w0, d0 in ((0, 1.4, 2.9, .1), (0, -1.4, 2.9, .1), (1.4, 0, .1, 2.9), (-1.4, 0, .1, 2.9)): m.box(w0, 1.0, d0, x, 5.6, z, 0x7a6a50, .42)
 [m.box(.1, 2.2, .1, x * 1.35, 6.1, z * 1.35, WOOD, .4) for x in (-1, 1) for z in (-1, 1)]; m.box(3.6, .1, 3.6, 0, 7.3, 0, TIN, .28, rot=(.1, 0, 0)); [m.box(2.3, .06, .07, 0, y, -1.5 + y * .02, WOOD, .4) for y in (1, 2, 3, 4)]; m.box(.35, .3, .3, 1.1, 6.6, 1.35, 0xe8e4d0, 1.0, bevel=.05)
 m = model('crates', .6, 1); [m.box(a, a * .7, a, x, y, z, 0x6d6a48, .4, bevel=.03, rot=(0, q, 0)) for a, x, y, z, q in ((1.2, 0, .42, 0, .1), (1.1, 1.3, .38, .2, -.2), (1.0, .3, 1.18, .1, .5), (1.2, -.4, .42, 1.3, 0))]; [m.cyl((x, 0, z), (x, .9, z), .3, .3, 0x4a5a48, .4, 10) for x, z in ((-1.3, 0), (-1.3, .7), (-1.9, .35))]
-o = model('objective', .6, 2) # radar truck: the target
-o.box(2.5, .35, 7.4, 0, .95, 0, 0x3a3d33, .5, bevel=.04); o.prism([(2.2, 1.05), (2.2, 2.9), (3.4, 2.9), (3.85, 2.0), (3.95, 1.05)], -1.25, 1.25, 0x5b6146, .55, .06); o.box(2.1, .75, .04, 0, 2.45, 3.66, GLASS, .3, rot=(-.46, 0, 0)); o.box(2.5, 2.3, 4.9, 0, 2.25, -1.05, 0x656b4e, .62, bevel=.07); [o.box(.05, .9, .8, s * 1.27, 2.4, z, 0x4f553d, .85) for s in (-1, 1) for z in (-2.4, 0)]
-for s in (-1, 1): [wheel(o, s * 1.08, .55, z, .55, .36, 0x4b5038, .5) for z in (2.8, -1.1, -2.6)]; o.cyl((s * 1.2, 1, -3.3), (s * 2.1, 0, -3.6), .09, .09, METAL, .4, 6); o.box(.5, .08, .5, s * 2.1, .04, -3.6, METAL, .4)
-o.cyl((0, 3.4, -1.4), (0, 6.6, -1.4), .22, .16, METAL, .5, 10); o.box(1.1, .5, .6, 0, 3.6, -1.4, METAL, .8, bevel=.05)
-r = model('radar', .6, 1, ground=False); r.box(5.4, 2.0, .12, 0, .5, .3, 0x7b8163, .75, bevel=.03, rot=(-.2, 0, 0)); [r.box(.09, 2.1, .16, -2.4 + i * .8, .5, .36, 0x565b43, .5, rot=(-.2, 0, 0)) for i in range(7)]; [r.box(5.4, .07, .18, 0, -.3 + i * .55, .36 - i * .0, 0x565b43, .5) for i in range(4)]; r.box(.7, .5, .7, 0, -.2, 0, METAL, .9, bevel=.06); r.box(.1, .1, 1.4, 0, 0, 1.0, METAL, .6)
+o = model('objective', .6, 2) # radar truck: cab, equipment cabin with its bay open on the left, generator behind, a mast for the antenna
+OL, OL2 = 0x656b4e, 0x4f553d
+o.box(2.5, .35, 7.4, 0, .95, 0, 0x3a3d33, .5, bevel=.04); o.prism([(2.2, 1.05), (2.2, 2.9), (3.4, 2.9), (3.85, 2.0), (3.95, 1.05)], -1.25, 1.25, 0x5b6146, .55, .06); o.box(2.1, .75, .04, 0, 2.45, 3.66, GLASS, .3, rot=(-.46, 0, 0))
+o.box(1.9, 2.3, 3.5, .3, 2.25, .1, OL, .5, bevel=.05); [o.box(.6, 2.3, .12, -.95, 2.25, z, OL, .5) for z in (1.79, -1.59)]; o.box(.6, .12, 3.5, -.95, 3.34, .1, OL, .5); o.box(.6, .12, 3.5, -.95, 1.16, .1, OL, .5)
+for i in range(4): # racks of electronics, warm in the infrared
+    z = 1.3 - i * .8; o.box(.12, 1.9, .66, -.7, 2.25, z, 0x8d9184, .8)
+    for j in range(4): o.box(.06, .3, .54, -.79, 1.55 + j * .46, z, 0xc9ccbe, 1.0 if (i + j) % 3 else .55)
+o.box(.05, 2.2, 1.7, -1.75, 2.25, 1.95, OL2, .4, rot=(0, .9, 0)); o.box(.05, 2.2, 1.7, -1.75, 2.25, -1.75, OL2, .4, rot=(0, -.9, 0)) # its two doors, swung open
+o.box(2.3, 1.5, 1.6, 0, 1.9, -2.75, 0x5b6146, .8, bevel=.06); [o.box(1.9, .06, .05, 0, 1.45 + i * .22, -3.57, 0x33362c, 1.0) for i in range(5)]; o.cyl((.7, 2.6, -2.9), (.7, 3.3, -2.9), .11, .11, METAL, 1.0, 8)
+for s in (-1, 1):
+    [wheel(o, s * 1.08, .55, z, .55, .36, 0x4b5038, .5) for z in (2.8, -1.1, -2.6)]
+    for z in (1.95, -3.55): o.cyl((s * 1.2, 1, z), (s * 2.2, .1, z), .09, .09, METAL, .4, 6); o.box(.8, .08, .5, s * 2.3, .04, z, METAL, .4)
+o.cyl((0, 3.4, -1.4), (0, 4.9, -1.4), .42, .34, OL2, .5, 8); o.cyl((0, 4.9, -1.4), (0, 6.6, -1.4), .26, .22, METAL, .55, 8); o.box(1.1, .5, .9, 0, 3.6, -1.4, METAL, .8, bevel=.05)
+for s in (-1, 1): o.cyl((s * .85, 3.4, -.3), (0, 5.0, -1.3), .07, .07, METAL, .4, 5)
+r = model('radar', .55, 1, ground=False) # a flat array of many small antennas, leaning back, with folding wings
+T = Euler((-.22, 0, 0)).to_matrix(); at = lambda x, y, z: (V((0, .9, .35)) + T @ V((x, y, z)))[:]
+r.box(4.7, 4.1, .3, *at(0, 0, 0), OL2, .5, rot=(-.22, 0, 0))
+for i in range(6):
+    for j in range(5): r.box(.68, .7, .1, *at(-1.925 + i * .77, -1.6 + j * .8, .19), 0x9aa084, .95 if (i * 2 + j) % 5 else .7, rot=(-.22, 0, 0))
+for s in (-1, 1):
+    W = T @ Euler((0, -s * .42, 0)).to_matrix(); c = V(at(s * 2.38, 0, 0)) + W @ V((s * .75, 0, .05)); r.box(1.5, 3.3, .2, *c, OL2, .5, rot=W.to_euler()[:])
+    for i in range(2):
+        for j in range(4): r.box(.62, .66, .1, *(c + W @ V((-.36 + i * .72, -1.2 + j * .8, .14))), 0x9aa084, .95 if (i + j) % 3 else .7, rot=W.to_euler()[:])
+    r.cyl(at(s * 1.5, 1.6, -.15), (s * .3, -.1, -.3), .07, .07, METAL, .5, 5); r.box(.12, 4.1, .2, *at(s * 1.2, 0, -.24), METAL, .5, rot=(-.22, 0, 0))
+r.box(3.6, .34, .3, *at(0, 2.35, .05), 0x7b8163, .85, rot=(-.22, 0, 0)); r.box(1.0, .7, .9, 0, -.15, 0, METAL, .9, bevel=.06)
 
 index, blob, tris = {}, bytearray(), 0
 for m in models:

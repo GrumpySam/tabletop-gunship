@@ -246,7 +246,7 @@ function launch() {
   sight = new Sight(renderer, scene, quality.now); stage.puffs.max = quality.now.puffs;
   if (tracker.setDirect) startSmooth();
   if (tracker.room) tracker.room.visible = options.look !== 'full'; // in AR there is no virtual room to hide
-  g.mode = 'play'; show('hud'); hudFor(true); say('Gunship, you are cleared in. Watch for our strobes.', 4);
+  g.mode = 'play'; show('hud'); hudFor(true); g.brief = briefing();
 }
 
 // A phone that failed twice is not asked again for a week.
@@ -305,7 +305,7 @@ function finish() {
   const rows = stress ? [] : [['Squad home', `${won ? sim.alive.length : 0} of ${sim.squad.length}`], ['Time', mm], ['Your kills', sim.me ? s.mateKills : s.playerKills], ...(host() || guest() ? [['The other gunship\'s kills', sim.me ? s.playerKills : s.mateKills]] : []), ['Rounds on your own squad', s.friendlyHits]];
   if (f && (stress || unlocked())) rows.push(['Typical frame rate', `${f.medianFps} fps`], ['Slowest 5% of frames', `${f.p95ms} ms or more`]);
   if (stress) rows.push(['Frames over 33 ms', `${f?.slow ?? '-'}%`]);
-  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The pilot is free and everyone is out.' : 'Armour needs the ATGM. Put rockets into vehicles before they reach the squad.'), ...(guest() ? [para('The other player starts the next mission.')] : []), table(rows)], guest() ? [['Mark the corners again', startPlacing], ...reportButton(), ['Quit', quit]] : [['Play again', launch, true], ['Move the play area', startPlacing], ...reportButton(), ['Quit', quit]]); perfReport();
+  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'We have the part from their new radar, and the radar is scrap.' : 'Armour needs the ATGM. Put rockets into vehicles before they reach the squad.'), ...(guest() ? [para('The other player starts the next mission.')] : []), table(rows)], guest() ? [['Mark the corners again', startPlacing], ...reportButton(), ['Quit', quit]] : [['Play again', launch, true], ['Move the play area', startPlacing], ...reportButton(), ['Quit', quit]]); perfReport();
 }
 
 // ---------- HUD ----------
@@ -317,10 +317,18 @@ function turnDial() { inv.copy(stage.root.quaternion).invert().multiply(sight.qu
 function say(text, secs = 2.6, bad = false) { const c = $('callout'); if (c.textContent !== text || g.time > sayUntil) audio.radio(); c.textContent = text; c.className = bad ? 'on bad' : 'on'; sayUntil = g.time + secs; }
 function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = $('dial').hidden = !play; dial.clear(); audio.hush(); $('bar').hidden = true; $('mates').hidden = !play || !(host() || guest()); pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
 const shown = new WeakMap(), css = (el, k, v) => { let was = shown.get(el); if (!was) shown.set(el, was = {}); if (was[k] !== v) { was[k] = v; el.style.setProperty(k, v); } }; // only touch the page when something changed
-const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Reach the captured pilot', null], objective: ['Freeing the pilot', 'Hold them off'], move2: ['Get the pilot out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
+const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Reach the enemy radar', null], objective: ['Taking the radar\'s processor', 'Hold them off'], move2: ['Get the part out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+// On the way in the squad leader says why they are here, what they are after and how it will go. Each line: when it is said, how long it stays, what it says.
+const briefing = () => sim.level.missionKey === 'heloIn'
+  ? [[0.8, 6.1, 'New enemy radar in the village. It sees every aircraft we send'], [7, 4.2, 'We take its processor, so we can learn how to blind it'], [11.3, 7.6, 'Hill, walled yard, take the part, blow the radar. Then south to the boat']]
+  : [[0.8, 6.1, 'New enemy radar in the village. It sees every aircraft we send'], [7, 4.2, 'We take its processor, so we can learn how to blind it'], [11.3, 7.4, 'Beach, walled yard, take the part, blow the radar. Then north to the helicopter']];
+function brief() {
+  if (g.spoke !== sim && sim.phaseTime > 0.8 && sim.phaseTime < 3 && audio.bark('brief-why', 6, ['brief-what', sim.level.missionKey === 'heloIn' ? 'brief-helo' : 'brief-boat'])) g.spoke = sim;
+  while (g.brief?.length && sim.phaseTime > g.brief[0][0]) { const [at, long, line] = g.brief.shift(); if (sim.phaseTime < at + long) say(line, at + long - sim.phaseTime); }
+}
 function hud() {
-  const [a, b] = TASK[sim.phase]; text('task', a);
+  const [a, b] = TASK[sim.phase]; text('task', a); if (sim.phase === 'insert') brief();
   if (g.said !== sim.phase) { g.said = sim.phase; const line = { move1: 'landed', objective: 'objective', hold: 'pickup', leave: 'aboard' }[sim.phase]; if (line) audio.bark(line, 5); g.chatAt = g.time + 18; }
   if (g.time > (g.chatAt ?? 0)) { g.chatAt = g.time + 16 + Math.random() * 14; if (sim.phase === 'move1' || sim.phase === 'move2') audio.bark('spread'); }
   if (g.outAt && g.time > g.outAt) { g.outAt = 0; audio.bark('norpg', 4); say('Squad is out of rockets. Vehicles are yours', 3, true); }
@@ -354,6 +362,7 @@ function events() {
     }
     if (e.type === 'fire') { sight.jolt({ cannon: 0.9, rockets: 4, atgm: 7 }[e.weapon]); if (e.weapon !== 'cannon') buzz(e.weapon === 'rockets' ? 22 : 60); else if (g.time > (g.buzzAt ?? 0)) { buzz(12); g.buzzAt = g.time + 0.12; } }
     if (e.type === 'impact' && (e.weapon === 'rockets' || e.weapon === 'atgm') && own) { sight.jolt(e.weapon === 'atgm' ? 9 : 3.5); if (e.weapon === 'atgm') buzz(120); }
+    if (e.type === 'broke' && e.weapon) { audio.bark(e.crew ? 'broke' : 'hit', 2); say(g.hinted ? 'Vehicle knocked out' : 'Vehicle knocked out. Keep firing to blow it up', g.hinted ? 1.8 : 3); g.hinted = true; }
     if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') { audio.bark('hit', 2); say(e.kind === 'armour' ? 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8); }
     if (e.type === 'lob' && e.kind === 'smoke') { audio.bark('smoke', 3); say('Squad is popping smoke', 2.4); }
     if (e.type === 'lob' && e.kind === 'grenade') audio.bark('frag', 2);
@@ -361,10 +370,10 @@ function events() {
     if (e.type === 'friendly' && own) { audio.bark('check', 3) ; say('Check fire! That is us', 2, true); }
     if (e.type === 'ricochet' && own) say('Rounds bouncing off armour', 1.4, true);
     if (e.type === 'overheat') say('Gun overheated', 1.6, true);
-    if (e.type === 'phase' && e.phase === 'move1') say('Our pilot is held in the radar truck. Watch your fire around it', 5);
-    if (e.type === 'careful') { audio.bark('careful', 3); say('Watch your fire! Our pilot is in that truck', 2.6, true); }
-    if (e.type === 'freed') { audio.bark('freed', 5); say('We have the pilot. Moving to pickup', 3); buzz(200); }
-    if (e.type === 'detonate') { say('Radar truck destroyed', 2.4); sight.jolt(10); buzz(220); }
+    if (e.type === 'phase' && e.phase === 'move1') say('We need that radar in one piece until we have the part', 5);
+    if (e.type === 'careful') { audio.bark('careful', 3); say('Watch your fire! We need that radar whole', 2.6, true); }
+    if (e.type === 'taken') { audio.bark('taken', 5); say('We have the part. Charges are set', 3); buzz(200); }
+    if (e.type === 'detonate') { audio.bark('radar-down', 4); say('Radar destroyed', 2.4); sight.jolt(10); buzz(220); }
     if (e.type === 'phase' && e.phase === 'hold') { say('They are coming from everywhere. Danger close!', 4, true); g.barks = [[4, 'overrun'], [TUNING.mission.hold - TUNING.mission.transportLead + 1, 'inbound']]; }
     if (e.type === 'surround' && !sim.finale) { audio.bark('contact', 3); say('Contacts on all sides!', 2.6, true); }
     if (e.type === 'rush') { audio.bark('charge', 4); say('They are charging! Give us everything', 3.4, true); }
@@ -402,7 +411,7 @@ function frame(dt) {
   if (g.mode === 'record') { if (g.tracked && !g.paused && recorder.update(dt, org, fwd)) { const ok = store.set('gunship.poses', recorder.data(tracker.kind)); g.mode = 'over'; modal(ok ? 'Recording saved' : 'Recording too large to save', [para(ok ? 'Quit, then download it on the developer page.' : 'Free some browser storage and try again.')], [['Record again', launch], ['Quit', quit, true]]); } text('task', 'Follow the target'); text('detail', `${Math.ceil(60 - recorder.t)} s left`); }
   let ray = null; if (stage) {
     // With two players the mission does not stop when one phone loses tracking; that phone just cannot fire.
-    const two = host() || guest(), aiming = g.tracked && $('turn').hidden, other = two && duo.here && duo.you.paused && (guest() || feed && !feed.off); if (host() && !g.began && (g.began = !!feed || !duo.here || g.time > 10)) say('Gunship, you are cleared in. Watch for our strobes.', 4);
+    const two = host() || guest(), aiming = g.tracked && $('turn').hidden, other = two && duo.here && duo.you.paused && (guest() || feed && !feed.off); if (host() && !g.began) g.began = !!feed || !duo.here || g.time > 10;
     const running = g.mode === 'play' && !g.paused && !other && g.began && (aiming || two); g.stopped = g.mode === 'play' && !running;
     if (two && g.mode === 'play' && !g.paused && g.tracked) { const lost = guest() && sim.silence > 2.5; if (guest() && sim.silence > 20) say('No answer from the other phone. To link again, pause and quit', 0.5, true); else if (other) say('Paused on the other phone', 0.5); else if (!g.began || (guest() && !sim.ready)) say('Waiting for the other phone', 0.5); else if (lost) say('Link lost. Reconnecting', 0.5, true); const on = guest() ? sim.ready && !lost : feed && !feed.off; text('mates', on ? '2 gunships' : guest() ? 'Link lost' : 'On your own'); $('mates').classList.toggle('off', !on); }
     if (g.mode === 'play' && !g.tracked && !g.paused) { g.lost = (g.lost ?? 0) + dt; } if (g.mode === 'play' && !g.tracked) say('Tracking lost. Point at the play area.', 0.5, true);

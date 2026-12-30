@@ -1,7 +1,7 @@
 // The simulation moves in fixed steps of 1/60 s, but phones draw at their own pace. Without this, some frames
 // repeat a position and others skip one, and all movement judders. Each frame shows the moment between the last two steps.
 const turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k, far = 6; // further than this in one step is a jump, not movement
-const list = [], things = (s) => { list.length = 0; list.push(s.center, s.transport); if (s.pilot) list.push(s.pilot); for (const m of s.squad) list.push(m); for (const e of s.enemies) list.push(e); return list; };
+const list = [], things = (s) => { list.length = 0; list.push(s.center, s.transport); for (const m of s.squad) list.push(m); for (const e of s.enemies) list.push(e); for (const h of s.hulks) list.push(h); return list; };
 export function keep(s) { for (const o of things(s)) { o.x0 = o.x; o.z0 = o.z; o.yaw0 = o.yaw; o.hull0 = o.hull; } for (const { pos } of s.shots) { pos.x0 = pos.x; pos.y0 = pos.y; pos.z0 = pos.z; } s.transport.y0 = s.transport.y; }
 export function show(s, k, draw) {
   k = Math.max(0, Math.min(1, k)); const all = things(s);

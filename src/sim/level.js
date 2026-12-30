@@ -73,12 +73,12 @@ export const TRANSPORTS = {
 };
 export const MISSIONS = {
   boatIn: {
-    insert: { kind: 'boat', from: [-150, 268], to: [-44, 156] },
+    insert: { kind: 'boat', from: [-195, 316], to: [-44, 156] },
     route1: [...PATH.beachWest, ...street('south', -30, 0), ...PATH.yard.filter(([, z]) => z > 0), [0, 0]], route2: [[0, 0], ...PATH.yard.filter(([, z]) => z < 0), ...street('ridge', 0, 28), ...PATH.hillEast.slice(0, -1), [44, -140]],
     exfil: { kind: 'helicopter', from: [170, -270], to: [44, -156] },
   },
   heloIn: {
-    insert: { kind: 'helicopter', from: [-170, -280], to: [-44, -156] },
+    insert: { kind: 'helicopter', from: [-224, -333], to: [-44, -156] },
     route1: [...[...PATH.hillWest].reverse(), ...street('ridge', -28, 0), ...PATH.yard.filter(([, z]) => z < 0).reverse(), [0, 0]], route2: [[0, 0], ...PATH.yard.filter(([, z]) => z > 0).reverse(), ...street('south', 0, 30), ...PATH.beachEast.slice(0, -1), [44, 144]],
     exfil: { kind: 'boat', from: [160, 268], to: [44, 159] },
   },
@@ -105,7 +105,7 @@ export const BUILD_SCALE = 1.2;
 // from the models themselves (a test keeps this in step). Everything on the map reserves this much room.
 export const FOOT = {
   house1: [-6.8, 6.8, -4.96, 6.14], house2: [-7.2, 7.09, -5.1, 4.75], house3: [-5.9, 5.9, -4.88, 5.85], ruin: [-5.82, 5.82, -4.72, 4.75], barn: [-10.75, 10.75, -6.6, 6.6], shed: [-3.45, 3.45, -3.23, 3.3], block: [-9.75, 9.75, -5.25, 6.8], church: [-7.15, 7.15, -16.4, 20.75],
-  tree: [-2.45, 2.53, -2.44, 1.88], tree2: [-1.96, 2.01, -1.81, 1.48], poplar: [-0.93, 1.23, -0.97, 1.03], pine: [-1.73, 1.78, -1.84, 1.85], bush: [-1.2, 1.43, -1.01, 1.01], bale: [-0.77, 0.77, -0.75, 0.75], stack: [-1.81, 1.81, -1.85, 1.85], fence: [-0.06, 0.12, -2.2, 2.22], brick: [-0.21, 0.21, -2.19, 2.19], pole: [-0.95, 0.95, -0.15, 0.43], well: [-1.05, 1.05, -0.76, 0.76],
+  tree: [-2.45, 2.53, -2.44, 2.07], tree2: [-1.96, 2.01, -1.81, 1.48], poplar: [-0.93, 1.23, -0.97, 1.03], pine: [-1.73, 1.78, -1.84, 1.85], bush: [-1.2, 1.43, -1.08, 1.01], bale: [-0.77, 0.77, -0.75, 0.75], stack: [-1.81, 1.81, -1.85, 1.85], fence: [-0.06, 0.12, -2.2, 2.22], brick: [-0.21, 0.21, -2.19, 2.19], pole: [-0.95, 0.95, -0.15, 0.43], well: [-1.05, 1.05, -0.76, 0.76],
   watertower: [-1.95, 1.95, -1.95, 2.01], wall: [-2.05, 2.26, -0.25, 0.25], container: [-1.26, 1.26, -3.05, 3.09], sandbags: [-1.99, 1.99, -1.44, 1.96], guard: [-1.8, 1.8, -1.8, 1.8], crates: [-2.2, 1.94, -0.65, 1.9], objective: [-2.7, 2.7, -3.85, 3.94], car: [-0.83, 0.83, -2.1, 2.1],
 };
 const box = (x, z, yaw, hw, hd) => ({ x, z, c: Math.cos(yaw), s: Math.sin(yaw), hw, hd });
