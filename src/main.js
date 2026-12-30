@@ -19,6 +19,9 @@ import { ViewerTracker } from './track/viewer.js';
 import { iPhone, inViewer, ready, open, WHY } from './launch.js';
 import { Smooth } from './track/smooth.js';
 import * as between from './view/between.js';
+import { Mirror } from './net/mirror.js';
+import { Feed } from './net/feed.js';
+import { mapMark } from './net/session.js';
 
 const $ = (id) => document.getElementById(id);
 const store = { get: (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } } };
@@ -33,6 +36,8 @@ const sun = new THREE.DirectionalLight(0xffffff, 2); sun.position.set(1.5, 3, 1)
 const audio = new Audio(), log = new FrameLog();
 const g = { mode: 'home', what: 'mission', weapon: 'cannon', trigger: false, acc: 0, paused: false, tracked: true };
 let tracker, stage, sight, sim, placement, recorder;
+let duo = null, feed = null; // two players: the link to the other phone, and what the host sends it
+const host = () => !!duo?.host && g.what === 'mission', guest = () => !!duo && !duo.host && g.what === 'mission';
 
 // ---------- Home ----------
 function field(key) {
@@ -74,14 +79,16 @@ function show(id) { for (const s of ['home', 'place', 'hud', 'modal']) $(s).hidd
 let smooth = null; // how the picture reaches the screen in AR
 function applySmooth() { tracker?.setDirect?.(!!smooth?.direct); }
 function clear() { smooth = null; if (tracker) { tracker.smooth = null; applySmooth(); } stage?.dispose(); stage = null; sight?.dispose(); sight = null; if (tracker) tracker.gain = 1; sim = null; recorder?.dispose(); recorder = null; placement?.dispose(); placement = null; }
-function goHome() { clear(); audio.stop(); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); savedPoses(); show('home'); }
+function goHome() { clear(); feed = null; g.waiting = false; duo?.set({ stage: 'lobby', area: null, game: null, fits: 0, paused: false }); audio.stop(); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); savedPoses(); show('home'); lobby(); }
 async function quit() { const t = tracker; if (!t) return goHome(); await t.stop(); if (tracker) goHome(); }
 
 // ---------- Placing the play area ----------
-function startPlacing() { clear(); g.anchored = false; g.mode = 'place'; g.paused = false; tracker.seek?.(); show('place'); tracker.unpin?.(); placement = new Placement(scene); if (tracker.kind === 'ar' && !tracker.scanned) placement.scan = new Scan(); if (tracker.room) tracker.room.visible = true; placeUi(); }
+function startPlacing() {
+  if (host() || guest()) { feed = null; g.waiting = false; duo.set({ stage: 'placing', area: null, game: null, fits: 0, paused: false }); }
+  clear(); g.anchored = false; g.mode = 'place'; g.paused = false; tracker.seek?.(); show('place'); tracker.unpin?.(); placement = new Placement(scene); if (guest() && duo.you?.area) placement.match(duo.you.area); if (tracker.kind === 'ar' && !tracker.scanned) placement.scan = new Scan(); if (tracker.room) tracker.room.visible = true; placeUi(); }
 function placeUi() {
   const p = placement, done = p.step === 'adjust', scan = !!p.scan;
-  $('sizer').hidden = !done; $('place-quick').hidden = p.step !== 'a' || scan; $('place-set').textContent = scan ? 'Skip scan' : done ? 'Start' : 'Set corner'; $('scan').hidden = !scan;
+  $('sizer').hidden = !done || guest() || g.waiting; $('place-quick').hidden = p.step !== 'a' || scan || host() || guest(); $('place-swap').hidden = !done || !guest() || g.waiting; $('place-set').textContent = scan ? 'Skip scan' : g.waiting ? guest() ? 'Waiting' : 'Start without them' : done ? 'Start' : guest() ? `Set corner ${p.step === 'a' ? 1 : 2}` : 'Set corner'; if (host() || guest()) p.number(); $('scan').hidden = !scan;
   $('size-y').textContent = `${Math.round(p.lift * 100)} cm`; if (document.activeElement !== $('height') || Number($('height').value) !== Math.round(p.lift * 100)) $('height').value = Math.round(p.lift * 100);
   for (const b of $('heights').children) b.classList.toggle('on', Math.abs(b.dataset.lift - p.lift) < 0.005);
   $('size-x').textContent = `${p.size.x.toFixed(2)} m`; $('size-z').textContent = `${p.size.z.toFixed(2)} m`;
@@ -89,15 +96,18 @@ function placeUi() {
 function placeTip() {
   const p = placement, seen = !!p.point;
   if (p.scan) { text('place-tip', p.scan.tip); $('scan').firstElementChild.style.transform = `scaleX(${p.scan.part.toFixed(2)})`; $('place-set').disabled = false; return; }
+  const tip = pairTip(p, seen); if (tip) { text('place-tip', tip); $('place-set').disabled = g.waiting ? guest() : p.step !== 'adjust' && !(seen && p.valid && (host() || p.area)); return; }
   $('place-tip').textContent = p.step === 'adjust' ? 'Pick a height, check the size and clear the space around you, then start.' : !seen ? 'Move the phone slowly over the table or floor until a marker appears.'
     : { a: 'Aim at one corner of the play area and set it.', b: `Aim along the edge to the next corner. ${p.size.x.toFixed(2)} m`, c: `Aim across to set the depth. ${p.size.x.toFixed(2)} × ${p.size.z.toFixed(2)} m` }[p.step];
   $('place-set').disabled = p.step !== 'adjust' && !(seen && p.valid); $('place-quick').disabled = !seen;
 }
-$('place-set').onclick = async () => { if (placement.scan) { placement.scan = null; return placeUi(); } if (placement.step !== 'adjust') { const first = placement.step === 'a'; placement.set(); if (first) pinPlacing(); return placeUi(); } if (!g.locking) { g.locking = true; try { await lockArea(); } finally { g.locking = false; } } };
+$('place-set').onclick = async () => { if (placement.scan) { placement.scan = null; return placeUi(); } if (placement.step !== 'adjust') { const first = placement.step === 'a'; placement.set(); if (first) pinPlacing(); return placeUi(); } if ((host() || guest()) && !g.waiting) return offer(); lock(); };
+async function lock() { if (g.locking) return; g.locking = true; try { await lockArea(); } finally { g.locking = false; } }
+$('place-swap').onclick = () => { placement.swap(); placeUi(); };
 $('place-quick').onclick = () => { placement.quick(); pinPlacing(); placeUi(); };
 // Pinned from the first corner on, so the rectangle stays put while the rest is being set.
 function pinPlacing() { if (placement.step === 'a') return; const s = placement.a ? { position: placement.a, quaternion: camera.quaternion.clone().identity() } : placement.surface(); tracker.anchor(s.position, s.quaternion); }
-$('place-back').onclick = () => { if (placement.step === 'a') quit(); else { placement.back(); if (placement.step === 'a') tracker.unpin?.(); placeUi(); } };
+$('place-back').onclick = () => { if (g.waiting) { g.waiting = false; duo?.set({ stage: 'placing', area: null, fits: 0 }); return placeUi(); } if (placement.step === 'a') quit(); else { placement.back(); if (placement.step === 'a') tracker.unpin?.(); placeUi(); } };
 function raise(to) { const was = placement.lift; placement.raise(to); tracker.follow?.(placement.lift - was); placeUi(); }
 for (const [name, lift] of HEIGHTS) { const b = document.createElement('button'); b.textContent = name; b.dataset.lift = lift; b.onclick = () => raise(lift); $('heights').append(b); }
 $('height').oninput = () => raise(Number($('height').value) / 100);
@@ -112,14 +122,78 @@ async function lockArea() {
   // The anchor stays on the real surface, where tracking is firm. The battlefield is drawn lift metres above it.
   g.area = { ...placement.surface(), size: { ...placement.size }, lift: placement.lift };
   const anchored = await tracker.anchor(g.area.position, g.area.quaternion);
-  if (!tracker) return; g.anchored = !!anchored; launch();
+  if (!tracker || g.mode !== 'place') return; g.anchored = !!anchored; launch();
 }
+// ---------- Two players ----------
+// One phone creates the game and runs the mission. The other joins with the code and marks the same two corners.
+const CLASH = { 'both created': 'Both phones created a game. Leave it on one of them, then join with the code.', 'both joined': 'Both phones joined. Leave it on one of them and create the game there.', versions: 'The phones have different versions of the game. Reload the page on both, then link again.' };
+async function pair(role, code) {
+  $('duo-host').disabled = $('duo-join').disabled = true;
+  try { const [{ Session }, { Link }] = await Promise.all([import('./net/session.js'), import('./net/link.js')]); if (!duo) duo = new Session(code, role, { change: pairChanged, left: () => { if (g.mode === 'play' && host() && feed) say('The other gunship dropped out', 4, true); }, data: (d) => { if (host()) feed?.take(d); else sim?.take?.(d); } }, (c, on) => new Link(c, on)); }
+  catch { $('ar-note').textContent = 'The two-player part could not be loaded. Check the connection and try again.'; }
+  $('duo-host').disabled = $('duo-join').disabled = false; lobby();
+}
+function lobby() {
+  $('duo-idle').hidden = !!duo; $('duo-live').hidden = !duo; $('solo').hidden = !!duo && !duo.host; if (!duo) return; const { linked, clash, here } = duo;
+  text('duo-show', linked ? '' : duo.code); $('duo-invite').hidden = linked || !duo.host;
+  text('duo-note', clash ? CLASH[clash] : here ? `Linked. Tap Start in AR on both phones. ${duo.host ? 'You mark the play area, then the other player marks the same two corners.' : 'The other player marks the play area, then you mark the same two corners.'}` : linked ? 'Linked. Checking the other phone.' : duo.trouble ? `Could not link (${duo.trouble}). Leave, then try again.` : duo.host ? 'Give the other player this code, or send them the link.' : 'Looking for the phone that created this code.');
+}
+$('duo-host').onclick = async () => { const { newCode } = await import('./net/link.js').catch(() => ({})); if (newCode) pair('host', newCode()); };
+$('duo-join').onclick = () => { const code = $('duo-code').value.trim(); if (/^\d{4}$/.test(code)) pair('guest', code); else $('duo-code').focus(); };
+$('duo-code').onkeydown = (e) => { if (e.key === 'Enter') $('duo-join').click(); };
+$('duo-leave').onclick = () => { const old = duo; duo = null; lobby(); old?.close(); };
+$('duo-invite').onclick = (e) => { const u = new URL(location.pathname, location.href); u.searchParams.set('code', duo.code); shareText(e.currentTarget, 'Tabletop Gunship, two players', u.href, phone); };
+if (/^\d{4}$/.test(query.get('code') ?? '')) { $('duo-code').value = query.get('code'); if (!iPhone || inViewer) pair('guest', query.get('code')); } // came in by a link from the other phone
+// This phone's area is marked. The host tells the other phone where it lies; the mission starts once both are ready.
+function offer() {
+  if (host()) { const f = placement.frame(); if (!f) return; duo.areas = (duo.areas ?? Math.floor(Math.random() * 9e5)) + 1; g.waiting = true; duo.set({ stage: 'ready', area: { n: duo.areas, ...f } }); }
+  else { g.waiting = true; duo.set({ stage: 'ready', fits: placement.area.n }); }
+  pairChanged();
+}
+function pairTip(p, seen) {
+  if (host()) return g.waiting ? duo.here ? 'Show the other player corners 1 and 2. They mark the same two, and the mission starts.' : `Waiting for the other phone. The code is ${duo.code}.` : p.step === 'a' && seen ? 'Aim at a corner you can both find again, such as a corner of the table, and set it.' : null;
+  if (!guest()) return null; if (g.waiting) return duo.here ? 'Ready. Waiting for the other player to start.' : 'The link dropped. Reconnecting.'; if (!p.area) return duo.here ? 'The other player is marking the play area. After that, you mark the same two corners.' : 'Waiting for the link to the other phone.';
+  if (p.step === 'adjust') { const cm = Math.round(p.misfit * 100); return Math.abs(cm) > 6 ? `Your corners are ${Math.abs(cm)} cm ${cm > 0 ? 'further apart' : 'closer together'} than the other player's. Go back unless they are the same two.` : 'The outline should lie where the other player sees it. On the wrong side? Swap 1 and 2.'; }
+  return !seen ? null : p.step === 'a' ? 'Aim at corner 1, the first one the other player set.' : `Aim at corner 2. ${p.size.x.toFixed(2)} m, and it should be ${p.area.span.toFixed(2)} m.`;
+}
+// Something changed on the other phone, or in the link to it.
+function pairChanged() {
+  lobby(); if (!duo) return; const you = duo.here ? duo.you : null, me = duo.me;
+  if (host()) {
+    if (g.waiting && you?.stage === 'ready' && you.fits === me.area?.n) lock();
+    const in2 = !!sim && !!you && you.stage === 'ready' && you.round === me.game?.round && !!me.game;
+    if (in2 && you.join !== feed?.join) { feed = new Feed(sim, you.join); duo.sameMap = you.map === g.map; } // new here, or back after leaving: gets everything that has changed
+    if (feed) { if (in2 && sim.crew === 1) { sim.setCrew(2); if (sim.time > 3) say('Second gunship on station', 3); } if (!in2 && sim?.crew === 2) sim.setCrew(1); feed.off = !in2; }
+  } else if (guest() && you && tracker) {
+    const area = you.area, moved = area?.n !== (g.mode === 'place' ? placement?.area?.n : g.areaN);
+    if (g.mode === 'place' && placement) {
+      if (!placement.a) placement.area = area;
+      else if (area && moved) { // only the height or size changed, and the corners still count; otherwise they have to be marked again
+        if (Math.abs(area.span - placement.area.span) > 0.005) return startPlacing(); placement.match(area); if (g.waiting) duo.set({ fits: area.n });
+      }
+      if (g.waiting && you.stage === 'playing' && you.game && area?.n === me.fits) lock();
+    } else if (you.stage === 'lobby') { if (g.mode === 'play') { g.mode = 'over'; setFire(false); modal('The other player left', [para('The mission was running on their phone.')], [['Quit', quit, true]]); } }
+    else if (moved) return startPlacing();
+    else if (you.stage === 'playing' && you.game && you.game.round !== me.round) return launch();
+  }
+  if (g.mode === 'place' && placement) placeUi();
+}
+// Tells the other phone where things stand, as often as the link allows.
+function pump(ray) {
+  if (!duo?.linked || !sim || !(feed || sim.me)) return; const now = performance.now() / 1000; if (now - (g.sentAt ?? 0) < (g.paused ? 0.4 : duo.every - 0.008)) return; g.sentAt = now;
+  if (sim.me) return duo.link.send(sim.packet()); if (feed.off) return; feed.lag = (duo.trip ?? 80) / 2000;
+  duo.link.send(feed.packet(now, { paused: g.stopped, own: ray && sim.aimPoint ? { eye: ray.origin, aim: sim.aimPoint, weapon: g.weapon } : null }));
+}
+
 function launch() {
-  clear(); g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.real = 0; g.lost = 0; g.outAt = 0; g.hudAt = 0; g.statsAt = 0; g.up = null; g.zoom = null; g.weapon = 'cannon'; tracker.rest?.();
+  const seed = Number(query.get('seed')) || (g.what === 'stress' ? 1 : 1 + Math.floor(Math.random() * 1e6)), game = guest() ? duo.you?.game : null; if (guest() && !game) return;
+  clear(); feed = null; g.waiting = false; g.began = !host(); g.sentAt = 0; g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.real = 0; g.lost = 0; g.outAt = 0; g.hudAt = 0; g.statsAt = 0; g.up = null; g.zoom = null; g.weapon = 'cannon'; tracker.rest?.();
   const { size, quaternion, lift } = g.area, position = g.area.position.clone(); position.y += lift;
   if (g.what === 'record') { recorder = new Recorder($('posture').value); recorder.root.position.copy(position); recorder.root.quaternion.copy(quaternion); scene.add(recorder.root); recorder.fit(size); g.mode = 'record'; show('hud'); hudFor(false); return; }
-  const { metresPerMetre, half } = halfExtents(size.x, size.z, options.scale, TUNING.scale);
-  sim = new Sim({ seed: Number(query.get('seed')) || (g.what === 'stress' ? 1 : 1 + Math.floor(Math.random() * 1e6)), tuning: TUNING, options: { ...options }, half });
+  const opt = { ...options, ...game?.options }, { metresPerMetre, half } = halfExtents(size.x, size.z, opt.scale, TUNING.scale);
+  if (guest()) { sim = new Mirror({ seed: game.seed, tuning: TUNING, options: opt, half, join: duo.me.join + 1 }); g.areaN = duo.me.fits; duo.set({ round: game.round, join: sim.join, map: mapMark(sim.level), paused: false }); }
+  else sim = new Sim({ seed, tuning: TUNING, options: opt, half });
+  if (host()) { g.map = mapMark(sim.level); duo.rounds = (duo.rounds ?? Math.floor(Math.random() * 9e5)) + 1; duo.set({ stage: 'playing', paused: false, game: { round: duo.rounds, seed, options: opt } }); }
   stage = new Stage(sim, { sizeX: size.x, sizeZ: size.z, metresPerMetre, options }); stage.root.position.copy(position); stage.root.quaternion.copy(quaternion); scene.add(stage.root);
   sight = new Sight(renderer, scene, options.look !== 'day', quality.now); stage.puffs.max = quality.now.puffs;
   if (tracker.setDirect) startSmooth();
@@ -164,24 +238,25 @@ const para = (t) => { const p = document.createElement('p'); p.textContent = t; 
 // The report stays on this device until the player copies it.
 function perfReport() {
   const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), chip = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), model = navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? 'unknown', chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '?';
-  const report = log.report([['Mode', tracker?.kind === 'ar' ? tracker.viewer ? `AR in the iPhone viewer (tracking: ${tracker.status || 'nothing reported'})` : 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', inViewer ? 'Variant Launch viewer' : iPhone ? 'iPhone browser' : `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m, raised ${Math.round((g.area?.lift ?? 0) * 100)} cm`], ['Zoom', `${Object.values(TUNING.weapons).map((w) => zoomFor(w.zoom, g.up ?? TUNING.view.height, TUNING.view, TASTE[options.zoom]).toFixed(1)).join(' / ')} (${options.zoom}), phone about ${Math.round((g.up ?? 0) / stage.k * 100)} cm above the battlefield`], ...(tracker?.hold ? [['Steadiness', `${g.anchored ? 'pinned to the room' : 'NOT pinned'}, room scan ${tracker.scanned ? 'finished' : 'skipped'}, largest jump smoothed ${Math.round(tracker.hold.worst * 100)} cm`]] : [])]);
+  const report = log.report([['Mode', tracker?.kind === 'ar' ? tracker.viewer ? `AR in the iPhone viewer (tracking: ${tracker.status || 'nothing reported'})` : 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(host() || guest() ? [['Two players', pairReport()]] : []), ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', inViewer ? 'Variant Launch viewer' : iPhone ? 'iPhone browser' : `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m, raised ${Math.round((g.area?.lift ?? 0) * 100)} cm`], ['Zoom', `${Object.values(TUNING.weapons).map((w) => zoomFor(w.zoom, g.up ?? TUNING.view.height, TUNING.view, TASTE[options.zoom]).toFixed(1)).join(' / ')} (${options.zoom}), phone about ${Math.round((g.up ?? 0) / stage.k * 100)} cm above the battlefield`], ...(tracker?.hold ? [['Steadiness', `${g.anchored ? 'pinned to the room' : 'NOT pinned'}, room scan ${tracker.scanned ? 'finished' : 'skipped'}, largest jump smoothed ${Math.round(tracker.hold.worst * 100)} cm`]] : [])]);
   store.set('gunship.report', report); return report;
 }
+const pairReport = () => { const t = [...duo.trips].sort((a, b) => a - b), at = (f) => t.length ? `${Math.round(t[Math.floor((t.length - 1) * f)])} ms` : 'not measured'; return `${duo.host ? 'created' : 'joined'}, ${duo.link.direct ? 'direct link' : 'through a relay'}, there and back ${at(0.5)} (slowest 5% ${at(0.95)}), dropped ${duo.drops} times${sim.me ? `, ${(sim.gaps.count / Math.max(1, sim.now() - sim.gaps.from)).toFixed(1)} updates a second, longest gap ${sim.gaps.longest.toFixed(1)} s, shown ${Math.round(sim.delay * 1000)} ms behind` : `, same map on both: ${duo.sameMap === undefined ? 'not checked' : duo.sameMap ? 'yes' : 'NO'}`}`; };
 // Android hides the model from the ordinary browser name, but hands it over when asked.
 let phoneModel = ''; navigator.userAgentData?.getHighEntropyValues?.(['model', 'platformVersion']).then((v) => { if (v.model) phoneModel = `${v.model}, Android ${v.platformVersion}`; }).catch(() => {});
 const copyReport = (button, text) => shareText(button, 'Gunship performance report', text, phone);
 const REPORT = phone ? 'Share performance report' : 'Copy performance report', reportButton = () => [REPORT, (e) => copyReport(e.currentTarget, perfReport())];
 $('last-report').onclick = (e) => copyReport(e.currentTarget, store.get('gunship.report'));
-function pause() { g.paused = true; setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], ...(smooth ? [[`Smoother view: turn ${smooth.direct ? 'off' : 'on'}`, () => { options.smooth = smooth.direct ? 'off' : 'on'; store.set('gunship.options', options); const box = document.querySelector('[data-option=smooth]'); if (box) box.value = options.smooth; startSmooth(); quality.again(quality.start); log.note(`smoother view turned ${options.smooth} by hand at ${Math.round(sim.time)} s`); resume(); }]] : []), reportButton(), ['Restart mission', launch], ['Move the play area', startPlacing], ['Quit', quit]]); }
-function resume() { g.paused = false; $('modal').hidden = true; }
+function pause() { g.paused = true; if (host() || guest()) duo.set({ paused: true }); setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], ...(smooth ? [[`Smoother view: turn ${smooth.direct ? 'off' : 'on'}`, () => { options.smooth = smooth.direct ? 'off' : 'on'; store.set('gunship.options', options); const box = document.querySelector('[data-option=smooth]'); if (box) box.value = options.smooth; startSmooth(); quality.again(quality.start); log.note(`smoother view turned ${options.smooth} by hand at ${Math.round(sim.time)} s`); resume(); }]] : []), reportButton(), ...(guest() ? [['Mark the corners again', startPlacing]] : [['Restart mission', launch], ['Move the play area', startPlacing]]), ['Quit', quit]]); }
+function resume() { g.paused = false; if (host() || guest()) duo.set({ paused: false }); $('modal').hidden = true; }
 $('pause').onclick = pause;
 function finish() {
   g.mode = 'over'; setFire(false); const s = sim.stats, won = sim.outcome === 'won', f = log.summary();
   const mm = `${Math.floor(sim.time / 60)}:${String(Math.floor(sim.time % 60)).padStart(2, '0')}`, stress = g.what === 'stress';
-  const rows = stress ? [] : [['Squad home', `${won ? sim.alive.length : 0} of ${sim.squad.length}`], ['Time', mm], ['Your kills', s.playerKills], ['Rounds on your own squad', s.friendlyHits]];
+  const rows = stress ? [] : [['Squad home', `${won ? sim.alive.length : 0} of ${sim.squad.length}`], ['Time', mm], ['Your kills', sim.me ? s.mateKills : s.playerKills], ...(host() || guest() ? [['The other gunship\'s kills', sim.me ? s.playerKills : s.mateKills]] : []), ['Rounds on your own squad', s.friendlyHits]];
   if (f) rows.push(['Typical frame rate', `${f.medianFps} fps`], ['Slowest 5% of frames', `${f.p95ms} ms or more`]);
   if (stress) rows.push(['Frames over 33 ms', `${f?.slow ?? '-'}%`]);
-  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The pilot is free and everyone is out.' : 'Armour needs the ATGM. Put rockets into vehicles before they reach the squad.'), table(rows)], [['Play again', launch, true], reportButton(), ['Move the play area', startPlacing], ['Quit', quit]]); perfReport();
+  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The pilot is free and everyone is out.' : 'Armour needs the ATGM. Put rockets into vehicles before they reach the squad.'), ...(guest() ? [para('The other player starts the next mission.')] : []), table(rows)], guest() ? [reportButton(), ['Mark the corners again', startPlacing], ['Quit', quit]] : [['Play again', launch, true], reportButton(), ['Move the play area', startPlacing], ['Quit', quit]]); perfReport();
 }
 
 // ---------- HUD ----------
@@ -189,7 +264,7 @@ let sayUntil = 0;
 const dial = new Dial($('dial')), inv = new THREE.Quaternion(), ahead = new THREE.Vector3(), above = new THREE.Vector3();
 function turnDial() { inv.copy(stage.root.quaternion).invert().multiply(sight.quat); dial.update(facing(ahead.set(0, 0, -1).applyQuaternion(inv), above.set(0, 1, 0).applyQuaternion(inv)), g.time); }
 function say(text, secs = 2.6, bad = false) { const c = $('callout'); if (c.textContent !== text || g.time > sayUntil) audio.radio(); c.textContent = text; c.className = bad ? 'on bad' : 'on'; sayUntil = g.time + secs; }
-function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = $('dial').hidden = !play; dial.clear(); audio.hush(); $('bar').hidden = true; pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
+function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = $('dial').hidden = !play; dial.clear(); audio.hush(); $('bar').hidden = true; $('mates').hidden = !play || !(host() || guest()); pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
 const shown = new WeakMap(), css = (el, k, v) => { let was = shown.get(el); if (!was) shown.set(el, was = {}); if (was[k] !== v) { was[k] = v; el.style.setProperty(k, v); } }; // only touch the page when something changed
 const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Reach the captured pilot', null], objective: ['Freeing the pilot', 'Hold them off'], move2: ['Get the pilot out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
@@ -218,20 +293,22 @@ function side(x, z) {
 }
 function events() {
   const buzz = (p) => { if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(p); };
-  for (const e of sim.drain()) {
-    stage.handle(e); const s = e.x !== undefined ? side(e.x, e.z) : e.from ? side(e.from.x, e.from.z) : { pan: 0 };
+  const list = sim.drain(), me = sim.me ?? 0; feed?.note(list);
+  for (const e of list) {
+    const own = (e.who ?? me) === me; stage.handle(e); const s = e.x !== undefined ? side(e.x, e.z) : e.from ? side(e.from.x, e.from.z) : { pan: 0 };
+    if (e.type === 'fire' && !own) { audio.mate(e, side(e.s.to.x, e.s.to.z).pan); continue; }
     audio.event(e, e.type === 'contact' ? 0 : s.pan); // the direction is told in words, and only for vehicles
     if (e.type === 'contact' && e.kind !== 'soldier') { // only vehicles are called out with a direction; soldiers still have to be spotted
       const i = point(e.x - sim.center.x, e.z - sim.center.z), [key, name] = POINTS[i]; dial.call(i, g.time); audio.bark(e.kind === 'armour' ? 'armour' : 'vehicle', 3, 'from-' + key); say(`${e.kind === 'armour' ? 'Armour' : 'Vehicle'} from the ${name}`, 4);
     }
     if (e.type === 'fire') { sight.jolt({ cannon: 0.9, rockets: 4, atgm: 7 }[e.weapon]); if (e.weapon !== 'cannon') buzz(e.weapon === 'rockets' ? 22 : 60); else if (g.time > (g.buzzAt ?? 0)) { buzz(12); g.buzzAt = g.time + 0.12; } }
-    if (e.type === 'impact' && (e.weapon === 'rockets' || e.weapon === 'atgm')) { sight.jolt(e.weapon === 'atgm' ? 9 : 3.5); if (e.weapon === 'atgm') buzz(120); }
+    if (e.type === 'impact' && (e.weapon === 'rockets' || e.weapon === 'atgm') && own) { sight.jolt(e.weapon === 'atgm' ? 9 : 3.5); if (e.weapon === 'atgm') buzz(120); }
     if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') { audio.bark('hit', 2); say(e.kind === 'armour' ? 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8); }
     if (e.type === 'lob' && e.kind === 'smoke') { audio.bark('smoke', 3); say('Squad is popping smoke', 2.4); }
     if (e.type === 'lob' && e.kind === 'grenade') audio.bark('frag', 2);
     if (e.type === 'down') { audio.bark('down', 4); say('Man down, man down', 3, true); buzz([80, 60, 80]); }
-    if (e.type === 'friendly') { audio.bark('check', 3) ; say('Check fire! That is us', 2, true); }
-    if (e.type === 'ricochet') say('Rounds bouncing off armour', 1.4, true);
+    if (e.type === 'friendly' && own) { audio.bark('check', 3) ; say('Check fire! That is us', 2, true); }
+    if (e.type === 'ricochet' && own) say('Rounds bouncing off armour', 1.4, true);
     if (e.type === 'overheat') say('Gun overheated', 1.6, true);
     if (e.type === 'phase' && e.phase === 'move1') say('Our pilot is held in the radar truck. Watch your fire around it', 5);
     if (e.type === 'careful') { audio.bark('careful', 3); say('Watch your fire! Our pilot is in that truck', 2.6, true); }
@@ -270,17 +347,21 @@ function frame(dt) {
     if (placement.scan && g.tracked) { const p = tracker.hit(); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld); if (placement.scan.add(camera.position, fwd, p)) { placement.scan = null; tracker.scanned = true; placeUi(); } }
     placement.follow(ap); placement.update(tracker.hit(), camera); placeTip(); }
   if (g.mode === 'record') { if (g.tracked && !g.paused && recorder.update(dt, org, fwd)) { const ok = store.set('gunship.poses', recorder.data(tracker.kind)); g.mode = 'over'; modal(ok ? 'Recording saved' : 'Recording too large to save', [para(ok ? 'Quit to the first screen, then open Measure on this phone to download it.' : 'Free some browser storage and try again.')], [['Record again', launch], ['Quit', quit, true]]); } text('task', 'Follow the target'); text('detail', `${Math.ceil(60 - recorder.t)} s left`); }
-  if (stage) {
-    const running = g.mode === 'play' && !g.paused && g.tracked && $('turn').hidden;
+  let ray = null; if (stage) {
+    // With two players the mission does not stop when one phone loses tracking; that phone just cannot fire.
+    const two = host() || guest(), aiming = g.tracked && $('turn').hidden, other = two && duo.here && duo.you.paused && (guest() || feed && !feed.off); if (host() && !g.began && (g.began = !!feed || !duo.here || g.time > 10)) say('Gunship, you are cleared in. Watch for our strobes.', 4);
+    const running = g.mode === 'play' && !g.paused && !other && g.began && (aiming || two); g.stopped = g.mode === 'play' && !running;
+    if (two && g.mode === 'play' && !g.paused && g.tracked) { const lost = guest() && sim.silence > 2.5; if (guest() && sim.silence > 20) say('No answer from the other phone. To link again, pause and quit', 0.5, true); else if (other) say('Paused on the other phone', 0.5); else if (!g.began || (guest() && !sim.ready)) say('Waiting for the other phone', 0.5); else if (lost) say('Link lost. Reconnecting', 0.5, true); const on = guest() ? sim.ready && !lost : feed && !feed.off; text('mates', on ? '2 gunships' : guest() ? 'Link lost' : 'On your own'); $('mates').classList.toggle('off', !on); }
     if (g.mode === 'play' && !g.tracked && !g.paused) { g.lost = (g.lost ?? 0) + dt; } if (g.mode === 'play' && !g.tracked) say('Tracking lost. Point at the play area.', 0.5, true);
     if (running) {
       ran = true; log.add(tracker.clock?.raw || dt, sim.enemies.length); g.acc = Math.min(0.1, g.acc + dt); g.real = (g.real ?? 0) + (tracker.clock?.raw ?? dt);
       const was = smooth?.state; if (smooth?.step(tracker.clock.raw, (g.work ?? 0) + drawCost)) smoothChanged(was);
       if (!smooth?.busy && quality.add(tracker.clock?.raw || dt)) { log.note(`level ${quality.level} at ${Math.round(sim.time)} s`); sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
       if (g.what === 'stress') stress();
-      const ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; between.keep(sim); sim.step({ ...ray, trigger: g.trigger || g.tap, weapon: g.weapon, zoom: g.zoom ?? undefined }); g.tap = false; }
+      ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; between.keep(sim); sim.step({ ...ray, trigger: aiming && (g.trigger || g.tap), weapon: g.weapon, zoom: g.zoom ?? undefined }); g.tap = false; }
       between.show(sim, g.acc / DT, () => stage.update(dt)); events(); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
     } else between.show(sim, g.acc / DT, () => stage.update(0)); // paused: nothing moves, but what is in view still changes
+    pump(ray);
   }
   const drawing = performance.now(); g.work = drawing - began; if (!ran) smooth?.reset(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
   // When the sight covers the screen there is no need to draw the battlefield behind it as well.
@@ -293,5 +374,5 @@ function stress() {
   g.trigger = true; if (Math.floor(g.time) % 3 === 0) pick('rockets'); else pick('cannon');
   if (g.time > 45) { sim.finish('done'); }
 }
-if (query.has('debug')) window.game = { g, audio, sight: () => sight, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
+if (query.has('debug')) window.game = { duo: () => duo, feed: () => feed, g, audio, sight: () => sight, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
 loadModels().catch(() => {}); // start early; begin() waits for it and reports any failure

@@ -60,6 +60,22 @@ Enemies come out of buildings and in from the edges of the map, sometimes from s
 
 Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
 
+## Two players
+
+Two phones over the same table, two gunships, one squad. **Tested between two browser pages and in an AR emulator, not yet on two real phones.** It is meant for two Android phones; iPhone is not ready for it.
+
+1. On the faster phone, tap **Create a two-player game**. It shows a four-digit code. This phone runs the mission.
+2. On the other phone, open the link that **Send the link to the other phone** shares, or type the code and tap **Join**.
+3. Tap **Start in AR** on both phones.
+4. The first player marks the play area as usual, starting with two corners that are easy to find again, such as two corners of the table. They then show as numbers 1 and 2.
+5. The second player marks the same two corners in the same order. The rest is copied, the height included, and the mission starts on both.
+
+An arc on the ground shows where the other gunship is aiming. Pausing on one phone pauses both. If the second player drops out, the mission goes on and they can come back into it. If the first player's page closes, the mission is gone. The enemy comes in larger numbers than for one player.
+
+How it works: the first phone runs the only real mission (`src/sim/`) and sends what changes about ten times a second (`src/net/feed.js`). The second builds the same map from the same seed and shows the mission about 0.2 seconds late (`src/net/mirror.js`). Its own shots leave at once, and the first phone decides what they hit. The settings under `duo` in `src/tuning.js` make it harder for two.
+
+The phones link directly when the network allows it. Otherwise messages go round by free public test relays, scrambled with a key made from the code. That is fine for trying it out, but there are only 9,000 codes, so someone who tried could get into a game, and the relays promise nothing. A finished game needs a relay of its own and longer codes.
+
 ## iPhone
 
 Safari on iPhone gives web pages no AR. The game uses [Variant Launch](https://launch.variant3d.com/) instead: tapping **Open in the AR viewer** opens the same page in Variant's small viewer (an Apple App Clip) that has it, with nothing to install. **This has only been tested in a stand-in on a computer, not yet on a real iPhone.**
@@ -73,7 +89,7 @@ On iPhones and iPads, the page then loads Variant's script, which sends Variant 
 
 ## Phone check
 
-[`check.html`](check.html) tests whether AR runs well on a phone, and whether two phones can talk to each other directly, which a two-player mode would need. Open it on both phones, enter the same four digits, start AR and share the report. The phones find each other through public relays. If they cannot connect directly, their messages go through a free public test relay instead (HiveMQ, or EMQX as backup), and the page says why. Relays see the phones' internet addresses. Messages are scrambled with the four-digit code, which hides them from passers-by but could be guessed. A finished two-player mode should have a relay of its own, because the free ones promise nothing.
+[`check.html`](check.html) tests whether AR runs well on a phone, and whether two phones can talk to each other directly, which helps the two-player mode. Open it on both phones, enter the same four digits, start AR and share the report. The phones find each other through public relays. If they cannot connect directly, their messages go through a free public test relay instead (HiveMQ, or EMQX as backup), and the page says why. Relays see the phones' internet addresses. Messages are scrambled with the four-digit code, which hides them from passers-by but could be guessed. A finished two-player mode should have a relay of its own, because the free ones promise nothing.
 
 ## Code
 

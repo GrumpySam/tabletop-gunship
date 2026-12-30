@@ -21,9 +21,15 @@
       <button id="go-preview">Play without AR</button>
       <p id="ar-note" class="note"></p>
     <button id="last-report" hidden>Copy last performance report</button>
-      <section><h2>Mission</h2><div id="opts-main"></div></section>
+      <section id="duo"><h2>Two players</h2>
+        <div id="duo-idle"><p class="note">Two phones over the same table, two gunships, one squad.</p>
+          <button id="duo-host">Create a two-player game</button>
+          <div class="field"><label for="duo-code">Or join with a code</label><input id="duo-code" inputmode="numeric" autocomplete="off" maxlength="4"><button id="duo-join">Join</button></div></div>
+        <div id="duo-live" hidden><p id="duo-note" role="status"></p><b id="duo-show"></b><button id="duo-invite">Send the link to the other phone</button><button id="duo-leave">Leave the two-player game</button></div>
+      </section>
+      <section id="solo"><h2>Mission</h2><div id="opts-main"></div></section>
       <details><summary>Compare design choices</summary><p class="note">Switch one at a time, play a minute of each, and note which you prefer.</p><div id="opts-test"></div></details>
-      <p class="note"><a href="check.html">Phone check</a>: tests AR, and a direct link between two phones.</p>
+      <p class="note"><a href="check.html">Phone check</a>: tests AR, and the link between two phones.</p>
       <details><summary>Measure on this phone</summary>
         <label class="check"><input type="checkbox" id="debug"> Show frame rate and tracking</label>
         <p class="note">The heavy fight runs for 45 seconds and reports frame times.</p><button id="go-stress">Run the heavy fight</button>
@@ -43,11 +49,11 @@
       <div class="step"><span>Depth</span><button data-size="z,-0.05" aria-label="Shallower">−</button><b id="size-z"></b><button data-size="z,0.05" aria-label="Deeper">+</button></div>
       <div class="step"><span>Height</span><button data-size="y,-0.01" aria-label="Lower">−</button><b id="size-y"></b><button data-size="y,0.01" aria-label="Higher">+</button></div>
       <div class="tall"><div id="heights"></div><input id="height" type="range" min="0" max="140" step="1" value="0" aria-label="Height above the surface, in centimetres"></div></div>
-      <div class="row"><button id="place-back">Back</button><button id="place-quick">Use 1 m square</button><button id="place-set" class="primary">Set corner</button></div></div>
+      <div class="row"><button id="place-back">Back</button><button id="place-quick">Use 1 m square</button><button id="place-swap" hidden>Swap 1 and 2</button><button id="place-set" class="primary">Set corner</button></div></div>
   </div>
 
   <div id="hud" class="screen pass" hidden>
-    <header><div><b id="task"></b><span id="detail"></span></div><div id="pips"></div><button id="pause" aria-label="Pause">II</button></header>
+    <header><div><b id="task"></b><span id="detail"></span></div><span id="mates" hidden></span><div id="pips"></div><button id="pause" aria-label="Pause">II</button></header>
     <div id="bar"><i></i></div>
     <div id="dial"></div>
     <div id="callout" role="status"></div>

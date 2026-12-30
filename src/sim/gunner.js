@@ -5,7 +5,9 @@ import { TUNING } from '../tuning.js';
 const EYE = { x: 0, y: 0.6 * TUNING.scale.span, z: 0.57 * TUNING.scale.span }; // a phone about 0.8 m from a 1 m area
 export const SKILL = { reaction: 0.4, slewDeg: 50, tremorDeg: 0.45, wanderDeg: 0.55 };
 export class Gunner {
-  constructor({ seed, policy = 'mixed', skill = SKILL, eye = EYE }) {
+  // side: with two gunners, each leans towards the half of the map in front of them, -1 or 1.
+  constructor({ seed, policy = 'mixed', skill = SKILL, eye = EYE, side = 0 }) {
+    this.side = side;
     this.rng = makeRng(seed * 31 + 5); this.policy = policy; this.k = skill; this.eye = eye;
     this.yaw = Math.PI; this.pitch = -0.8; this.nx = 0; this.ny = 0; this.time = 0; this.target = null; this.settled = 0;
     this.weapon = policy === 'mixed' ? 'cannon' : policy;
@@ -17,7 +19,7 @@ export class Gunner {
     for (const e of sim.enemies) {
       if (!sim.inView(e.x, e.z, 0.97) || !sim.visible(o, e)) continue;
       const d = Math.hypot(e.x - cx, e.z - cz);
-      let s = value[e.type] * 14 - d + (e.id === this.target?.id ? 8 : 0);
+      let s = value[e.type] * 14 - d + (this.side ? this.side * (e.x - cx) * 0.25 : 0) + (e.id === this.target?.id ? 8 : 0);
       if (this.policy !== 'mixed' && sim.T.weapons[this.policy].vs[e.type] === 0) s -= 500;
       if (s > score) { score = s; best = e; }
     }

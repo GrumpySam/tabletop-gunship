@@ -85,3 +85,8 @@ details { border-bottom: 1px solid var(--line); padding: 4px 0; } details[open] 
 .sheet .field { display: flex; gap: 10px; align-items: center; min-height: 44px; } .field input { width: 5.5em; min-height: 44px; font: 600 20px/1 ui-monospace, monospace; letter-spacing: 0.15em; text-align: center; background: #0b0d0e; color: #f4f4f4; border: 1px solid #ffffff40; border-radius: 6px; user-select: text; -webkit-user-select: text; }
 #live pre { position: absolute; left: 6px; top: 60px; margin: 0; padding: 6px 10px; font: 12px/1.5 ui-monospace, monospace; color: #f4f4f4; background: #15191cd9; border-radius: 6px; }
 .sheet textarea { width: 100%; font: 12px/1.4 ui-monospace, monospace; background: #0b0d0e; color: #f4f4f4; border: 1px solid #ffffff40; border-radius: 6px; padding: 8px; user-select: text; -webkit-user-select: text; }
+
+/* Two players */
+#duo-show { display: block; font: 600 44px/1.2 ui-monospace, monospace; letter-spacing: .18em; margin: 4px 0; user-select: text; -webkit-user-select: text; } #duo-show:empty { display: none; }
+#duo-note { margin: 10px 0; } #duo .field { flex-wrap: wrap; border: 0; margin-top: 10px; } #duo .field button { width: auto; margin: 0; flex: 1; min-width: 90px; }
+#mates { font-size: 13px; font-weight: 600; white-space: nowrap; } #mates.off { color: var(--red); }

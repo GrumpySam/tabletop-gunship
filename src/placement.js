@@ -2,6 +2,10 @@
 import * as THREE from '../vendor/three.module.js';
 import { middle } from './track/scan.js';
 export const LIMIT = { min: 0.4, max: 4, lift: 1.4 }, TABLE = 0.75, HEIGHTS = [['Surface', 0], ['Coffee table', 0.45], ['Table', TABLE], ['Counter', 0.95]]; // metres
+function tag(n) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const c = cv.getContext('2d'); c.fillStyle = '#ffc23d'; c.beginPath(); c.arc(32, 32, 31, 0, 7); c.fill(); c.fillStyle = '#15191c'; c.font = '700 44px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(n, 32, 35);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false })); s.scale.setScalar(0.07); s.renderOrder = 9; return s;
+}
 const clamp = (v) => Math.min(LIMIT.max, Math.max(LIMIT.min, v));
 export class Placement {
   constructor(scene) {
@@ -13,6 +17,24 @@ export class Placement {
     this.reticle = new THREE.Mesh(new THREE.RingGeometry(0.018, 0.024, 28).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xffffff })); this.reticle.visible = false;
     this.root = new THREE.Group(); this.root.add(this.group, this.reticle); scene.add(this.root);
   }
+  // ---------- Two phones ----------
+  // Where the rectangle lies as seen from its first two corners, so that a phone that marks the same two corners can draw
+  // it in the same place: from the middle between them, along the edge and out from it. Nothing without corners.
+  frame() {
+    if (!this.a || !this.b) return null; const e = this.b.clone().sub(this.a), span = e.length(); e.divideScalar(span); const c = this.group.position.clone().sub(this.a.clone().add(this.b).multiplyScalar(0.5));
+    return { span, along: c.dot(e), out: c.x * -e.z + c.z * e.x, turn: this.group.rotation.y - Math.atan2(e.x, e.z), x: this.size.x, z: this.size.z, lift: this.lift };
+  }
+  // The other phone's rectangle. With one set, two corners are enough. area: what frame() gave there.
+  match(area) { this.area = area; if (this.step === 'adjust' || this.step === 'c') { if (this.a && this.b) this.fit(); else this.back(); } }
+  fit() {
+    const { along, out, turn, x, z, lift } = this.area, e = this.b.clone().sub(this.a).normalize(), n = new THREE.Vector3(-e.z, 0, e.x); this.size = { x, z }; this.lift = lift;
+    this.group.position.copy(this.a).add(this.b).multiplyScalar(0.5).addScaledVector(e, along).addScaledVector(n, out); this.group.position.y = this.a.y + lift; this.group.rotation.set(0, Math.atan2(e.x, e.z) + turn, 0); this.step = 'adjust'; this.scale();
+  }
+  // Metres between how far apart the corners are here and on the other phone. More than a few centimetres means they are not the same corners.
+  get misfit() { return this.area && this.a && this.b ? this.b.distanceTo(this.a) - this.area.span : 0; }
+  swap() { [this.a, this.b] = [this.b, this.a]; this.fit(); }
+  // Numbers on the first two corners, so the other player can see which ones they are.
+  number() { this.tags ??= [1, 2].map((n) => { const s = tag(n); this.root.add(s); return s; }); [this.a, this.b].forEach((p, i) => { this.tags[i].visible = !!p; if (p) this.tags[i].position.copy(p).setY(p.y + 0.05); }); }
   // The pin placed with the first corner. When the phone corrects its map, everything marked so far moves with it.
   follow(pin) {
     if (!pin || this.step === 'a') return; const q = this.q ??= new THREE.Quaternion();
@@ -46,11 +68,11 @@ export class Placement {
   set() {
     if (!this.point) return;
     if (this.step === 'a') { this.a = this.level(this.point.clone()); this.step = 'b'; this.valid = false; }
-    else if (this.step === 'b' && this.valid) { this.b = this.point.clone(); this.b.y = this.a.y; this.step = 'c'; this.valid = false; }
+    else if (this.step === 'b' && this.valid) { this.b = this.point.clone(); this.b.y = this.a.y; if (this.area) this.fit(); else { this.step = 'c'; this.valid = false; } }
     else if (this.step === 'c' && this.valid) this.step = 'adjust';
   }
   quick() { if (!this.point) return; const d = this.eye.clone().sub(this.level(this.point)); this.size = { x: 1, z: 1 }; this.group.position.copy(this.point); this.group.rotation.set(0, Math.atan2(d.x, d.z), 0); this.scale(); this.quickPlaced = true; this.step = 'adjust'; }
   resize(axis, d) { this.size[axis] = Math.round(clamp(this.size[axis] + d) * 100) / 100; this.scale(); }
-  back() { if (this.lift) this.raise(0); if (this.quickPlaced) { this.step = 'a'; this.quickPlaced = false; } else this.step = { b: 'a', c: 'b', adjust: 'c' }[this.step]; if (this.step === 'a') { this.a = null; this.seen = []; this.release(); this.group.visible = false; this.size = { x: 0, z: 0 }; this.valid = true; } }
-  dispose() { this.root.removeFromParent(); this.root.traverse((o) => { o.geometry?.dispose(); o.material?.dispose(); }); }
+  back() { if (this.area && this.step === 'adjust') { this.step = 'b'; this.b = null; this.lift = 0; this.legs.visible = false; return; } if (this.lift) this.raise(0); if (this.quickPlaced) { this.step = 'a'; this.quickPlaced = false; } else this.step = { b: 'a', c: 'b', adjust: 'c' }[this.step]; if (this.step === 'b') this.b = null; if (this.step === 'a') { this.a = null; this.seen = []; this.release(); this.group.visible = false; this.size = { x: 0, z: 0 }; this.valid = true; } }
+  dispose() { this.root.removeFromParent(); this.root.traverse((o) => { o.geometry?.dispose(); o.material?.map?.dispose(); o.material?.dispose(); }); }
 }

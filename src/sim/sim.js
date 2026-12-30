@@ -13,6 +13,8 @@ const SHAPES = [
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const ease = (t) => 1 - (1 - t) ** 2;
 const clamp01 = (t) => Math.max(0, Math.min(1, t));
+// The numbers that change when two gunships support the squad.
+const paired = (t) => ({ ...t, director: { ...t.director, ...t.duo.director }, finale: { ...t.finale, ...t.duo.finale } });
 
 // How well each thing stops bullets for someone behind it, 0 to 1. Buildings and wrecks count as 1.
 const SHELTER = { wall: 1, brick: 1, container: 1, objective: 1, sandbags: 1, car: 0.9, guard: 0.7, crates: 0.8, stack: 0.7, bale: 0.75, well: 0.8, watertower: 0.6, tree: 0.5, pine: 0.5, poplar: 0.5 };
@@ -24,8 +26,8 @@ class Nearby {
 }
 
 export class Sim {
-  constructor({ seed = 1, tuning, options, half = { x: tuning.scale.span / 2, z: tuning.scale.span / 2 } }) {
-    this.T = tuning; this.opt = options; this.half = half;
+  constructor({ seed = 1, tuning, options, half = { x: tuning.scale.span / 2, z: tuning.scale.span / 2 }, crew = 1 }) {
+    this.plain = tuning; this.setCrew(crew); this.opt = options; this.half = half;
     this.rng = makeRng(seed);
     this.level = makeLevel(options.mission, seed);
     // cover: what the squad can hide behind. solid: what they must walk around. props: what vehicles can run into.
@@ -49,8 +51,10 @@ export class Sim {
     }));
     this.weapons = {};
     for (const k in tuning.weapons) this.weapons[k] = { cool: 0, heat: 0, locked: false, ammo: tuning.weapons[k].mag ?? Infinity, reload: 0 };
-    this.stats = { shots: { cannon: 0, rockets: 0, atgm: 0 }, hits: { cannon: 0, rockets: 0, atgm: 0 }, kills: { soldier: 0, soft: 0, armour: 0 }, playerKills: 0, friendlyHits: 0 };
+    this.stats = { shots: { cannon: 0, rockets: 0, atgm: 0 }, hits: { cannon: 0, rockets: 0, atgm: 0 }, kills: { soldier: 0, soft: 0, armour: 0 }, playerKills: 0, mateKills: 0, friendlyHits: 0 };
   }
+  // How many gunships are supporting the squad: 1 or 2. It can change during a mission.
+  setCrew(n) { this.crew = n; this.T = n > 1 ? this.both ??= paired(this.plain) : this.plain; }
   get alive() { return this.squad.filter((s) => s.alive); }
   get goal() {
     const L = this.level;
@@ -58,7 +62,7 @@ export class Sim {
     if (this.phase === 'move1' || this.phase === 'objective') return [0, 0];
     return L.exfil.to;
   }
-  emit(type, data = {}) { this.events.push({ type, ...data }); }
+  emit(type, data = {}) { this.events.push({ type, when: this.time, ...data }); }
   drain() { const e = this.events; this.events = []; return e; }
   inView(x, z, margin = 1) { return Math.abs(x - this.center.x) <= this.half.x * margin && Math.abs(z - this.center.z) <= this.half.z * margin; }
   setPhase(p) {
@@ -181,7 +185,7 @@ export class Sim {
       const off = wrap(Math.atan2(e.x - x, e.z - z) - tr.yaw - g.yaw); g.yaw += clamp(off, -4 * dt, 4 * dt); if (Math.abs(off) > 0.12 || this.time < g.next) continue;
       g.next = this.time + G.interval; if (--g.shots <= 0) { g.next = this.time + this.rng.range(...G.pause); for (const o of this.enemies) if (o.type === 'soldier' && Math.hypot(o.x - e.x, o.z - e.z) < G.pinRadius) o.pinned = this.time + G.pin; }
       const hit = this.rng.next() < G.accuracy, miss = () => (hit ? 0 : this.rng.range(-3.2, 3.2)); if (!this.inView(x, z)) continue;
-      this.emit('tracer', { from: { x, y: Math.max(0, heightAt(tr.x, tr.z)) + tr.y + g.up, z }, to: { x: e.x + miss(), y: heightAt(e.x, e.z) + (hit ? 1 : 0.2), z: e.z + miss() }, side: 'door', gun: 'mini' }); if (hit) this.hurtEnemy(e, G.damage, null);
+      this.emit('tracer', { from: { x, y: Math.max(0, heightAt(tr.x, tr.z)) + tr.y + g.up, z }, to: { x: e.x + miss(), y: heightAt(e.x, e.z) + (hit ? 1 : 0.2), z: e.z + miss() }, side: 'door', gun: 'mini', id: g.i }); if (hit) this.hurtEnemy(e, G.damage, null);
     }
   }
   // The freed pilot has no weapon. They keep in the middle of the squad, close behind whoever freed them.
@@ -286,7 +290,7 @@ export class Sim {
   // Something thrown or fired in an arc.
   lob(kind, m, x, z, speed) {
     const d = Math.hypot(x - m.x, z - m.z), time = Math.max(0.7, d / speed); m.yaw = Math.atan2(x - m.x, z - m.z); if (kind !== 'launcher') m.throwAt = this.time; m.cool = Math.max(m.cool, 0.8);
-    this.lobs.push({ kind, x0: m.x, z0: m.z, x, z, y0: heightAt(m.x, m.z) + 2.6, y1: heightAt(x, z) + 0.2, at: this.time + (kind === 'launcher' ? 0 : 0.35), time, rise: 4.5 * time * time }); this.emit('lob', { kind, x: m.x, z: m.z });
+    const p = { kind, x0: m.x, z0: m.z, x, z, y0: heightAt(m.x, m.z) + 2.6, y1: heightAt(x, z) + 0.2, at: this.time + (kind === 'launcher' ? 0 : 0.35), time, rise: 4.5 * time * time }; this.lobs.push(p); this.emit('lob', { kind, x: m.x, z: m.z, p, by: m.id });
   }
   // Where a flying grenade is now.
   lobAt(p) { const t = clamp01((this.time - p.at) / p.time); return { x: p.x0 + (p.x - p.x0) * t, y: p.y0 + (p.y1 - p.y0) * t + p.rise * t * (1 - t), z: p.z0 + (p.z - p.z0) * t }; }
@@ -371,7 +375,7 @@ export class Sim {
     if (!target) return;
     m.rpgAt = this.time + G.cooldown * this.rng.range(0.9, 1.15); m.yaw = Math.atan2(target.x - m.x, target.z - m.z);
     const pos = { x: m.x, y: heightAt(m.x, m.z) + 3, z: m.z }, hit = this.rng.next() < G.accuracy, off = () => (hit ? 0 : this.rng.range(3, 6) * (this.rng.next() < 0.5 ? -1 : 1));
-    this.rpgs.push({ pos, target, hit, dx: off(), dz: off() }); this.rpgLeft--; this.emit('rpg', { x: m.x, z: m.z, left: this.rpgLeft });
+    const p = { pos, target, hit, dx: off(), dz: off() }; this.rpgs.push(p); this.rpgLeft--; this.emit('rpg', { x: m.x, z: m.z, left: this.rpgLeft, p, by: m.id });
   }
   flyRpgs(dt) {
     const G = this.T.squad.rpg;
@@ -615,13 +619,14 @@ export class Sim {
     if (s.hp <= 0) { s.alive = false; this.emit('down', { x: s.x, z: s.z, id: s.id }); }
   }
   // at: where the round landed, so the body can react away from it.
-  hurtEnemy(e, dmg, weapon, at) {
+  // who: which gunship fired it, 0 or 1.
+  hurtEnemy(e, dmg, weapon, at, who = 0) {
     if (e.hp <= 0) return;
     e.hp -= dmg;
     if (e.hp <= 0) {
-      this.stats.kills[e.type]++; if (weapon) this.stats.playerKills++;
+      this.stats.kills[e.type]++; if (this.T.weapons[weapon]) this.stats[who ? 'mateKills' : 'playerKills']++;
       if (e.type !== 'soldier') this.cover.add({ q: 1, b: { x: e.x, z: e.z, c: Math.cos(e.hull ?? e.yaw), s: Math.sin(e.hull ?? e.yaw), hw: e.type === 'armour' ? 1.9 : 1.2, hd: e.type === 'armour' ? 3.4 : 2.5 } }); // wrecks are good cover
-      this.emit('kill', { kind: e.type, x: e.x, z: e.z, yaw: e.yaw, weapon, id: e.id, at, body: e });
+      this.emit('kill', { kind: e.type, x: e.x, z: e.z, yaw: e.yaw, weapon, id: e.id, at, body: e, who });
     } else if (at && e.type === 'soldier') this.emit('struck', { x: e.x, z: e.z, id: e.id, at });
   }
 
@@ -685,9 +690,17 @@ export class Sim {
     const a = this.aimPoint, sp = W.spread;
     const to = { x: a.x + this.rng.gauss() * sp, y: a.y, z: a.z + this.rng.gauss() * sp };
     const from = { x: o.x + (a.x - o.x) * 0.08, y: o.y + (a.y - o.y) * 0.08 - 2, z: o.z + (a.z - o.z) * 0.08 };
-    const speed = this.opt.shots === 'real' ? W.realSpeed : W.speed;
-    this.shots.push({ id: this.nextId++, weapon: key, from, pos: { ...from }, to, speed, age: 0, travelled: 0, target: this.nearAim(a, W) });
-    this.emit('fire', { weapon: key });
+    this.launch(key, from, to, this.nearAim(a, W));
+  }
+  // Puts a round in the air. who: which gunship fired it.
+  launch(weapon, from, to, target, who = 0) {
+    const W = this.T.weapons[weapon], s = { id: this.nextId++, weapon, from, pos: { ...from }, to, speed: this.opt.shots === 'real' ? W.realSpeed : W.speed, age: 0, travelled: 0, target, who };
+    this.shots.push(s); this.emit('fire', { weapon, who, s }); return s;
+  }
+  // A round fired on the other phone. late: seconds it has already been flying there.
+  order({ weapon, from, to, target, late = 0 }) {
+    if (this.outcome) return; const s = this.launch(weapon, from, to, target, 1);
+    for (let t = DT; t < late; t += DT) if (!this.fly(s, DT)) { this.shots = this.shots.filter((o) => o !== s); return; }
   }
   // The enemy a round will lean towards: the closest one to the aim point that this weapon can hurt.
   nearAim(a, W) {
@@ -705,22 +718,22 @@ export class Sim {
     s.to.x += x * k; s.to.y += y * k; s.to.z += z * k;
   }
   flyShots(dt) {
-    const keep = [];
-    for (const s of this.shots) {
-      s.age += dt;
-      const W = this.T.weapons[s.weapon]; this.home(s, W, dt);
-      const dx = s.to.x - s.pos.x, dy = s.to.y - s.pos.y, dz = s.to.z - s.pos.z, d = Math.hypot(dx, dy, dz);
-      const step = s.speed * dt * (W.motor && this.opt.shots !== 'real' ? Math.min(1, W.motor + s.age) : 1);
-      s.dir = { x: dx / (d || 1), y: dy / (d || 1), z: dz / (d || 1) };
-      if (d <= step || s.age > 6) this.impact(s);
-      else { s.pos.x += s.dir.x * step; s.pos.y += s.dir.y * step; s.pos.z += s.dir.z * step; keep.push(s); }
-    }
-    this.shots = keep;
+    this.shots = this.shots.filter((s) => this.fly(s, dt));
+  }
+  // Moves one round. False once it has landed.
+  fly(s, dt) {
+    s.age += dt;
+    const W = this.T.weapons[s.weapon]; this.home(s, W, dt);
+    const dx = s.to.x - s.pos.x, dy = s.to.y - s.pos.y, dz = s.to.z - s.pos.z, d = Math.hypot(dx, dy, dz);
+    const step = s.speed * dt * (W.motor && this.opt.shots !== 'real' ? Math.min(1, W.motor + s.age) : 1);
+    s.dir = { x: dx / (d || 1), y: dy / (d || 1), z: dz / (d || 1) };
+    if (d <= step || s.age > 6) { this.impact(s); return false; }
+    s.pos.x += s.dir.x * step; s.pos.y += s.dir.y * step; s.pos.z += s.dir.z * step; return true;
   }
   impact(s) {
     const p = s.to, W = this.T.weapons[s.weapon];
     if (!this.inView(p.x, p.z)) return; // nothing exists for the player beyond the play area
-    this.emit('impact', { x: p.x, y: p.y, z: p.z, weapon: s.weapon });
+    this.emit('impact', { x: p.x, y: p.y, z: p.z, weapon: s.weapon, who: s.who });
     if (!this.pilot && Math.hypot(p.x - OBJECTIVE.x, p.z - OBJECTIVE.z) < 6 && this.time > (this.warnAt ?? 0)) { this.warnAt = this.time + 20; this.emit('careful'); }
     let hit = false, useless = false;
     const f = this.T.scale.figure;
@@ -728,7 +741,7 @@ export class Sim {
       const r = Math.max(0, Math.hypot(e.x - p.x, e.z - p.z, Math.max(0, p.y - heightAt(e.x, e.z) - 4)) - this.T.enemies[e.type].radius * f);
       if (r > W.splash) continue;
       const dmg = W.damage * W.vs[e.type] * (1 - (r / W.splash) * 0.6);
-      if (dmg > 0) { hit = true; this.hurtEnemy(e, dmg, s.weapon, { x: p.x, z: p.z }); } else useless = true;
+      if (dmg > 0) { hit = true; this.hurtEnemy(e, dmg, s.weapon, { x: p.x, z: p.z }, s.who); } else useless = true;
     }
     // Anyone on foot who survives a near miss runs from it.
     let ran = false;
@@ -737,12 +750,12 @@ export class Sim {
       if (r < W.splash + 8 && this.time > e.panic && this.rng.next() < 0.6) { const a = Math.atan2(ax, az) + this.rng.range(-0.9, 0.9); e.fleeX = Math.sin(a); e.fleeZ = Math.cos(a); e.panic = this.time + this.rng.range(0.8, 1.8); ran = true; }
     }
     if (ran) this.emit('panic', { x: p.x, z: p.z });
-    if (hit) { this.stats.hits[s.weapon]++; this.emit('hit', { weapon: s.weapon }); } else if (useless) this.emit('ricochet');
+    if (hit) { this.stats.hits[s.weapon]++; this.emit('hit', { weapon: s.weapon, who: s.who }); } else if (useless) this.emit('ricochet', { who: s.who });
     const ff = this.opt.friendly === 'off' ? 0 : this.opt.friendly === 'full' ? 1 : this.T.squad.friendlyFire;
     if (!ff) return;
     for (const m of this.squad) {
       const r = Math.hypot(m.x - p.x, m.z - p.z, Math.max(0, p.y - heightAt(m.x, m.z) - 3));
-      if (m.alive && !m.aboard && r < W.splash) { this.stats.friendlyHits++; this.hurtSquad(m, Math.min(W.damage, 120) * ff * (1 - (r / W.splash) * 0.6)); this.emit('friendly'); }
+      if (m.alive && !m.aboard && r < W.splash) { this.stats.friendlyHits++; this.hurtSquad(m, Math.min(W.damage, 120) * ff * (1 - (r / W.splash) * 0.6)); this.emit('friendly', { who: s.who }); }
     }
   }
 }

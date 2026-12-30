@@ -214,6 +214,7 @@ export class Stage {
     const mark = (map) => this.paint({ map, clear: true, heat: this.thermal }), sheet = () => new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2);
     this.splats = []; this.drops = []; for (const [name, map, cap] of [['splat0', splash(3), 40], ['splat1', splash(11), 40], ['splat2', splash(23), 40], ['drop', soft, 260]]) { const im = this.inst(name, sheet(), mark(map), cap); for (let i = 0; i < cap; i++) im.setColorAt(i, col.set(0xffffff)); }
     this.inst('shadow', new THREE.PlaneGeometry(2.7, 2.7).rotateX(-Math.PI / 2), this.paint({ color: this.thermal ? 0x141414 : 0x2c2e28, map: soft, clear: true, opacity: 0.6 }), 90);
+    this.inst('mate', new THREE.RingGeometry(0.88, 1, 6, 1, -0.35, 0.7).rotateX(-Math.PI / 2), this.paint({ color: this.thermal ? 0xe8e8e8 : COLOR.friend }), 4); // four short arcs where the other gunship is aiming
     this.inst('ring', new THREE.RingGeometry(0.95, 1.12, 20).rotateX(-Math.PI / 2), this.paint({ color: this.tone(COLOR.friend) }), 8);
     this.craft = {};
     const part = (name, x = 0, y = 0, z = 0) => { const p = new THREE.Mesh(this.model(name), this.unit); p.frustumCulled = false; p.position.set(x, y, z); return p; };
@@ -415,6 +416,8 @@ export class Stage {
       let x = S.center.x, z = S.center.z, want = 10 - (this.time * 3) % 8, walked = 0;
       for (let k = S.leg; k < S.path.length; k++) { const [tx, tz] = S.path[k], d = Math.hypot(tx - x, tz - z); while (want < walked + d) { const t = (want - walked) / d; add('chevron', x + (tx - x) * t, heightAt(x + (tx - x) * t, z + (tz - z) * t) + 0.5, z + (tz - z) * t, Math.atan2(tx - x, tz - z)); want += 8; if ((n.chevron ?? 0) >= 14) break; } walked += d; x = tx; z = tz; if ((n.chevron ?? 0) >= 14) break; }
     }
+    // Where the other gunship is aiming, eased between updates.
+    if (S.mate) { const a = this.mate ??= { x: S.mate.x, z: S.mate.z }, e = Math.hypot(S.mate.x - a.x, S.mate.z - a.z) > 60 ? 1 : 1 - Math.exp(-dt * 12); a.x += (S.mate.x - a.x) * e; a.z += (S.mate.z - a.z) * e; if (S.inView(a.x, a.z)) for (let k = 0; k < 4; k++) add('mate', a.x, heightAt(a.x, a.z) + 1, a.z, Math.PI / 4 + k * Math.PI / 2, 4.5); } else this.mate = null;
     // Effects
     let i = 0; const T = P.tracer;
     for (const t of this.tracers) { t.age += dt; const a = Math.min(1, t.age / t.life), b = Math.min(1, a + 0.2), L = (k) => ({ x: t.from.x + (t.to.x - t.from.x) * k, y: t.from.y + (t.to.y - t.from.y) * k, z: t.from.z + (t.to.z - t.from.z) * k }); if (i < T.cap && S.inView(t.from.x, t.from.z)) this.segment(T, i++, L(a), L(b), t.side === 'armour' ? 0.32 : t.side === 'door' ? 0.17 : 0.09, this.thermal ? (t.side === 'squad' || t.side === 'door' ? 0xffffff : 0xb8b8b8) : t.side === 'squad' || t.side === 'door' ? 0x9cc8ff : 0xff7a5c); }

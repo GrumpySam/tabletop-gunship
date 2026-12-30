@@ -1,0 +1,138 @@
+// The phone that joined. Shows the mission the other phone is running, a moment behind it, while its own weapons
+// react at once: rounds fly here straight away, and the other phone decides what they hit.
+import { Sim, DT } from '../sim/sim.js';
+import { OBJECTIVE, heightAt } from '../sim/level.js';
+import { Out, In, Sure, Heard, NEWS, ORDERS } from './pack.js';
+import { PHASES, TYPES, GUNS, KILLERS, LOBS, PLAIN, SHOOTERS, SHOT, KILL, CRUSH, DOWN, TRACER, LOB, RPG, INCOMING, CONTACT, WORD, SHELL } from './feed.js';
+const turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const KEEP = 40, OVER = 0.25, QUIET = 1.5; // updates kept; seconds of guessing ahead when none arrive; seconds without any before the guns wait
+
+export class Mirror extends Sim {
+  constructor({ join = 0, now = () => performance.now() / 1000, ...rest }) {
+    super({ ...rest, crew: 2 }); this.me = 1; this.join = join; this.now = now; this.snaps = []; this.due = []; this.heard = new Heard(); this.sure = new Sure();
+    this.bodies = new Map(); this.gone = new Set(); this.late = []; this.eye = null; this.lastAt = null; this.gaps = { longest: 0, count: 0, from: 0 }; this.held = false; this.delay = 0.2;
+  }
+  get ready() { return this.snaps.length > 0; }
+  // Seconds since anything arrived.
+  get silence() { return this.lastAt === null ? 0 : this.now() - this.lastAt; }
+
+  // ---------- Coming in ----------
+  take(bytes) {
+    try {
+      const r = new In(bytes); if (r.u8() !== NEWS || r.u8() !== (this.join & 255)) return false;
+      const tick = r.u16(); this.sure.heard(r.u16()); const s = this.read(r, tick), events = [];
+      this.heard.read(r, (q) => events.push(this.event(q))); for (let n = r.u8(); n > 0; n--) events.push(this.event(new In(r.raw(r.u8()))));
+      this.arrived(s); for (const e of events) if (e) e.kind === KILL && e.who === this.me ? this.act(e) : this.due.push(e); // what this player hit should not wait
+      return true;
+    } catch { return false; }
+  }
+  read(r, tick) {
+    const s = { t: tick / 60 }; [s.paused, s.contact, s.bound, s.detonated, s.visible, s.pilot, s.finale, s.own] = r.bits(); s.phase = PHASES[r.u8()]; s.phaseTime = r.u16() / 60; s.leg = r.u8(); s.c = [r.pos(), r.pos()];
+    s.craft = r.u8() ? 'boat' : 'helicopter'; s.tr = [r.pos(), r.pos(), r.pos()]; s.yaw = r.turn(); s.v = r.i16() / 100; s.turn = r.i16() / 1000; s.guns = Array.from({ length: r.u8() }, () => r.face());
+    s.squad = this.squad.map(() => { const b = r.bits(); return { b, ...(!b[1] && { x: r.pos(), z: r.pos(), yaw: r.face(), hp: r.u8() }) }; });
+    if (s.pilot) { const [aboard, moving] = r.bits(); s.pilot = { aboard, moving, x: r.pos(), z: r.pos(), yaw: r.face() }; }
+    if (s.own) s.own = { eye: { x: r.pos(), y: r.pos(), z: r.pos() }, x: r.pos(), z: r.pos(), weapon: GUNS[r.u8()] ?? 'cannon' };
+    s.kills = [r.u8(), r.u8()]; s.friendly = r.u8(); s.enemies = new Map();
+    for (let n = r.u8(); n > 0; n--) { const id = r.u16(), b = r.u8(), e = { type: TYPES[b & 3] ?? 'soldier', moving: !!(b & 4), engaged: !!(b & 8), fleeing: !!(b & 16), seen: !!(b & 32), x: r.pos(), z: r.pos(), yaw: r.face() }; if (b & 64) e.hull = r.turn(); s.enemies.set(id, e); }
+    return s;
+  }
+  // Works out how far behind to run: long enough that the next update has nearly always arrived when it is needed.
+  arrived(s) {
+    const now = this.now(), last = this.snaps.at(-1); if (this.lastAt !== null && !this.held) { const gap = now - this.lastAt; this.gaps.longest = Math.max(this.gaps.longest, gap); this.gaps.count++; } this.lastAt = now; this.gaps.from ||= now;
+    const was = this.held; this.held = s.paused; if (was && !s.paused) this.late = []; if (last && s.t <= last.t) return;
+    this.snaps.push(s); if (this.snaps.length > KEEP) this.snaps.shift(); if (s.paused) return;
+    this.late.push({ off: now - s.t, step: last ? Math.min(0.3, s.t - last.t) : 0.1 }); if (this.late.length > 30) this.late.shift();
+    const by = (k) => this.late.map((o) => o[k]).sort((a, b) => a - b), off = by('off'), step = by('step'), q = (a, f) => a[Math.min(a.length - 1, Math.floor(a.length * f))];
+    this.base = off[0]; this.delay = clamp(q(step, 0.5) + q(off, 0.9) - off[0] + 0.03, 0.08, 0.5);
+  }
+
+  // ---------- Showing it ----------
+  step(input) {
+    if (this.outcome || !this.ready) return; this.clock(); this.pose(); this.happen();
+    this.flyShells(); this.flyRpgs(DT); this.flyLobs(); this.eye = input?.origin ? { ...input.origin } : null; this.weapon = input?.weapon;
+    this.player(input && this.silence > QUIET ? { ...input, trigger: false } : input, DT); this.flyShots(DT);
+  }
+  // Runs a little fast or slow to stay the right distance behind, and jumps only when far out.
+  clock() {
+    const last = this.snaps.at(-1).t; if (!this.begun) { this.begun = true; this.time = Math.max(0, last - this.delay); return; }
+    const want = Math.min(last + OVER, this.now() - this.base - this.delay), off = want - this.time;
+    if (off > 2.5 || off < -2.5) { this.time = want; return; }
+    this.time = Math.min(last + OVER, Math.max(this.time, this.time + DT * (1 + clamp(off * 1.5, -0.5, off > 0.5 ? 1.5 : 0.35))));
+  }
+  pose() {
+    const t = this.time; while (this.snaps.length > 2 && this.snaps[1].t <= t) this.snaps.shift();
+    const a = this.snaps[0], b = this.snaps[1] ?? a, k = b === a ? 0 : clamp((t - a.t) / (b.t - a.t), 0, 1 + OVER / (b.t - a.t)), now = k >= 1 ? b : a;
+    const mix = (p, q) => p + (q - p) * k, go = (o, p, q) => { if (!q || Math.abs(p.x - q.x) + Math.abs(p.z - q.z) > 25) q = p; o.x = mix(p.x, q.x); o.z = mix(p.z, q.z); o.yaw = turn(p.yaw, q.yaw, Math.min(1, k)); };
+    this.contact = now.contact; this.bound = now.bound ? {} : null; this.leg = now.leg; this.detonated = now.detonated; this.finale = now.finale ? this.finale ?? {} : null; this.mate = now.own || null;
+    if (now.phase !== this.phase) this.turnTo(now.phase); this.phaseTime = now.phaseTime + Math.max(0, t - now.t); this.progress = clamp(this.phaseTime / this.T.mission.rescue, 0, 1);
+    this.center.x = mix(a.c[0], b.c[0]); this.center.z = mix(a.c[1], b.c[1]); Object.assign(this.stats, { playerKills: now.kills[0], mateKills: now.kills[1], friendlyHits: now.friendly });
+    const tr = this.transport; tr.visible = now.visible; if (tr.kind !== now.craft) tr.kind = now.craft; const jump = a.craft !== b.craft || Math.hypot(a.tr[0] - b.tr[0], a.tr[2] - b.tr[2]) > 25; [tr.x, tr.y, tr.z] = a.tr.map((p, i) => jump ? now.tr[i] : mix(p, b.tr[i])); tr.yaw = jump ? now.yaw : turn(a.yaw, b.yaw, k); tr.v = now.v; tr.turn = now.turn;
+    if (tr.guns.length !== now.guns.length) tr.guns = now.guns.length ? this.mounts(now.craft).slice(0, now.guns.length) : []; tr.guns.forEach((g, i) => { g.yaw = now.guns[i]; });
+    this.squad.forEach((m, i) => {
+      const p = a.squad[i], q = b.squad[i], n = now.squad[i], [alive, aboard, moving, planting, target, post, held, big] = n.b; m.alive = alive && !m.dead; Object.assign(m, { aboard, moving, planting, target: target ? 1 : 0, post: post ? { q: held ? 1 : 0, by: { big } } : null });
+      if (aboard) { m.x = tr.x; m.z = tr.z; } else { go(m, p.b[1] ? q : p, q.b[1] ? p : q); m.hp = n.hp; }
+    });
+    if (now.pilot) { const p = this.pilot ??= { id: 90, hp: 100, alive: true, unarmed: true }, x = a.pilot || now.pilot, y = b.pilot || now.pilot; go(p, x, y); p.moving = now.pilot.moving; p.aboard = now.pilot.aboard; if (p.aboard) { p.x = tr.x; p.z = tr.z; } } else this.pilot = null;
+    this.enemies = []; for (const id of new Set([...a.enemies.keys(), ...b.enemies.keys()])) {
+      if (this.gone.has(id)) continue; const p = a.enemies.get(id), q = b.enemies.get(id), n = now.enemies.get(id) ?? p ?? q; if (k >= 1 && !q) continue; let e = this.bodies.get(id); if (!e) this.bodies.set(id, e = { id, type: n.type, hp: this.T.enemies[n.type].hp, sees: true, panic: 0 });
+      go(e, p ?? q, q ?? p); Object.assign(e, { moving: n.moving, engaged: n.engaged, fleeing: n.fleeing, seen: n.seen }); if (n.hull !== undefined) e.hull = turn((p ?? q).hull ?? n.hull, (q ?? p).hull ?? n.hull, Math.min(1, k)); this.enemies.push(e);
+    }
+    if (this.bodies.size > 200) for (const [id] of this.bodies) if (!a.enemies.has(id) && !b.enemies.has(id)) this.bodies.delete(id);
+  }
+  turnTo(phase) { this.phase = phase; this.path = phase === 'move1' ? [this.level.insert.to, ...this.level.route1] : phase === 'move2' ? this.level.route2 : this.path; this.emit('phase', { phase }); }
+
+  // ---------- What happened ----------
+  event(r) {
+    const kind = r.u8(), e = { kind, t: r.u16() / 60 };
+    if (kind === SHOT) return { ...e, weapon: GUNS[r.u8()], to: { x: r.pos(), y: r.pos(), z: r.pos() }, id: r.u16() };
+    if (kind === KILL) { Object.assign(e, { id: r.u16(), type: TYPES[r.u8()], weapon: KILLERS[r.u8()] ?? null }); const f = r.u8(); Object.assign(e, { who: f & 1, x: r.pos(), z: r.pos(), yaw: r.face() }); if (f & 2) e.at = [r.near(), r.near()]; return e; }
+    if (kind === CRUSH) return { ...e, prop: r.u16(), yaw: r.face(), by: TYPES[r.u8()] };
+    if (kind === DOWN) return { ...e, id: r.u8() };
+    if (kind === TRACER) return { ...e, as: SHOOTERS[r.u8()], id: r.u16(), x: r.pos(), z: r.pos() };
+    if (kind === LOB) return { ...e, what: LOBS[r.u8()], by: r.u8(), x0: r.pos(), z0: r.pos(), x: r.pos(), z: r.pos(), time: r.u8() / 32 };
+    if (kind === RPG) return { ...e, by: r.u8(), x: r.pos(), z: r.pos(), id: r.u16(), tx: r.pos(), tz: r.pos(), dx: r.near(), dz: r.near(), left: r.u8() };
+    if (kind === SHELL) return { ...e, x: r.pos(), z: r.pos() };
+    if (kind === INCOMING) return { ...e, x: r.pos(), z: r.pos() };
+    if (kind === CONTACT) return { ...e, x: r.pos(), z: r.pos(), what: TYPES[r.u8()] };
+    if (kind === WORD) return { ...e, word: PLAIN[r.u8()] };
+    return null;
+  }
+  happen() { if (!this.due.length) return; const now = this.due.filter((e) => e.t <= this.time); if (!now.length) return; this.due = this.due.filter((e) => e.t > this.time); now.sort((a, b) => a.t - b.t); for (const e of now) this.act(e, this.time - e.t > 1); }
+  // stale: it came too late to be shown, but what it changed still counts.
+  act(e, stale = false) {
+    const ground = (x, z, up) => ({ x, y: heightAt(x, z) + up, z });
+    if (e.kind === SHOT) { if (stale || !e.weapon || !this.mate) return; const o = this.mate.eye, a = e.to; this.launch(e.weapon, { x: o.x + (a.x - o.x) * 0.08, y: o.y + (a.y - o.y) * 0.08 - 2, z: o.z + (a.z - o.z) * 0.08 }, { ...a }, this.bodies.get(e.id) ?? null, 0); }
+    if (e.kind === KILL) {
+      if (this.gone.has(e.id)) return; this.gone.add(e.id); const b = this.bodies.get(e.id), shown = b && b.x !== undefined && Math.hypot(b.x - e.x, b.z - e.z) < 8, x = shown ? b.x : e.x, z = shown ? b.z : e.z; if (b) b.hp = 0; this.enemies = this.enemies.filter((o) => o.id !== e.id); if (stale) return;
+      this.stats.kills[e.type]++; this.emit('kill', { kind: e.type, x, z, yaw: shown ? b.yaw : e.yaw, weapon: e.weapon, id: e.id, at: e.at && { x: x + e.at[0], z: z + e.at[1] }, body: b, who: e.who });
+    }
+    if (e.kind === CRUSH) { const p = this.level.props[e.prop]; if (!p || p.down) return; p.down = true; this.emit('crush', { p, kind: p.kind, x: p.x, z: p.z, yaw: e.yaw, by: e.by }); }
+    if (e.kind === DOWN) { const m = this.squad[e.id]; if (!m) return; m.dead = true; m.alive = false; m.hp = 0; if (!stale) this.emit('down', { x: m.x, z: m.z, id: m.id }); }
+    if (e.kind === WORD) { if (e.word === 'won' || e.word === 'lost') return this.finish(e.word); if (!stale) this.emit(e.word, { x: OBJECTIVE.x, z: OBJECTIVE.z }); }
+    if (stale) return;
+    if (e.kind === TRACER && e.as) {
+      const [side, gun] = e.as, o = side === 'squad' ? this.squad[e.id] : side === 'door' ? this.transport.guns[e.id] : this.bodies.get(e.id); if (!o || (side !== 'door' && o.x === undefined)) return; let from;
+      if (side === 'door') { const [x, z] = this.beside(o.left, o.front); from = { x, y: Math.max(0, heightAt(x, z)) + this.transport.y + o.up, z }; } else from = ground(o.x, o.z, side === 'squad' ? 1.8 : this.T.enemies[side].height * 1.4);
+      this.emit('tracer', { from, to: ground(e.x, e.z, side === 'door' ? 0.5 : 1.4), side, gun, id: e.id });
+    }
+    if (e.kind === SHELL) this.emit('impact', { ...ground(e.x, e.z, 0), weapon: 'shell' });
+    if (e.kind === LOB) { const m = this.squad[e.by], p = { kind: e.what, x0: e.x0, z0: e.z0, x: e.x, z: e.z, y0: heightAt(e.x0, e.z0) + 2.6, y1: heightAt(e.x, e.z) + 0.2, at: e.t + (e.what === 'launcher' ? 0 : 0.35), time: e.time || 0.7, rise: 4.5 * e.time * e.time }; if (m && e.what !== 'launcher') m.throwAt = e.t; this.lobs.push(p); this.emit('lob', { kind: e.what, x: e.x0, z: e.z0 }); }
+    if (e.kind === RPG) { const p = { pos: ground(e.x, e.z, 3), target: this.bodies.get(e.id) ?? { x: e.tx, z: e.tz }, dx: e.dx, dz: e.dz }; if (p.target.x === undefined) Object.assign(p.target, { x: e.tx, z: e.tz }); this.rpgs.push(p); this.rpgLeft = e.left; this.emit('rpg', { x: e.x, z: e.z, left: e.left }); }
+    if (e.kind === INCOMING) { this.shells.push({ x: e.x, z: e.z, at: e.t + this.T.finale.mortar.warn }); this.emit('incoming', { x: e.x, z: e.z }); }
+    if (e.kind === CONTACT) this.emit('contact', { x: e.x, z: e.z, kind: e.what });
+  }
+  // Damage is decided by the other phone. Here a near miss only makes them flinch.
+  hurtEnemy(e, dmg, weapon, at) { if (at && e.hp > 0 && e.type === 'soldier' && !this.gone.has(e.id)) this.emit('struck', { x: e.x, z: e.z, id: e.id, at }); }
+  hurtSquad() {}
+
+  // ---------- Going out ----------
+  launch(weapon, from, to, target, who = this.me) {
+    if (who === this.me && this.eye) { const e = target && target.hp > 0 ? target : null, o = new Out(40).u8(GUNS.indexOf(weapon)).u16(e?.id ?? 0).u16(this.stamp()); o.pos(to.x, to.y, to.z).near(e ? to.x - e.x : 0, e ? to.z - e.z : 0); this.sure.add(o.done()); }
+    return super.launch(weapon, from, to, target, who);
+  }
+  stamp() { return Math.floor(this.now() * 250) & 65535; }
+  packet(now = this.now()) {
+    const a = this.aimPoint, o = new Out().u8(ORDERS).u8(this.join & 255).u16(this.heard.upTo).u16(this.stamp()); if (a && this.eye) o.u8(1).pos(this.eye.x, this.eye.y, this.eye.z, a.x, a.z).u8(Math.max(0, GUNS.indexOf(this.weapon))); else o.u8(0);
+    this.sure.write(o, now, 700); return o.done();
+  }
+}

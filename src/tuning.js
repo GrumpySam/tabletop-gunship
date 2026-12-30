@@ -84,6 +84,11 @@ export const TUNING = {
     // The pickup's guns fire short bursts as it lands, waits and leaves. Mostly noise: they keep heads down more than they kill.
     guns: { interval: 0.06, burst: [10, 20], pause: [0.8, 1.7], damage: 9, accuracy: 0.14, range: 115, pin: 1.2, pinRadius: 6 },
   },
+  // What changes when two gunships support the squad. The same fight for one is far too easy for two.
+  duo: {
+    director: { threat: [9, 22], gap: [3, 5.5], group: [4, 6], maxAlive: 20, maxVehicles: 3, armourGap: 24, armourAfter: 32 },
+    finale: { maxAlive: 24, maxVehicles: 4, gap: [2.4, 3.6], group: [4, 6], vehicles: [[5, 'soft'], [11, 'armour'], [17, 'soft'], [23, 'armour'], [29, 'soft'], [34, 'armour'], [39, 'soft']] },
+  },
   mission: { insert: 14, rescue: 38, detonate: 8, hold: 46, transportLead: 11, board: 7, leave: 11 },
   // Weapon zooms were set with the play area on the floor: the phone about 1.4 m above an area 0.9 m long, which is 435 m up in the battlefield.
   // Nearer than that (a raised or larger area) the sight zooms out. ease: 1 would show exactly as much ground as on the floor, 0 would change nothing.

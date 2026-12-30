@@ -3,6 +3,7 @@ import { Worker, isMainThread, parentPort } from 'node:worker_threads';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { runMission } from './run.mjs';
+import { runPair } from './duo.mjs';
 import { TUNING } from '../src/tuning.js';
 
 export function patched(patch = {}) {
@@ -12,7 +13,7 @@ export function patched(patch = {}) {
 }
 if (!isMainThread) parentPort.on('message', (job) => {
   const { patch, i, ...cfg } = job.cfg;
-  const r = runMission({ ...cfg, tuning: patched(patch) });
+  const r = (cfg.policies ? runPair : runMission)({ ...cfg, tuning: patched(patch) }); // two policies: two gunships over a relayed link
   parentPort.postMessage({ id: job.id, r: { won: r.won, time: r.time, alive: r.alive, stats: r.stats, maxEnemies: r.maxEnemies } });
 });
 // conditions: [{ policy, options, half, eye, patch }] -> one summary per condition
