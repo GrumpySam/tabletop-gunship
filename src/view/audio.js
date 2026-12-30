@@ -39,12 +39,14 @@ export class Audio {
   tone(freq, len, vol, pan = 0) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(), p = c.createStereoPanner(); o.type = 'triangle'; o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); p.pan.value = pan; o.connect(g).connect(p).connect(this.out); o.start(t); o.stop(t + len); }
   radio() { if (!this.gate('radio', 250)) return; this.burst(5200, 0.07, 0.12); setTimeout(() => this.burst(4200, 0.05, 0.08), 110); }
   event(e, pan) {
+    if (e.type === 'lob' && e.kind === 'launcher') this.burst(520, 0.14, 0.35, pan);
+    if (e.type === 'smoke') this.burst(2600, 0.9, 0.12, pan);
     if (e.type === 'crush' && this.gate('cr', 120)) this.burst(e.kind === 'fence' || e.kind === 'bush' ? 1500 : 480, 0.35, e.kind === 'fence' ? 0.18 : 0.4, pan);
     if (e.type === 'fire' && !this.clip({ cannon: 'cannon', rockets: 'rocket', atgm: 'missile' }[e.weapon], e.weapon === 'cannon' ? 0.55 : 0.7)) e.weapon === 'cannon' ? this.burst(1300, 0.12, 0.5) : e.weapon === 'rockets' ? this.burst(3400, 0.4, 0.4) : this.burst(1700, 0.8, 0.55);
     // Impacts are heard a beat after they are seen, as they would be from altitude.
     if (e.type === 'impact' && e.weapon === 'cannon' && this.gate('ci', 90)) this.burst(700, 0.16, 0.3, pan);
     if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { if (this.clip(e.weapon === 'atgm' ? 'big-blast' : 'blast', e.weapon === 'atgm' ? 1 : 0.7, pan, e.weapon === 'shell' ? 1.15 : e.weapon === 'mortar' ? 0.85 : 1)) return; this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
-    if (e.type === 'tracer' && this.gate('tr' + (e.side === 'squad'), 170) && !this.clip('rifle', e.side === 'squad' ? 0.2 : 0.14, pan, e.side === 'soft' ? 0.8 : 1)) this.burst(3200, 0.04, 0.06, pan);
+    if (e.type === 'tracer' && this.gate('tr' + (e.gun ?? e.side === 'squad'), e.gun === 'saw' ? 95 : 170) && !this.clip('rifle', e.gun === 'saw' ? 0.26 : e.side === 'squad' ? 0.2 : 0.14, pan, e.side === 'soft' ? 0.8 : e.gun === 'saw' ? 0.88 : 1)) this.burst(3200, 0.04, 0.06, pan);
     if (e.type === 'rpg') this.clip('rpg', 0.5, pan);
     if (e.type === 'detonate') { this.clip('big-blast', 1); setTimeout(() => this.clip('vehicle-blast', 0.9), 350); }
     if (e.type === 'incoming' && !this.clip('mortar', 0.4, pan)) { const c = this.ctx; if (c) { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(420, t + 1.4); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.09, t + 1.2); g.gain.linearRampToValueAtTime(0.001, t + 1.45); o.connect(g).connect(this.out); o.start(t); o.stop(t + 1.5); } }

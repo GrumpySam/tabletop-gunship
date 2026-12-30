@@ -21,6 +21,10 @@ The figures in the table predate the faster rounds, homing and the director. [ba
 
 ## Sources and departures from reality
 
+- **Village layout.** The street-village plan follows published descriptions: houses gable-end to the lane at the front of the plot, the barn crosswise at the back and the orchard behind it (villages near Knyszyn Forest, Poland), plots running back from one long street ([linear settlement](https://en.wikipedia.org/wiki/Linear_settlement)), and strips continuing behind the house ([Waldhufendorf](https://en.wikipedia.org/wiki/Waldhufendorf), a German type). The sources gave no historical plot widths, so 19 to 28 m is a choice.
+- **Smoke** hides soldiers from enemies but shows up in the infrared view, so the player can see it. Real thermal sights see through ordinary smoke.
+
+
 | Weapon | Published figures | In the game |
 |---|---|---|
 | Autocannon | 850 to 900 m/s, about 120 rounds a minute for a 40 mm ([Bofors L/60](https://en.wikipedia.org/wiki/Bofors_40_mm_L/60_gun)) | 880 m/s, about 670 rounds a minute, slight homing, overheats |

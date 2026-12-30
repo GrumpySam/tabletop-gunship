@@ -18,6 +18,12 @@ These need a real phone or real people. Nothing on this page has been done yet.
 7. **Sound.** Pass: voices are understandable over the guns on the phone's speaker.
 8. **Comparisons.** Play a minute of each choice under "Compare design choices" and note your preference.
 
+Also look for:
+
+- Frame rate when an ATGM goes off during the last stand, with smoke on screen
+- Whether grain, glow or splatter make soldiers harder to pick out
+- Whether the leapfrogging reads as two teams covering each other
+
 ## With three people who have not seen the game
 
 Hand over the phone on the first screen and say only: "Keep the squad alive." Do not help. Write down:

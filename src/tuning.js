@@ -7,12 +7,18 @@ export const TUNING = {
   },
   squad: {
     count: 6, hp: 100, speed: 3.6, contactSpeed: 0.6, contactRange: 60,
-    range: 85, damage: 9, interval: 0.9, accuracy: 0.13,
+    range: 85, damage: 8, interval: 0.95, accuracy: 0.105,
     regen: 1.2, regenDelay: 5, friendlyFire: 0.35,
     vs: { soldier: 1, soft: 0.35, armour: 0 },
     // Cover stops this share of hits, and steadies the aim. In contact, teams take turns to run this far ahead.
-    cover: 0.5, steady: 1.35, bound: { lead: 11, reach: 13, least: 2, most: 5.5 },
-    // Two of the squad carry launchers. They pick vehicles themselves and reload slowly.
+    cover: 0.5, steady: 1.35, bound: { lead: 9, longest: 19, reach: 13, react: 1.6, stagger: [0.35, 0.9], set: 1.3, most: 8 },
+    // One machine gunner fires bursts that also make enemies near the target shoot worse for a moment.
+    saw: { carrier: 2, burst: [6, 11], interval: 0.11, pause: [0.9, 1.7], damage: 7, accuracy: 0.06, pin: 1.6, pinRadius: 6 },
+    // One grenadier fires 40 mm grenades between rifle shots. Everyone carries hand grenades. Smoke is shared.
+    launcher: { carrier: 3, cooldown: 20, range: [22, 85], speed: 38, damage: 55, splash: 5.5, scatter: 2.2 },
+    grenade: { cooldown: 32, shared: 9, range: [9, 30], speed: 15, damage: 60, splash: 5.5, scatter: 1.4 },
+    smoke: { cooldown: 34, range: 24, speed: 14, life: 13, radius: 7.5, hides: 0.7 },
+    // Two of the squad carry rocket launchers. They pick vehicles themselves and reload slowly.
     rpg: { carriers: [1, 4], cooldown: 16, range: 105, damage: 210, accuracy: 0.75, speed: 75 },
   },
   enemies: {

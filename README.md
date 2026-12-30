@@ -48,6 +48,10 @@ Your squad is marked by flashing strobes. Two of them carry rocket launchers and
 
 The pickup is a last stand: groups close in from all sides with vehicles and mortars, then charge. The director does not hold back there, apart from skipping a group when the squad is taking very heavy damage. The pickup's door guns help as it lands.
 
+In a firefight the squad takes cover and splits into two teams. One holds and fires while the other dashes past it, one soldier at a time. One soldier carries a machine gun and one a 40 mm grenade launcher. All of them have hand grenades, and the squad shares smoke that hides whoever is behind it. All the grenades are on long cooldowns, set in `src/tuning.js`.
+
+Armour flattens walls, small trees, poles and fences. Cars only get through fences and bushes, and drive round the rest. Houses and big trees stop both.
+
 Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
 
 ## iPhone
@@ -60,6 +64,7 @@ Safari on iPhone has no WebXR, so AR does not run there. **Play without AR** sho
 - `src/options.js`: player choices and design comparisons
 - `src/sim/`: the mission, seeded and independent of the browser
 - `src/sim/level.js`: the village, its hills, and how enemies find their way through it
+- The village is planned like an old street village: farm plots side by side along two long streets, each boundary fenced once for both neighbours, with yards, orchards, beds and crop strips behind. Everything reserves its measured footprint before it is placed, and a test fails if two things overlap
 - `src/view/`: drawing and sound. `rig.js` holds the soldiers' skeleton and movement
 - `models/`: the finished models, made by `tools/build_models.py`
 - `src/track/`: AR tracking and the preview without AR

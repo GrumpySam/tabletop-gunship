@@ -29,7 +29,7 @@ export class Sim {
     for (const p of this.level.props) { const o = { b: footprint(p), p, q: SHELTER[p.kind] ?? 0, need: strength(p) }; if (['tree', 'pine', 'poplar'].includes(p.kind)) Object.assign(o.b, { x: p.x, z: p.z, hw: 0.4 * p.k, hd: 0.4 * p.k }); this.props.add(o); if (o.q) this.cover.add(o); if (['wall', 'container', 'objective'].includes(p.kind)) this.solid.add(o); }
     this.bound = null; this.aimer = new Aimer(options.aim, tuning);
     this.time = 0; this.phase = 'insert'; this.phaseTime = 0; this.nextId = 1;
-    this.enemies = []; this.pending = []; this.rpgs = []; this.shots = []; this.events = [];
+    this.enemies = []; this.lobs = []; this.smokes = []; this.smokeAt = tuning.mission.insert + 6; this.fragAt = 0; this.pending = []; this.rpgs = []; this.shots = []; this.events = [];
     this.heading = 0; this.leg = 1; this.progress = 0; this.outcome = null;
     this.nextWave = tuning.director.first; this.lastAngle = 0; this.greeted = false; this.contact = false;
     this.mood = 'build'; this.pain = 0; this.easeUntil = 0; this.builtFrom = tuning.mission.insert; this.lastArmour = -99; this.lastAlive = tuning.squad.count;
@@ -69,7 +69,7 @@ export class Sim {
     this.flyShells();
     for (const e of this.enemies) this.enemy(e, dt);
     this.enemies = this.enemies.filter((e) => e.hp > 0 && Math.hypot(e.x - this.center.x, e.z - this.center.z) < 300);
-    this.flyRpgs(dt);
+    this.flyRpgs(dt); this.flyLobs();
     this.player(input, dt);
     this.flyShots(dt);
     const alive = this.alive.length;
@@ -134,8 +134,11 @@ export class Sim {
   }
   walk(dt) {
     const S = this.T.squad;
-    this.contact = this.enemies.some((e) => Math.hypot(e.x - this.center.x, e.z - this.center.z) < S.contactRange && this.inView(e.x, e.z));
-    let step = S.speed * (this.contact ? S.contactSpeed : 1) * dt;
+    if (this.enemies.some((e) => Math.hypot(e.x - this.center.x, e.z - this.center.z) < S.contactRange && this.inView(e.x, e.z))) this.lastContact = this.time;
+    this.contact = this.time - (this.lastContact ?? -99) < 2.5; // a short lull is not the end of a fight
+    // In a fight the view follows the two teams as they work forward, instead of dragging them along.
+    let pace = S.speed; if (this.contact) { const men = this.alive, ax = Math.sin(this.heading), az = Math.cos(this.heading), off = men.reduce((n, m) => n + (m.x - this.center.x) * ax + (m.z - this.center.z) * az, 0) / (men.length || 1); pace = Math.max(0.7, Math.min(S.speed * 0.95, 0.9 + off * 0.75)); }
+    this.pace = (this.pace ?? S.speed) + (pace - (this.pace ?? S.speed)) * Math.min(1, dt * 2); let step = this.pace * dt;
     while (step > 0 && this.leg < this.path.length) {
       const [tx, tz] = this.path[this.leg];
       const dx = tx - this.center.x, dz = tz - this.center.z, d = Math.hypot(dx, dz);
@@ -176,16 +179,60 @@ export class Sim {
   }
   // How much of the enemy's accuracy is left against this soldier.
   shelter(m, e) {
+    const fog = this.smoked(e, m) ? 1 - this.T.squad.smoke.hides : 1, shy = this.time < (e.pinned ?? 0) ? 0.55 : 1; return fog * shy * this.behind(m, e);
+  }
+  // Does the line between two people pass through a smoke cloud?
+  smoked(a, b) {
+    for (const s of this.smokes) { const r = this.T.squad.smoke.radius * clamp01((this.time - s.at) / 2) * clamp01((s.until - this.time) / 3); if (r < 1.5) continue; const dx = b.x - a.x, dz = b.z - a.z, t = clamp01(((s.x - a.x) * dx + (s.z - a.z) * dz) / (dx * dx + dz * dz || 1)); if (Math.hypot(a.x + dx * t - s.x, a.z + dz * t - s.z) < r) return true; } return false;
+  }
+  behind(m, e) {
     if (m.moving || !m.post?.q || m.post.by.p?.down) return 1; const l = Math.hypot(e.x - m.x, e.z - m.z) || 1; return (e.x - m.x) / l * m.post.hx + (e.z - m.z) / l * m.post.hz > 0.45 ? 1 - this.T.squad.cover * m.post.q : 1;
   }
-  // Under fire on the move the squad splits in two: one team holds behind cover and fires while the other runs past it.
+  // Fire and movement. Contact: everyone goes to ground and returns fire. Then the rear team gets up one man at a time
+  // and dashes past the other, each keeping to the team's own side of the road. Nobody moves again until they are set.
   leapfrog() {
-    const moving = this.phase === 'move1' || this.phase === 'move2'; if (!moving || !this.contact) { if (this.bound) { this.bound = null; for (const m of this.squad) m.post = null; } return; }
-    const B = this.T.squad.bound, now = this.time, team = (n) => this.alive.filter((m) => m.id % 2 === n), threat = this.threatTo(this.center.x, this.center.z); if (!threat) return;
-    const send = (men, far) => { const [x, z] = this.ahead(far), [a, b] = this.ahead(far + 2), l = Math.hypot(a - x, b - z) || 1, ux = (a - x) / l || 0, uz = (b - z) / l || 1; for (const m of men) m.post = null; men.forEach((m, i) => { const side = (i % 2 ? 1 : -1) * 3.6, back = -i * 2.4, px = x - uz * side + ux * back, pz = z + ux * side + uz * back; m.post = this.findCover(m, px, pz, threat, B.reach) ?? { x: px, z: pz, q: 0 }; }); };
-    if (!this.bound) { this.bound = { team: 0, at: now }; send(team(1), 1); send(team(0), B.lead); this.emit('bound', { team: 0 }); return; }
-    const b = this.bound, there = team(b.team).every((m) => !m.moving);
-    if ((there && now - b.at > B.least) || now - b.at > B.most) { const next = team(1 - b.team).length ? 1 - b.team : b.team; this.bound = { team: next, at: now }; send(team(next), B.lead); this.emit('bound', { team: next }); }
+    const moving = this.phase === 'move1' || this.phase === 'move2'; if (!moving || !this.contact) { if (this.bound) { this.bound = null; for (const m of this.squad) { m.post = null; m.next = null; } } return; }
+    const B = this.T.squad.bound, now = this.time, team = (n) => this.alive.filter((m) => m.id % 2 === n), threat = this.threatTo(this.center.x, this.center.z), hx = Math.sin(this.heading), hz = Math.cos(this.heading), along = (m) => (m.x - this.center.x) * hx + (m.z - this.center.z) * hz;
+    const spot = (m, far, k, side, reach) => { const [x, z] = this.ahead(far), [a, b] = this.ahead(far + 2), l = Math.hypot(a - x, b - z) || 1, ux = l > 0.5 ? (a - x) / l : hx, uz = l > 0.5 ? (b - z) / l : hz, out = side * (4.2 + (k % 2) * 1.6), px = x - uz * out, pz = z + ux * out; return (threat && this.findCover(m, px, pz, threat, reach)) || { x: px, z: pz, q: 0 }; };
+    if (!this.bound) { // go to ground where you are
+      this.bound = { team: -1, at: now, ready: now + B.react }; for (const m of this.alive) { m.next = null; m.post = null; } for (const m of this.alive) m.post = (threat && this.findCover(m, m.x, m.z, threat, 6)) || { x: m.x + hz * (m.id % 2 ? 1 : -1) * -0.8, z: m.z - hx * (m.id % 2 ? 1 : -1) * -0.8, q: 0 }; return;
+    }
+    const b = this.bound; for (const m of this.alive) if (m.next && now >= m.goAt) { m.post = m.next; m.next = null; }
+    const up = b.team < 0 ? [] : team(b.team), set = up.every((m) => !m.next && !m.moving); if (set) b.setAt ??= now;
+    if (b.team < 0 ? now < b.ready : !(set && now - b.setAt > B.set) && now - b.at < B.most) return;
+    const mean = (n) => { const men = team(n); return men.length ? men.reduce((s, m) => s + along(m), 0) / men.length : Infinity; }, next = b.team < 0 ? (mean(0) < mean(1) ? 0 : 1) : team(1 - b.team).length ? 1 - b.team : b.team, men = team(next).sort((p, q) => along(q) - along(p)); if (!men.length) return;
+    const front = team(1 - next).length ? Math.max(-6, mean(1 - next)) : mean(next), far = Math.max(2, Math.min(front + B.lead, mean(next) + B.longest)); let go = now + 0.15;
+    this.bound = { team: next, at: now }; men.forEach((m, k) => { m.next = spot(m, Math.max(1, far - k * 3.2), k, next ? 1 : -1, B.reach); m.goAt = go; go += this.rng.range(...B.stagger); this.squad.filter((o) => o !== m && o.next).forEach((o) => { if (Math.hypot(o.next.x - m.next.x, o.next.z - m.next.z) < 1.6 && o !== m) { m.next = { ...m.next, x: m.next.x - hx * 2.2, z: m.next.z - hz * 2.2, q: 0 }; } }); });
+    // Smoke first when the dash would be under heavy fire: on the enemy's side of the ground to cross.
+    const G = this.T.squad.smoke, hot = this.enemies.filter((e) => e.engaged); if (hot.length >= 3 && now > this.smokeAt) {
+      this.smokeAt = now + G.cooldown * this.rng.range(0.9, 1.2); const from = team(1 - next)[0] ?? men[0], tx = hot.reduce((n, e) => n + e.x, 0) / hot.length, tz = hot.reduce((n, e) => n + e.z, 0) / hot.length, [cx, cz] = this.ahead(far * 0.6), l = Math.hypot(tx - cx, tz - cz) || 1, d = Math.min(13, l * 0.4);
+      this.lob('smoke', from, cx + (tx - cx) / l * d, cz + (tz - cz) / l * d, G.speed); men.forEach((m) => { m.goAt += 1.4; });
+    }
+    this.emit('bound', { team: next });
+  }
+  // Something thrown or fired in an arc.
+  lob(kind, m, x, z, speed) {
+    const d = Math.hypot(x - m.x, z - m.z), time = Math.max(0.7, d / speed); m.yaw = Math.atan2(x - m.x, z - m.z); if (kind !== 'launcher') m.throwAt = this.time; m.cool = Math.max(m.cool, 0.8);
+    this.lobs.push({ kind, x0: m.x, z0: m.z, x, z, y0: heightAt(m.x, m.z) + 2.6, y1: heightAt(x, z) + 0.2, at: this.time + (kind === 'launcher' ? 0 : 0.35), time, rise: 4.5 * time * time }); this.emit('lob', { kind, x: m.x, z: m.z });
+  }
+  // Where a flying grenade is now.
+  lobAt(p) { const t = clamp01((this.time - p.at) / p.time); return { x: p.x0 + (p.x - p.x0) * t, y: p.y0 + (p.y1 - p.y0) * t + p.rise * t * (1 - t), z: p.z0 + (p.z - p.z0) * t }; }
+  flyLobs() {
+    this.smokes = this.smokes.filter((s) => s.until > this.time); if (!this.lobs.length) return; const S = this.T.squad;
+    this.lobs = this.lobs.filter((p) => {
+      if (this.time < p.at + p.time + (p.kind === 'grenade' ? 0.5 : 0)) return true;
+      if (p.kind === 'smoke') { this.smokes.push({ x: p.x, z: p.z, at: this.time, until: this.time + S.smoke.life }); this.emit('smoke', { x: p.x, z: p.z }); return false; }
+      const G = S[p.kind], at = { x: p.x, z: p.z }; this.emit('impact', { x: p.x, y: p.y1, z: p.z, weapon: p.kind });
+      for (const e of [...this.enemies]) { const r = Math.hypot(e.x - p.x, e.z - p.z); if (e.type !== 'armour' && r < G.splash) this.hurtEnemy(e, G.damage * (1 - r / G.splash * 0.6) * (e.type === 'soft' ? 0.5 : 1), p.kind, at); } return false;
+    });
+  }
+  // Grenades go where they catch the most enemies, never close to the squad.
+  bestSpot(m, [near, far], splash) {
+    let best = null, score = 0; for (const e of this.enemies) { if (e.type === 'armour' || !e.sees || !this.inView(e.x, e.z)) continue; const d = Math.hypot(e.x - m.x, e.z - m.z); if (d < near || d > far || this.alive.some((s) => Math.hypot(s.x - e.x, s.z - e.z) < splash + 2.5)) continue; const n = this.enemies.filter((o) => Math.hypot(o.x - e.x, o.z - e.z) < splash).length; if (n > score) { score = n; best = e; } } return best && { e: best, n: score };
+  }
+  grenades(m) {
+    const S = this.T.squad, off = (g) => this.rng.range(-g.scatter, g.scatter); if (m.id === S.launcher.carrier && this.time >= (m.launchAt ?? this.T.mission.insert + 8)) { const G = S.launcher, t = this.bestSpot(m, G.range, G.splash); if (t && (t.n > 1 || this.time > (m.launchAt ?? 0) + 5)) { m.launchAt = this.time + G.cooldown * this.rng.range(0.9, 1.15); this.lob('launcher', m, t.e.x + off(G), t.e.z + off(G), G.speed); return; } }
+    const G = S.grenade; if (this.time >= (m.fragAt ?? 0) && this.time >= this.fragAt) { const t = this.bestSpot(m, G.range, G.splash); if (t) { m.fragAt = this.time + G.cooldown * this.rng.range(0.9, 1.2); this.fragAt = this.time + G.shared; this.lob('grenade', m, t.e.x + off(G), t.e.z + off(G), G.speed); } }
   }
   moveSquad(dt) {
     const S = this.T.squad; this.leapfrog();
@@ -201,9 +248,9 @@ export class Sim {
       m.planting = this.phase === 'objective' && m === planter; if (m.planting) { tx = OBJECTIVE.x - 5; tz = OBJECTIVE.z - 1.5; }
       // Holding a position: each soldier looks for something solid near their place in the ring, and looks again now and then.
       if (ring && !m.planting && this.time > (m.lookAgain ?? 0)) { m.lookAgain = this.time + 3.5 + i * 0.3; const t = this.threatTo(tx, tz); m.post = null; m.post = t ? this.findCover(m, tx, tz, t, 8) : null; }
-      if (this.phase === 'board' || m.planting || (!ring && !this.bound)) m.post = null; if (m.post) { tx = m.post.x; tz = m.post.z; }
+      if (this.phase === 'board' || m.planting || (!ring && !this.bound)) { m.post = null; m.next = null; } if (m.post) { tx = m.post.x; tz = m.post.z; }
       const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz);
-      const v = Math.min(d / dt, S.speed * 1.7, d * 3 + 0.2);
+      const run = m.post && !ring ? S.speed * (1.62 + (m.id % 3) * 0.07) : S.speed * 1.7; m.fast = m.moving ? Math.min(run, (m.fast ?? 0) + dt * 14) : 1.5; const v = Math.min(d / dt, m.fast, d * 4 + 0.4);
       m.moving = d > 0.25;
       if (d > 1e-4) this.stride(m, dx / d * v * dt, dz / d * v * dt, tx, tz, dt);
       if (this.time - m.hurtAt > S.regenDelay) m.hp = Math.min(S.hp, m.hp + S.regen * dt);
@@ -216,14 +263,16 @@ export class Sim {
       m.target = target ? target.id : 0;
       if (target) m.yaw = Math.atan2(target.x - m.x, target.z - m.z); else if (m.moving) m.yaw = this.heading; else if (ring) m.yaw = out + this.heading;
       m.crouch = !m.moving && this.phase !== 'board';
-      if (this.time >= m.rpgAt) this.fireRpg(m);
+      if (this.time >= m.rpgAt && !m.moving) this.fireRpg(m); if (!m.moving) this.grenades(m);
       m.cool -= dt; const dash = m.post && d > 1.5; // runners do not shoot, the other team does
       if (dash) m.target = 0;
-      if (target && m.cool <= 0 && !dash) {
-        m.cool = S.interval * this.rng.range(0.8, 1.2);
-        const hit = this.rng.next() < S.accuracy * (m.post?.q && !m.moving ? S.steady : 1);
-        this.emit('tracer', { from: { x: m.x, y: heightAt(m.x, m.z) + 1.8, z: m.z }, to: { x: target.x + (hit ? 0 : 1.5), y: heightAt(target.x, target.z) + 1.5, z: target.z }, side: 'squad' });
-        if (hit) this.hurtEnemy(target, S.damage * S.vs[target.type], null);
+      if (target && m.cool <= 0 && !dash && !this.smoked(m, target)) {
+        const W = m.id === S.saw.carrier ? S.saw : S; if (W === S.saw) { m.belt = (m.belt ?? 0) - 1; if (m.belt < 0) m.belt = this.rng.int(...W.burst); m.cool = m.belt ? W.interval : this.rng.range(...W.pause); for (const e of this.enemies) if (e.type === 'soldier' && Math.hypot(e.x - target.x, e.z - target.z) < W.pinRadius) e.pinned = this.time + W.pin; }
+        // The team that is holding fires faster while the other runs.
+        else m.cool = S.interval * (this.bound && this.bound.team >= 0 && this.bound.team !== m.id % 2 ? 0.7 : 1) * this.rng.range(0.8, 1.2);
+        const hit = this.rng.next() < W.accuracy * (m.post?.q && !m.moving ? S.steady : 1);
+        this.emit('tracer', { from: { x: m.x, y: heightAt(m.x, m.z) + 1.8, z: m.z }, to: { x: target.x + (hit ? 0 : 1.5), y: heightAt(target.x, target.z) + 1.5, z: target.z }, side: 'squad', gun: W === S.saw ? 'saw' : 'rifle' });
+        if (hit) this.hurtEnemy(target, W.damage * S.vs[target.type], null);
       }
     });
   }
