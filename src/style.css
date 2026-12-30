@@ -75,3 +75,5 @@ details { border-bottom: 1px solid var(--line); padding: 4px 0; } details[open] 
 .thermal #weapon { border: 1px solid #ffffff70; border-radius: 3px; }
 @media (orientation: landscape) and (max-height: 520px) { .shade .sheet h1 { font-size: 22px; margin-bottom: 4px; } #m-body p { margin: 4px 0; } #m-body td { padding: 3px 0; font-size: 14px; } #m-actions button { min-height: 44px; flex-basis: 28%; padding: 0 8px; } }
 #s-mode { display: none; } .thermal #s-mode { display: inline; }
+
+#m-actions textarea { width: 100%; font: 12px/1.4 ui-monospace, monospace; background: #0b0d0e; color: #f4f4f4; border: 1px solid #ffffff40; border-radius: 6px; padding: 8px; user-select: text; -webkit-user-select: text; }

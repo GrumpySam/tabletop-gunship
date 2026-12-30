@@ -119,3 +119,7 @@ test('picture quality drops on a slow phone, stops once smooth, and goes back up
   assert.equal(play(new Quality(true), (l) => [0.09, 0.08, 0.07, 0.055, 0.04][l]), LEVELS.length - 1);
   assert.equal(play(new Quality(true, 1), () => 0.1), 1, 'fixed by hand');
 });
+test('the performance report lists each part of the mission in plain text', async () => {
+  const { FrameLog } = await import('../src/framelog.js'), l = new FrameLog(); for (let i = 0; i < 100; i++) l.part('Last stand', i < 90 ? 1 / 30 : 0.05, 4, 6, 20); l.note('level 3 at 9 s');
+  const r = l.report([['Device', 'Test phone']]); assert.match(r, /Device: Test phone/); assert.match(r, /Last stand: 30 \| 50 ms \| 10% \| 4\.0 \| 6\.0 \| 20/); assert.match(r, /level 3 at 9 s/); l.reset(); assert.match(l.report([]), /Quality changes: none/);
+});

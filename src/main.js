@@ -43,7 +43,7 @@ WebXRTracker.supported().then((ok) => {
   if (!ok) { $('go-preview').classList.add('primary'); b.classList.remove('primary');
     $('ar-note').textContent = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : /iPhone|iPad/.test(navigator.userAgent) ? 'Safari on iPhone does not offer the AR tracking this needs. You can still play without AR.' : 'AR needs Chrome on an Android phone that supports Google Play Services for AR.'; }
 });
-const savedPoses = () => $('save-record').hidden = !store.get('gunship.poses'); savedPoses();
+const savedPoses = () => { $('save-record').hidden = !store.get('gunship.poses'); $('last-report').hidden = !store.get('gunship.report'); $('last-report').textContent = 'Copy last performance report'; }; savedPoses();
 
 async function begin(what, ar) {
   if (!ar && matchMedia('(pointer: coarse)').matches) await document.documentElement.requestFullscreen?.().catch(() => {});
@@ -130,7 +130,22 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && g.m
 function modal(title, body, actions) { $('m-title').textContent = title; $('m-body').replaceChildren(...body); $('m-actions').replaceChildren(...actions.map(([t, f, p]) => { const b = document.createElement('button'); b.textContent = t; b.onclick = f; if (p) b.className = 'primary'; return b; })); $('modal').hidden = false; }
 const table = (rows) => { const t = document.createElement('table'); for (const [a, b] of rows) { const r = t.insertRow(); r.insertCell().textContent = a; r.insertCell().textContent = b; } return t; };
 const para = (t) => { const p = document.createElement('p'); p.textContent = t; return p; };
-function pause() { g.paused = true; setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], ['Restart mission', launch], ['Move the play area', startPlacing], ['Quit', quit]]); }
+// The report stays on this device until the player copies it.
+function perfReport() {
+  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), chip = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), model = navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? 'unknown', chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '?';
+  const report = log.report([['Mode', tracker?.kind === 'ar' ? 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Device', phoneModel || model], ['Browser', `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m`]]);
+  store.set('gunship.report', report); return report;
+}
+// Android hides the model from the ordinary browser name, but hands it over when asked.
+let phoneModel = ''; navigator.userAgentData?.getHighEntropyValues?.(['model', 'platformVersion']).then((v) => { if (v.model) phoneModel = `${v.model}, Android ${v.platformVersion}`; }).catch(() => {});
+// Copies the text. Where copying is refused, shows it selected so it can be copied by hand.
+async function copyReport(button, text) {
+  try { await navigator.clipboard.writeText(text); button.textContent = 'Copied. Paste it in the chat'; }
+  catch { let box = button.parentElement.querySelector('textarea'); if (!box) { box = document.createElement('textarea'); box.readOnly = true; box.rows = 6; box.setAttribute('aria-label', 'Performance report'); button.after(box); } box.value = text; box.focus(); box.select(); button.textContent = 'Press and hold the text to copy it'; }
+}
+const REPORT = 'Copy performance report', reportButton = () => [REPORT, (e) => copyReport(e.currentTarget, perfReport())];
+$('last-report').onclick = (e) => copyReport(e.currentTarget, store.get('gunship.report'));
+function pause() { g.paused = true; setFire(false); g.tap = false; modal('Paused', [], [['Resume', resume, true], reportButton(), ['Restart mission', launch], ['Move the play area', startPlacing], ['Quit', quit]]); }
 function resume() { g.paused = false; $('modal').hidden = true; }
 $('pause').onclick = pause;
 function finish() {
@@ -139,7 +154,7 @@ function finish() {
   const rows = stress ? [] : [['Squad home', `${won ? sim.alive.length : 0} of ${sim.squad.length}`], ['Time', mm], ['Your kills', s.playerKills], ['Rounds on your own squad', s.friendlyHits]];
   if (f) rows.push(['Typical frame rate', `${f.medianFps} fps`], ['Slowest 5% of frames', `${f.p95ms} ms or more`]);
   if (stress) rows.push(['Frames over 33 ms', `${f?.slow ?? '-'}%`]);
-  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The charge is set and the squad is out.' : 'Armour needs the ATGM. Ripple rockets into vehicles before they reach the squad.'), table(rows)], [['Play again', launch, true], ['Move the play area', startPlacing], ['Quit', quit]]);
+  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The charge is set and the squad is out.' : 'Armour needs the ATGM. Ripple rockets into vehicles before they reach the squad.'), table(rows)], [['Play again', launch, true], reportButton(), ['Move the play area', startPlacing], ['Quit', quit]]); perfReport();
 }
 
 // ---------- HUD ----------
@@ -200,7 +215,9 @@ function events() {
 // ---------- Frame ----------
 let upright = false; $('turn-skip').onclick = () => { upright = true; };
 const fwd = new THREE.Vector3(), org = new THREE.Vector3();
+let drawCost = 0; // of the frame before
 function frame(dt) {
+  const began = performance.now(); let ran = false;
   g.time = (g.time ?? 0) + dt; if (g.time > sayUntil) $('callout').classList.remove('on');
   const turn = !upright && matchMedia('(pointer: coarse) and (orientation: portrait)').matches; if ($('turn').hidden === turn) $('turn').hidden = !turn;
   const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) ap.decompose(root.position, root.quaternion, new THREE.Vector3());
@@ -213,15 +230,16 @@ function frame(dt) {
     const running = g.mode === 'play' && !g.paused && g.tracked && $('turn').hidden;
     if (g.mode === 'play' && !g.tracked) say('Tracking lost. Point at the play area.', 0.5, true);
     if (running) {
-      log.add(dt, sim.enemies.length); g.acc = Math.min(0.05, g.acc + dt); // never more than three steps: catching up must not make a slow frame slower
-      if (quality.add(dt)) { sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
+      ran = true; log.add(dt, sim.enemies.length); g.acc = Math.min(0.05, g.acc + dt); // never more than three steps: catching up must not make a slow frame slower
+      if (quality.add(dt)) { log.note(`level ${quality.level} at ${Math.round(sim.time)} s`); sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
       if (g.what === 'stress') stress();
       const ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; sim.step({ ...ray, trigger: g.trigger || g.tap, weapon: g.weapon }); g.tap = false; }
       stage.update(dt); events(); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.06; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
     } else stage.update(0); // paused: nothing moves, but what is in view still changes
   }
+  const drawing = performance.now(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, dt, drawing - began, drawCost, sim.enemies.length);
   // When the sight covers the screen there is no need to draw the battlefield behind it as well.
-  if (stage) { sun.position.copy(SUN).applyQuaternion(stage.root.quaternion); stage.root.visible = true; const full = sight.draw(camera, [tracker?.room]); stage.root.visible = !full; }
+  if (stage) { sun.position.copy(SUN).applyQuaternion(stage.root.quaternion); stage.root.visible = true; const full = sight.draw(camera, [tracker?.room]); drawCost = performance.now() - drawing; stage.root.visible = !full; }
   if ($('debug').checked) { $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}${sight ? `\npicture ${sight.target.width}x${sight.target.height}, level ${quality.level}${quality.auto ? ' auto' : ''}, ${Math.round((sight.drawn?.tris ?? 0) / 1000)}k triangles` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }
 }
 function stress() {
