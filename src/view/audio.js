@@ -1,15 +1,34 @@
 import { POINTS } from '../compass.js';
 // Recorded effects and squad voices from /sounds. Until a file has loaded, a synthesised sound stands in. Threat sounds are panned to where the threat is relative to the camera.
-const TAKES = { cannon: 3, rocket: 3, blast: 4, 'big-blast': 3, wreck: 4, rifle: 2, mg: 1, tank: 2, launch: 2, ric: 3, dirt: 2, clang: 3, shout: 3 }, ONE = ['missile', 'breakdown', 'rotor', 'mortar'];
-// How hard each effect is overdriven once loaded. That brings the quiet part of a blast forward, and gives deep sounds overtones that a phone's small speaker can play.
-const DRIVE = { cannon: 2.2, rocket: 5, blast: 2.6, 'big-blast': 2.8, wreck: 2.2, rifle: 2, mg: 2.4, tank: 2.6, launch: 3, ric: 1.4, dirt: 1.8, clang: 1.4, missile: 2.4, breakdown: 1.8 };
+// The master table: [takes, or 0 for a single file; how hard it is overdriven; how loud it is at volume 1, in decibels]. Overdrive brings the quiet part of a blast forward and gives deep sounds overtones that
+// a phone's small speaker can play. The loudness makes all takes of a sound match, so a sound's place in the mix is decided here and by the volumes in event(), not by how a file was recorded.
+const SOUND = { cannon: [3, 2.2, -13], rocket: [3, 5, -12.5], blast: [4, 2.6, -10.5], 'big-blast': [3, 2.8, -5.5], wreck: [4, 2.2, -9], rifle: [2, 2, -12.5], mg: [1, 2.4, -14], tank: [2, 2.6, -12], launch: [2, 3, -11], ric: [3, 1.4, -12.5], dirt: [2, 1.8, -15.5], clang: [3, 1.4, -14.5],
+  missile: [0, 2.4, -9], breakdown: [0, 1.8, -9], shout: [3, 0, -14], mortar: [0, 0, -14], rotor: [0, 0, -17] }, VOICE = -15;
+const TAKES = Object.fromEntries(Object.entries(SOUND).filter(([, [n]]) => n).map(([k, [n]]) => [k, n]));
 // Makes the most of one recording: silence at the front is skipped, the level is evened out, and the top is rounded off instead of clipped.
 export function shape(b, drive) {
-  const all = Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i)); let peak = 0; for (const d of all) for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i])); if (!peak) return b;
+  const all = channels(b); let peak = 0; for (const d of all) for (let i = 0; i < d.length; i++) peak = Math.max(peak, Math.abs(d[i])); if (!peak) return b;
   const first = Math.min(...all.map((d) => { let i = 0; while (i < d.length && Math.abs(d[i]) < peak * 0.1) i++; return i; })), top = Math.tanh(drive), k = drive / peak, n = b.length, out = Math.round(n * 0.25);
   for (const d of all) for (let i = 0; i < n; i++) d[i] = Math.tanh(d[i] * k) / top * Math.min(1, (n - i) / out); b.from = Math.max(0, first / b.sampleRate - 0.004); return b;
 }
+const channels = (b) => Array.from({ length: b.numberOfChannels }, (_, i) => b.getChannelData(i));
+// How loud a recording is to the ear through a phone's small speaker, in decibels: nothing much below 300 Hz, and a little more weight on the high notes. An effect counts by its loudest 0.4 s, speech by its average without the pauses.
+export function loudness(b, speech = false) {
+  const step = 3, R = b.sampleRate / step, len = Math.floor(b.length / step), hop = Math.round(R / 10), n = Math.ceil(len / hop), // every third sample is plenty to measure by
+    e = new Float64Array(n), w = 2 * Math.PI * 300 / R, c = Math.cos(w), a = Math.sin(w) * 0.7071, h = (1 + c) / 2 / (1 + a), p = -2 * c / (1 + a), q = (1 - a) / (1 + a);
+  for (const d of channels(b)) { // two cuts below 300 Hz, then a gentle lift above 1.7 kHz
+    let x1 = 0, x2 = 0, y1 = 0, y2 = 0, z1 = 0, z2 = 0, low = 0; const s = 1 - Math.exp(-2 * Math.PI * 1700 / R);
+    for (let i = 0; i < len; i++) { const x = d[i * step], y = h * (x - 2 * x1 + x2) - p * y1 - q * y2, z = h * (y - 2 * y1 + y2) - p * z1 - q * z2; x2 = x1; x1 = x; y2 = y1; y1 = y; z2 = z1; z1 = z; low += s * (z - low); const v = 1.585 * z - 0.585 * low; e[(i / hop) | 0] += v * v / hop; }
+  }
+  if (b.numberOfChannels === 1) for (let i = 0; i < n; i++) e[i] *= 2; // one channel is played on both sides
+  const l = Array.from({ length: Math.max(1, n - 3) }, (_, i) => (e[i] + (e[i + 1] ?? 0) + (e[i + 2] ?? 0) + (e[i + 3] ?? 0)) / 4), top = Math.max(...l), some = speech ? l.filter((v) => v > top * 0.03) : [top];
+  return -0.7 + 10 * Math.log10(some.reduce((t, v) => t + v, 0) / some.length + 1e-12);
+}
+// Brings a recording to the wanted loudness.
+export function level(b, want, speech) { const k = 10 ** ((want - loudness(b, speech)) / 20); for (const d of channels(b)) for (let i = 0; i < d.length; i++) d[i] *= k; return b; }
 export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'taken', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound', 'smoke', 'frag', 'broke', 'radar-down', 'brief-why', 'brief-what', 'brief-boat', 'brief-helo', ...POINTS.map(([k]) => 'from-' + k)];
+// The last step before the speaker: untouched up to 0.6, then rounded off so that it never passes 0.86.
+export const ceiling = (x) => { const a = Math.abs(x); return a < 0.6 ? x : Math.sign(x) * (0.6 + 0.26 * Math.tanh((a - 0.6) / 0.26)); };
 // Half a second of nothing, as a sound file.
 export function nothing(rate) {
   const n = Math.round(rate / 2), b = new Uint8Array(44 + n).fill(128), v = new DataView(b.buffer), word = (at, s) => { for (let i = 0; i < 4; i++) b[at + i] = s.charCodeAt(i); };
@@ -31,7 +50,7 @@ export class Audio {
   // The player's levels, 1 as the game was mixed. Voices and everything else each have their own way to the output.
   mix(level = this.level) {
     this.level = level; if (!this.ctx) return; const on = this.testing ? { all: 1, voice: 1, sfx: 1 } : level, t = this.ctx.currentTime, set = (g, v) => g.gain.setTargetAtTime(v, t, 0.02);
-    set(this.out, (this.iPhone ? 1.5 : 0.5) * on.all); set(this.voice, on.voice); set(this.sfx, on.sfx); if (this.hum) set(this.hum, this.calm ? 0 : 0.16);
+    set(this.out, (this.iPhone ? 0.85 : 0.5) * on.all); set(this.voice, on.voice); set(this.sfx, on.sfx); set(this.deep, on.sfx); if (this.hum) set(this.hum, this.calm ? 0 : 0.16);
   }
   // Lets the player hear a new level at once. The latest tap wins, so holding on to the button does not pile sounds up.
   sample(k) {
@@ -41,14 +60,18 @@ export class Audio {
     }, 160);
   }
   make() {
-    const c = this.ctx = new (window.AudioContext ?? window.webkitAudioContext)(); this.pans = null; this.hum = null; this.gunAt = -9; this.quiet = 0; this.taste = null; this.out = c.createGain(); this.voice = c.createGain(); this.sfx = c.createGain(); this.under = c.createGain(); this.voice.connect(this.out); this.sfx.connect(this.under).connect(this.out); // under: turned down a little while someone speaks
-    // A limiter, so that blasts do not crackle when turned up. iPhones play three times as loud, so theirs works harder.
-    const end = this.end = c.createDynamicsCompressor(); end.threshold.value = this.iPhone ? -12 : -3; end.knee.value = this.iPhone ? 30 : 0; end.ratio.value = this.iPhone ? 12 : 20; end.attack.value = 0.003; end.release.value = 0.12; this.out.connect(end);
+    const c = this.ctx = new (window.AudioContext ?? window.webkitAudioContext)(); this.pans = null; this.hum = null; this.gunAt = -9; this.quiet = 0; this.taste = null; this.out = c.createGain(); this.voice = c.createGain(); this.sfx = c.createGain(); this.under = c.createGain(); this.voice.connect(this.out);
+    // Effects: turned down while someone speaks (under), then a compressor of their own. A blast pushes the guns aside for a moment, but never the voices.
+    const glue = this.glue = c.createDynamicsCompressor(), even = c.createGain(); glue.threshold.value = -5; glue.knee.value = 6; glue.ratio.value = 2.5; glue.attack.value = 0.008; glue.release.value = 0.16; even.gain.value = 1.05; this.sfx.connect(this.under).connect(glue).connect(even).connect(this.out);
+    this.deep = c.createGain(); this.deep.connect(this.out); // the low notes go around the compressor: a small speaker does not play them, and they would only turn the rest down
+    // Everything: a limiter, then a rounded ceiling just below full scale, so that nothing can crackle however loud it gets.
+    const lim = this.end = c.createDynamicsCompressor(), half = c.createGain(), end = c.createWaveShaper(); lim.threshold.value = -6; lim.knee.value = 4; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.12; half.gain.value = 0.25;
+    end.curve = Float32Array.from({ length: 2049 }, (_, i) => ceiling((i / 1024 - 1) * 4)); this.out.connect(lim).connect(half).connect(end);
     // player: everything goes through an ordinary audio player instead of straight out. iPhones mute the straight way more readily.
     this.stream = null; if (this.mode === 'player' && c.createMediaStreamDestination) { const d = c.createMediaStreamDestination(); end.connect(d); this.stream = d.stream; } else end.connect(c.destination); this.made = this.mode;
     // A narrow, slightly crushed channel makes the voices sound like a radio.
     const hi = c.createBiquadFilter(), lo = c.createBiquadFilter(), dirt = c.createWaveShaper(), g = c.createGain();
-    hi.type = 'highpass'; hi.frequency.value = 420; lo.type = 'lowpass'; lo.frequency.value = 3100; dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.6)); g.gain.value = 0.85; hi.connect(lo).connect(dirt).connect(g).connect(this.voice); this.radioIn = hi;
+    hi.type = 'highpass'; hi.frequency.value = 420; lo.type = 'lowpass'; lo.frequency.value = 3100; dirt.curve = Float32Array.from({ length: 257 }, (_, i) => Math.tanh((i / 128 - 1) * 2.6)); g.gain.value = 0.7; hi.connect(lo).connect(dirt).connect(g).connect(this.voice); this.radioIn = hi;
     if (this.iPhone) c.onstatechange = () => { if (this.on && this.ctx === c && c.state !== 'running') c.resume().catch(() => {}); };
   }
   // The ordinary player. When it does not carry the sound itself it runs a silent file, because older iPhones need that to count the page as a player.
@@ -81,8 +104,8 @@ export class Audio {
   stop() { this.on = this.testing = false; clearTimeout(this.soon); this.hush(); this.rest(); this.ctx?.suspend().catch(() => {}); }
   async load() {
     this.clips = {};
-    const c = this.ctx, names = [...Object.entries(TAKES).flatMap(([k, n]) => Array.from({ length: n }, (_, i) => `${k}-${i + 1}`)), ...ONE, ...LINES.map((l) => 'v-' + l)]; this.total = names.length;
-    await Promise.all(names.map(async (n) => { try { const r = await fetch(new URL(`../../sounds/${n}.mp3`, import.meta.url), { cache: 'no-cache' }); if (r.ok) { const b = await c.decodeAudioData(await r.arrayBuffer()), d = DRIVE[n.replace(/-\d+$/, '')]; this.clips[n] = d ? shape(b, d) : b; } } catch { /* the synthesised sound stays in use */ } }));
+    const c = this.ctx, names = [...Object.entries(SOUND).flatMap(([k, [n]]) => n ? Array.from({ length: n }, (_, i) => `${k}-${i + 1}`) : k), ...LINES.map((l) => 'v-' + l)]; this.total = names.length;
+    await Promise.all(names.map(async (n) => { try { const r = await fetch(new URL(`../../sounds/${n}.mp3`, import.meta.url), { cache: 'no-cache' }); if (r.ok) { const b = await c.decodeAudioData(await r.arrayBuffer()), [, drive, want] = SOUND[n.replace(/-\d+$/, '')] ?? []; if (drive) shape(b, drive); this.clips[n] = level(b, want ?? VOICE, !want); } } catch { /* the synthesised sound stays in use */ } }));
     this.rotor();
   }
   rotor() { if (!this.clips?.rotor || this.hum) return; const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = this.clips.rotor; s.loop = true; g.gain.value = this.calm ? 0 : 0.16; s.connect(g).connect(this.sfx); s.start(); this.hum = g; }
@@ -94,7 +117,7 @@ export class Audio {
     const c = this.ctx, s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = rate * (0.95 + Math.random() * 0.1); g.gain.value = vol; s.connect(g).connect(this.at(pan)); s.start(0, b.from ?? 0); return true;
   }
   // A blow to the chest: a deep note that falls away.
-  thump(vol, pan = 0, high = 130, low = 38, len = 0.4) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(high, t); o.frequency.exponentialRampToValueAtTime(low, t + len * 0.7); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(this.at(pan)); o.start(t); o.stop(t + len); }
+  thump(vol, high = 130, low = 38, len = 0.4) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(high, t); o.frequency.exponentialRampToValueAtTime(low, t + len * 0.7); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(this.deep); o.start(t); o.stop(t + len); }
   // The autocannon. Shots are placed on an even beat by the sound clock, because frames are not evenly spaced. When the gun stops, its echo rolls away over the hills.
   gun() {
     const n = this.turn = ((this.turn ?? 0) + 1) % TAKES.cannon, b = this.clips?.[`cannon-${n + 1}`]; if (!b) return false; const c = this.ctx, now = c.currentTime, beat = 0.05, next = (this.gunAt ?? -9) + beat, t = next > now - 0.04 && next < now + 0.09 ? Math.max(next, now) : now + 0.012;
@@ -110,7 +133,7 @@ export class Audio {
   }
   speak() {
     clearTimeout(this.timer); const c = this.ctx, now = c.currentTime; this.queue = this.queue.filter((q) => q.by > now); if (!this.queue.length) return;
-    if (now >= this.quiet) { let t = now + 0.08; this.burst(5200, 0.07, 0.12, null); for (const b of this.queue.shift().all) { const s = c.createBufferSource(); s.buffer = b; s.connect(this.radioIn); s.start(t); (this.saying = (this.saying ?? []).filter((o) => o.until > now)).push({ s, until: t + b.duration }); t += b.duration; } this.quiet = t + 0.3; const u = this.under?.gain; if (u) { u.cancelScheduledValues(now); u.setTargetAtTime(0.55, now, 0.06); u.setTargetAtTime(1, t, 0.25); } }
+    if (now >= this.quiet) { let t = now + 0.08; this.burst(5200, 0.07, 0.12, null); for (const b of this.queue.shift().all) { const s = c.createBufferSource(); s.buffer = b; s.connect(this.radioIn); s.start(t); (this.saying = (this.saying ?? []).filter((o) => o.until > now)).push({ s, until: t + b.duration }); t += b.duration; } this.quiet = t + 0.3; const u = this.under?.gain; if (u) { u.cancelScheduledValues(now); u.setTargetAtTime(0.36, now, 0.06); u.setTargetAtTime(1, t, 0.25); } }
     if (this.queue.length) this.timer = setTimeout(() => this.speak(), Math.max(50, (this.quiet - now) * 1000 + 20));
   }
   // Between missions: whoever is speaking stops too.
@@ -127,25 +150,25 @@ export class Audio {
   // The other gunship's weapons: the same sounds from further off.
   mate(e, pan) { if (e.weapon === 'cannon') { if (this.gate('mate', 95)) this.clip('cannon', 0.13, pan, 0.92); } else this.clip(e.weapon === 'rockets' ? 'rocket' : 'missile', 0.26, pan, 0.85); }
   event(e, pan) {
-    if (e.type === 'lob' && e.kind === 'launcher') { this.burst(520, 0.14, 0.35, pan); this.thump(0.3, pan, 210, 90, 0.12); }
+    if (e.type === 'lob' && e.kind === 'launcher') { this.burst(520, 0.14, 0.35, pan); this.thump(0.3, 210, 90, 0.12); }
     if (e.type === 'smoke') { this.burst(900, 0.12, 0.3, pan); this.burst(5200, 2.4, 0.2, pan); } // a pop, then the hiss
     if (e.type === 'crush' && this.gate('cr', 120)) this.burst(e.kind === 'fence' || e.kind === 'bush' ? 1500 : 480, 0.35, e.kind === 'fence' ? 0.18 : 0.4, pan);
     if (e.type === 'fire' && e.weapon === 'cannon' && this.gun()) return;
-    if (e.type === 'fire' && e.weapon !== 'cannon') { this.thump(e.weapon === 'atgm' ? 0.9 : 0.7, 0, 150, 42, 0.35); this.clip('launch', 0.6, 0, e.weapon === 'atgm' ? 0.62 : 0.78); } // the bang of leaving the tube, then the motor
+    if (e.type === 'fire' && e.weapon !== 'cannon') { this.thump(e.weapon === 'atgm' ? 0.9 : 0.7, 150, 42, 0.35); this.clip('launch', 0.6, 0, e.weapon === 'atgm' ? 0.62 : 0.78); } // the bang of leaving the tube, then the motor
     if (e.type === 'fire' && !this.clip({ cannon: 'cannon', rockets: 'rocket', atgm: 'missile' }[e.weapon], 0.6, 0, e.weapon === 'atgm' ? 0.78 : 0.95)) e.weapon === 'cannon' ? this.burst(1300, 0.12, 0.5) : e.weapon === 'rockets' ? this.burst(3400, 0.4, 0.4) : this.burst(1700, 0.8, 0.55);
     // Impacts are heard a beat after they are seen, as they would be from altitude.
     if (e.type === 'impact' && e.weapon === 'cannon' && this.gate('ci', 85) && !this.clip('dirt', 0.26, pan, 0.9)) this.burst(700, 0.16, 0.3, pan);
     if (e.type === 'clang' && this.gate('cl', 65)) this.clip('clang', 0.4, pan, 0.9);
     if (e.type === 'glance' && this.gate('ric', 160)) this.clip('ric', 0.18, pan, 0.85 + Math.random() * 0.3); // they ring for a second and pile up, so they are kept well under the gun
-    if (e.type === 'broke') { this.clip('breakdown', 0.8, pan, 0.92); this.clip('clang', 0.6, pan, 0.7); this.thump(0.5, pan); }
-    if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { const big = e.weapon === 'atgm'; this.thump(big ? 1 : 0.7, pan, big ? 110 : 140, big ? 30 : 42, big ? 0.8 : 0.45); if (this.clip(big ? 'big-blast' : 'blast', big ? 1 : 0.75, pan, e.weapon === 'shell' ? 1.1 : e.weapon === 'mortar' ? 0.82 : 0.95)) return; this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
-    if (e.type === 'tracer' && e.gun === 'mini') { if (this.gate('mini', 62) && !this.clip('mg', 0.3, pan, 1.2)) this.burst(2600, 0.04, 0.08, pan); }
-    else if (e.type === 'tracer' && e.side === 'armour') { this.clip('tank', 0.7, pan, 0.9); this.thump(0.5, pan); }
+    if (e.type === 'broke') { this.clip('breakdown', 0.8, pan, 0.92); this.clip('clang', 0.6, pan, 0.7); this.thump(0.5); }
+    if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { const big = e.weapon === 'atgm'; this.thump(big ? 1 : 0.7, big ? 110 : 140, big ? 30 : 42, big ? 0.8 : 0.45); if (this.clip(big ? 'big-blast' : 'blast', big ? 1 : 0.75, pan, e.weapon === 'shell' ? 1.1 : e.weapon === 'mortar' ? 0.82 : 0.95)) return; this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
+    if (e.type === 'tracer' && e.gun === 'mini') { if (this.gate('mini', 62) && !this.clip('mg', 0.23, pan, 1.2)) this.burst(2600, 0.04, 0.08, pan); }
+    else if (e.type === 'tracer' && e.side === 'armour') { this.clip('tank', 0.7, pan, 0.9); this.thump(0.5); }
     else if (e.type === 'tracer' && this.gate('tr' + (e.gun ?? e.side === 'squad'), e.gun === 'saw' ? 95 : 170) && !this.clip(e.gun === 'saw' || e.side === 'soft' ? 'mg' : 'rifle', e.gun === 'saw' ? 0.3 : e.side === 'soft' ? 0.34 : e.side === 'squad' ? 0.24 : 0.17, pan, e.side === 'soft' ? 0.72 : e.side === 'soldier' ? 0.86 : 1)) this.burst(3200, 0.04, 0.06, pan);
     if (e.type === 'rpg') { this.clip('launch', 0.55, pan); this.clip('rocket', 0.25, pan, 1.1); }
-    if (e.type === 'detonate') { this.thump(1, 0, 100, 28, 1); this.clip('big-blast', 1, 0, 0.9); setTimeout(() => this.clip('wreck', 0.9, 0, 0.9), 350); setTimeout(() => this.clip('clang', 0.5, 0, 0.5), 1700); } // the last one is the antenna coming down
+    if (e.type === 'detonate') { this.thump(1, 100, 28, 1); this.clip('big-blast', 1, 0, 0.9); setTimeout(() => this.clip('wreck', 0.9, 0, 0.9), 350); setTimeout(() => this.clip('clang', 0.5, 0, 0.5), 1700); } // the last one is the antenna coming down
     if (e.type === 'incoming' && !this.clip('mortar', 0.4, pan)) { const c = this.ctx; if (c) { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(420, t + 1.4); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.09, t + 1.2); g.gain.linearRampToValueAtTime(0.001, t + 1.45); o.connect(g).connect(this.sfx); o.start(t); o.stop(t + 1.5); } }
-    if (e.type === 'kill' && e.kind !== 'soldier') setTimeout(() => { this.clip('wreck', 0.9, pan, e.kind === 'armour' ? 0.85 : 1); this.thump(0.7, pan, 120, 34, 0.6); }, e.hulk ? 0 : 160);
+    if (e.type === 'kill' && e.kind !== 'soldier') setTimeout(() => { this.clip('wreck', 0.9, pan, e.kind === 'armour' ? 0.85 : 1); this.thump(0.7, 120, 34, 0.6); }, e.hulk ? 0 : 160);
     if (e.type === 'panic' && this.gate('shout', 2600)) setTimeout(() => this.clip('shout', 0.28, pan), 250);
     if (e.type === 'dry') this.tone(180, 0.08, 0.25);
     if (e.type === 'ready') this.tone(720, 0.1, 0.2);

@@ -52,6 +52,13 @@ test('compass directions match the battlefield, and the dial knows which way is 
   const { point, facing, POINTS } = await import('../src/compass.js'), name = (x, z) => POINTS[point(x, z)][0]; assert.deepEqual([name(0, -5), name(5, -5), name(5, 0), name(5, 5), name(0, 5), name(-5, 5), name(-5, 0), name(-5, -5)], ['n', 'ne', 'e', 'se', 's', 'sw', 'w', 'nw']);
   assert.ok(Math.abs(facing({ x: 0, y: -1, z: 0 }, { x: 1, y: 0, z: 0 }) - Math.PI / 2) < 1e-9, 'straight down, top of the picture to the east'); assert.ok(Math.abs(facing({ x: 0, y: -0.7, z: -0.7 }, { x: 0, y: 0.7, z: -0.7 })) < 1e-9);
 });
+test('recordings are brought to one loudness, and nothing passes the ceiling', async () => {
+  const { loudness, level, ceiling } = await import('../src/view/audio.js'), R = 48000, make = (f, ch = 2) => { const d = Array.from({ length: ch }, () => Float32Array.from({ length: R * 2 }, (_, i) => f(i / R))); return { sampleRate: R, length: R * 2, numberOfChannels: ch, getChannelData: (i) => d[i] }; }, tone = (hz, v) => (t) => v * Math.sin(2 * Math.PI * hz * t);
+  assert.ok(Math.abs(loudness(make(tone(1000, 0.5))) - loudness(make(tone(1000, 0.05))) - 20) < 0.1, 'ten times smaller is 20 dB quieter'); assert.ok(loudness(make(tone(80, 0.5))) < loudness(make(tone(1000, 0.5))) - 30, 'a small speaker does not play deep notes');
+  const speech = make((t) => (t % 1 < 0.5 ? tone(700, 0.2)(t) : 0), 1); assert.ok(Math.abs(loudness(speech, true) - loudness(make(tone(700, 0.2), 1), true)) < 2.5, 'pauses do not make a voice count as quiet');
+  for (const v of [0.01, 0.4, 0.9]) assert.ok(Math.abs(loudness(level(make(tone(900, v)), -13)) + 13) < 0.1);
+  let last = -9; for (let x = -4; x <= 4; x += 0.01) { const y = ceiling(x); assert.ok(y >= last && Math.abs(y) < 0.861); last = y; } assert.equal(ceiling(0.5), 0.5);
+});
 test('voice lines wait their turn and are never cut off', async () => {
   const { Audio, LINES } = await import('../src/view/audio.js'), fs = await import('node:fs'); for (const l of LINES) assert.ok(fs.existsSync(new URL(`../sounds/v-${l}.mp3`, import.meta.url)), l);
   const a = new Audio(), said = [], real = globalThis.setTimeout; let now = 0, timer = null; globalThis.setTimeout = (f, ms) => { timer = { f, at: now + ms / 1000 }; return 1; };
