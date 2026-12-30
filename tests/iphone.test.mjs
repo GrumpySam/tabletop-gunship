@@ -31,7 +31,7 @@ test('the controls turn with the phone, and stay put when it points at the groun
   assert.equal(leaning(...at(90, 78)), 1, 'turns even when looking down at a low table');
   assert.equal(leaning(...at(50), 1), 1, 'a tilt in the heat of a fight does not turn them back'); assert.equal(leaning(...at(10), 1), 0, 'holding the phone upright does'); assert.equal(leaning(...at(-90), 1), -1);
   for (const way of [1, -1]) for (let deg = -180; deg <= 180; deg += 15) assert.equal(leaning(...at(deg, 70), way), way, 'looking steeply down says too little');
-  assert.equal(leaning(...at(90, 78), 0, true), 0, 'someone who chose to play upright is not turned by accident');
+  assert.equal(leaning(...at(90, 78), 0, true), 0, 'someone who chose to play upright is not turned by accident'); assert.equal(leaning(...at(90, 70), 0, true), 1, 'but is turned when marking the floor with the phone on its side');
 });
 
 test('the silent file that keeps iPhone sound alive is a valid sound file', () => {

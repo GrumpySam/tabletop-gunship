@@ -1,8 +1,8 @@
 :root { --ink: #f3f2ec; --dim: #b4b9ba; --panel: #15191ce8; --line: #ffffff2e; --amber: #ffc23d; --blue: #3f8cff; --red: #ff6a55; --edge: 6px; --vw: 1vw;
   --in-t: env(safe-area-inset-top, 0px); --in-r: env(safe-area-inset-right, 0px); --in-b: env(safe-area-inset-bottom, 0px); --in-l: env(safe-area-inset-left, 0px); --safe-b: max(10px, var(--in-b)); --safe-t: max(8px, var(--in-t)); }
 /* The game turned its controls itself, because the screen stays upright (src/turned.js). l and r: where the phone's top points. */
-.side-l { --in-t: env(safe-area-inset-right, 0px); --in-r: env(safe-area-inset-bottom, 0px); --in-b: env(safe-area-inset-left, 0px); --in-l: env(safe-area-inset-top, 0px); --turn: 90deg; }
-.side-r { --in-t: env(safe-area-inset-left, 0px); --in-r: env(safe-area-inset-top, 0px); --in-b: env(safe-area-inset-right, 0px); --in-l: env(safe-area-inset-bottom, 0px); --turn: -90deg; }
+.side-l { --in-t: env(safe-area-inset-right, 0px); --in-r: env(safe-area-inset-bottom, 0px); --in-b: env(safe-area-inset-left, 0px); --in-l: env(safe-area-inset-top, 0px); }
+.side-r { --in-t: env(safe-area-inset-left, 0px); --in-r: env(safe-area-inset-top, 0px); --in-b: env(safe-area-inset-right, 0px); --in-l: env(safe-area-inset-bottom, 0px); }
 /* iPhone on its side: clear of the notch and the round corners. */
 @media (orientation: landscape) { .ios { --edge: max(6px, calc(var(--in-l) - 12px), calc(var(--in-r) - 12px)); } }
 a { color: var(--amber); }
@@ -11,7 +11,7 @@ html.through, html.through body { background: transparent !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #15191c; color: var(--ink); font: 16px/1.45 system-ui, sans-serif; overscroll-behavior: none; }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; }
 #app { position: fixed; inset: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.side-l #app, .side-r #app { inset: auto; left: 50%; top: 50%; width: var(--long); height: var(--short); transform: translate(-50%, -50%) rotate(var(--turn)); }
+#spin { position: absolute; left: var(--edge); top: calc(var(--safe-t) + 96px); min-height: 44px; padding: 0 12px; font-size: 14px; background: var(--panel); }
 #look, .screen { position: absolute; inset: 0; } #look { touch-action: none; }
 [hidden] { display: none !important; }
 .pass { pointer-events: none; } .pass button, .pass .dock { pointer-events: auto; }

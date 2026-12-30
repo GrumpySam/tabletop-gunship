@@ -30,5 +30,5 @@ export function elsewhere(kind = browser, agent = ua) {
   if (kind === 'private-safari') return { sure: false, text: 'If no card appears, open this page in an ordinary Safari tab. AR cannot start from a private one.' };
   return kind === 'wkwebview' ? { sure: false, text: 'If no card appears, open this page in Safari itself.' } : null;
 }
-// Has to be called straight from a tap. The viewer keeps its own storage, so choices travel in the address.
-export function open(choices = {}) { const u = new URL(location.href); for (const [k, v] of Object.entries(choices)) u.searchParams.set(k, v); window.VLaunch.launch(u.href); }
+// Has to be called straight from a tap. The viewer keeps its own storage, so choices travel in the address. t: a new address each time, so the viewer never opens an old copy.
+export function open(choices = {}) { const u = new URL(location.href); for (const [k, v] of Object.entries(choices)) u.searchParams.set(k, v); u.searchParams.set('t', Date.now().toString(36)); window.VLaunch.launch(u.href); }

@@ -83,7 +83,7 @@ Safari on iPhone gives web pages no AR. The game uses [Variant Launch](https://l
 Good to know:
 
 - The viewer only opens from an ordinary Safari tab. In Chrome or inside another app, the page offers to copy its link instead.
-- Hold the phone sideways. The viewer's screen stays upright, so the game turns its own controls to match how the phone is held (`src/turned.js`).
+- Hold the phone sideways. The viewer's screen stays upright, so the game turns its own controls to match how the phone is held (`src/turned.js`). If it gets that wrong, **Turn buttons** on the marking screen, or **Turn the buttons** in the pause menu, turns them by hand.
 - The game asks the iPhone to treat its sound like music, which should play in silent mode too. If the sound stops, a tap on the screen starts it again. The performance report has a **Sound** line that says what state it was in.
 - Two players is switched off on iPhone for now.
 
@@ -111,6 +111,7 @@ On iPhones and iPads, the page then loads Variant's script, which sends Variant 
 - `src/launch.js`: opens the iPhone viewer
 - `src/turned.js`: turns the controls when the phone is held sideways but its screen stays upright
 - `src/net/`: the link between two phones. `link.js` connects them directly with [Trystero](https://github.com/dmotz/trystero), `relay.js` is the way round, `probe.js` works out why a direct link failed
+- `tools/stamp.mjs`: run `node tools/stamp.mjs` after any change to `src/`, before committing. It marks each file with its version in both pages, so a phone never mixes old and new files after an update. A test fails if it was forgotten. The start page and the performance report show the version
 - `tools/`: local server, balance runs, experiments, aim replay
 
 `npm test` runs the tests, `npm run balance` the 200-mission balance check, and `npm run experiments` the design comparisons. None of them need an install. Add `?debug` to the address for frame rate and tracking details, or `?seed=5` to repeat a mission.
