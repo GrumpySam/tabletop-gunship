@@ -64,10 +64,10 @@ Nothing marks where enemies will come from. Buildings block sight and gunfire fo
 
 Safari on iPhone gives web pages no AR. The game uses [Variant Launch](https://launch.variant3d.com/) instead: tapping **Open in the AR viewer** opens the same page in Variant's small viewer (an Apple App Clip) that has it, with nothing to install. **This has only been tested in a stand-in on a computer, not yet on a real iPhone.**
 
-To switch it on:
+It is switched on for `grumpysam.github.io`. To serve the game from another address:
 
-1. In the Launch dashboard, authorise the web address the game is served from.
-2. Put the project's SDK key in `KEY` at the top of `src/launch.js`. The key is visible to anyone who opens the page. That is how it is meant to work, because it only answers on authorised addresses.
+1. In the Launch dashboard, authorise that address, or use a Launch project of your own.
+2. For your own project, put its SDK key in `KEY` at the top of `src/launch.js`. The key is visible to anyone who opens the page. That is how it is meant to work, because it only answers on authorised addresses.
 
 On iPhones and iPads, the page then loads Variant's script, which sends Variant the key, the page's address and the browser type. Android phones and computers never contact Variant. The free plan covers 3,000 page views a month.
 

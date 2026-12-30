@@ -1,6 +1,6 @@
 // iPhone: Safari gives web pages no AR. Variant Launch opens this same page in a small viewer that does.
 // Its script is only loaded on an iPhone or iPad; Android and computers never contact it.
-export const KEY = ''; // from the Launch dashboard. Anyone can see it in the page: it only works on the web addresses authorised there.
+export const KEY = '4LrjWuuJ7i4RD2dCq2m0Gb8wb8X2a0ua'; // from the Launch dashboard. Anyone can see it in the page: it only works on the web addresses authorised there.
 const SDK = 'https://launchar.app/sdk/v1', WAIT = 12000, ua = navigator.userAgent;
 export const inViewer = /Variant Launch/.test(ua);
 export const iPhone = inViewer || /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
