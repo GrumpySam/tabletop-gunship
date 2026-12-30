@@ -24,7 +24,7 @@ You need Chrome on a phone that supports [Google Play Services for AR](https://d
 
 AR needs `https` or `localhost`, so opening the computer's network address on the phone will not work.
 
-Then tap **Start in AR**, turn the phone sideways, and follow the short room scan, which helps the phone hold the battlefield steady. You can skip it. Set two corners along one edge, then the depth. **Use 1 m square** skips the corners. If you marked the floor, pick a height for the battlefield: tap **Coffee table**, **Table** or **Counter**, or drag the slider to any height up to 1.4 m.
+Then tap **Start in AR**, hold the phone sideways, and follow the short room scan, which helps the phone hold the battlefield steady. You can skip it. Set two corners along one edge, then the depth. **Use 1 m square** skips the corners. If you marked the floor, pick a height for the battlefield: tap **Coffee table**, **Table** or **Counter**, or drag the slider to any height up to 1.4 m.
 
 ## Controls
 
@@ -109,7 +109,7 @@ On iPhones and iPads, the page then loads Variant's script, which sends Variant 
 - `models/`: the finished models, made by `tools/build_models.py`
 - `src/track/`: AR tracking and the preview without AR. `webxr.js` is Android, `viewer.js` holds the iPhone's differences
 - `src/launch.js`: opens the iPhone viewer
-- `src/turned.js`: lays the page on its side in the iPhone viewer, whose screen stays upright
+- `src/turned.js`: lays the page on its side where the screen stays upright: in the iPhone viewer, and on Android when AR was started with the phone upright
 - `src/net/`: the link between two phones. `link.js` connects them directly with [Trystero](https://github.com/dmotz/trystero), `relay.js` is the way round, `probe.js` works out why a direct link failed
 - `tools/stamp.mjs`: run `node tools/stamp.mjs` after any change to `src/`, before committing. It marks each file with its version in both pages, so a phone never mixes old and new files after an update. A test fails if it was forgotten. The start page and the performance report show the version
 - `tools/`: local server, balance runs, experiments, aim replay
