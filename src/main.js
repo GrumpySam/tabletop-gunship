@@ -7,7 +7,7 @@ import { Audio } from './view/audio.js';
 import { Sight } from './view/sight.js';
 import { Quality } from './view/quality.js';
 import { loadModels } from './view/models.js';
-import { Placement } from './placement.js';
+import { Placement, TABLE } from './placement.js';
 import { Recorder } from './recorder.js';
 import { FrameLog } from './framelog.js';
 import { DesktopTracker } from './track/desktop.js';
@@ -76,28 +76,37 @@ function startPlacing() { clear(); g.anchored = false; g.mode = 'place'; g.pause
 function placeUi() {
   const p = placement, done = p.step === 'adjust';
   $('sizer').hidden = !done; $('place-quick').hidden = p.step !== 'a'; $('place-set').textContent = done ? 'Start' : 'Set corner';
+  $('place-table').hidden = !done; $('place-table').textContent = p.lift ? 'Surface height' : 'Table height'; $('size-y').textContent = p.lift ? `+${p.lift.toFixed(2)} m` : '0 m';
   $('size-x').textContent = `${p.size.x.toFixed(2)} m`; $('size-z').textContent = `${p.size.z.toFixed(2)} m`;
 }
 function placeTip() {
   const p = placement, seen = !!p.point;
-  $('place-tip').textContent = p.step === 'adjust' ? 'Check the size, clear the space around you, then start.' : !seen ? 'Move the phone slowly over the table or floor until a marker appears.'
+  $('place-tip').textContent = p.step === 'adjust' ? 'Check the size, raise it if you like, clear the space around you, then start.' : !seen ? 'Move the phone slowly over the table or floor until a marker appears.'
     : { a: 'Aim at one corner of the play area and set it.', b: `Aim along the edge to the next corner. ${p.size.x.toFixed(2)} m`, c: `Aim across to set the depth. ${p.size.x.toFixed(2)} × ${p.size.z.toFixed(2)} m` }[p.step];
   $('place-set').disabled = p.step !== 'adjust' && !(seen && p.valid); $('place-quick').disabled = !seen;
 }
 $('place-set').onclick = async () => { if (placement.step !== 'adjust') { placement.set(); return placeUi(); } if (!g.locking) { g.locking = true; try { await lockArea(); } finally { g.locking = false; } } };
 $('place-quick').onclick = () => { placement.quick(camera); placeUi(); };
 $('place-back').onclick = () => { if (placement.step === 'a') quit(); else { placement.back(); placeUi(); } };
-for (const b of document.querySelectorAll('[data-size]')) b.onclick = () => { const [a, d] = b.dataset.size.split(','); placement.resize(a, Number(d)); placeUi(); };
+function raise(to) { const was = placement.lift; placement.raise(to); tracker.follow?.(placement.lift - was); placeUi(); }
+$('place-table').onclick = () => raise(placement.lift ? 0 : TABLE);
+// Tap for one step, hold to keep going.
+for (const b of document.querySelectorAll('[data-size]')) {
+  const [a, d] = b.dataset.size.split(','), go = () => { if (placement?.step !== 'adjust') return stop(); if (a === 'y') raise(placement.lift + Number(d)); else { placement.resize(a, Number(d)); placeUi(); } }; let t = 0; const stop = () => { clearTimeout(t); t = 0; };
+  const again = () => { go(); if (t) t = setTimeout(again, 90); };
+  b.onpointerdown = () => { stop(); go(); t = setTimeout(again, 400); }; b.onpointerup = b.onpointerleave = b.onpointercancel = stop; b.onclick = (e) => { if (e.detail === 0) go(); }; b.oncontextmenu = (e) => e.preventDefault();
+}
 
 async function lockArea() {
-  const { position, quaternion } = placement.group, size = { ...placement.size };
-  g.area = { position: position.clone(), quaternion: quaternion.clone(), size };
+  // The anchor stays on the real surface, where tracking is firm. The battlefield is drawn lift metres above it.
+  const { position, quaternion } = placement.group, size = { ...placement.size }, lift = placement.lift;
+  g.area = { position: position.clone().setY(position.y - lift), quaternion: quaternion.clone(), size, lift };
   const anchored = await tracker.anchor(g.area.position, g.area.quaternion);
   if (!tracker) return; g.anchored = !!anchored; launch();
 }
 function launch() {
   clear(); g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.real = 0; g.lost = 0; g.outAt = 0; g.hudAt = 0; g.statsAt = 0; g.weapon = 'cannon'; tracker.rest?.();
-  const { size, position, quaternion } = g.area;
+  const { size, quaternion, lift } = g.area, position = g.area.position.clone(); position.y += lift;
   if (g.what === 'record') { recorder = new Recorder($('posture').value); recorder.root.position.copy(position); recorder.root.quaternion.copy(quaternion); scene.add(recorder.root); recorder.fit(size); g.mode = 'record'; show('hud'); hudFor(false); return; }
   const { metresPerMetre, half } = halfExtents(size.x, size.z, options.scale, TUNING.scale);
   sim = new Sim({ seed: Number(query.get('seed')) || (g.what === 'stress' ? 1 : 1 + Math.floor(Math.random() * 1e6)), tuning: TUNING, options: { ...options }, half });
@@ -167,7 +176,7 @@ function finish() {
   const rows = stress ? [] : [['Squad home', `${won ? sim.alive.length : 0} of ${sim.squad.length}`], ['Time', mm], ['Your kills', s.playerKills], ['Rounds on your own squad', s.friendlyHits]];
   if (f) rows.push(['Typical frame rate', `${f.medianFps} fps`], ['Slowest 5% of frames', `${f.p95ms} ms or more`]);
   if (stress) rows.push(['Frames over 33 ms', `${f?.slow ?? '-'}%`]);
-  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The charge is set and the squad is out.' : 'Armour needs the ATGM. Ripple rockets into vehicles before they reach the squad.'), table(rows)], [['Play again', launch, true], reportButton(), ['Move the play area', startPlacing], ['Quit', quit]]); perfReport();
+  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'The pilot is free and everyone is out.' : 'Armour needs the ATGM. Put rockets into vehicles before they reach the squad.'), table(rows)], [['Play again', launch, true], reportButton(), ['Move the play area', startPlacing], ['Quit', quit]]); perfReport();
 }
 
 // ---------- HUD ----------
@@ -175,7 +184,7 @@ let sayUntil = 0;
 function say(text, secs = 2.6, bad = false) { const c = $('callout'); if (c.textContent !== text || g.time > sayUntil) audio.radio(); c.textContent = text; c.className = bad ? 'on bad' : 'on'; sayUntil = g.time + secs; }
 function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = !play; $('bar').hidden = true; pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
 const shown = new WeakMap(), css = (el, k, v) => { let was = shown.get(el); if (!was) shown.set(el, was = {}); if (was[k] !== v) { was[k] = v; el.style.setProperty(k, v); } }; // only touch the page when something changed
-const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Move to the compound', null], objective: ['Planting the charge', 'Hold them off'], move2: ['Move to extraction', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
+const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Reach the captured pilot', null], objective: ['Freeing the pilot', 'Hold them off'], move2: ['Get the pilot out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 function hud() {
   const [a, b] = TASK[sim.phase]; text('task', a);
@@ -212,8 +221,10 @@ function events() {
     if (e.type === 'friendly') { audio.bark('check', 3) ; say('Check fire! That is us', 2, true); }
     if (e.type === 'ricochet') say('Rounds bouncing off armour', 1.4, true);
     if (e.type === 'overheat') say('Gun overheated', 1.6, true);
-    if (e.type === 'planted') { audio.bark('planted', 5); say('Charge is set. Moving to pickup', 3); buzz(200); }
-    if (e.type === 'detonate') { say('Target destroyed', 2.4); sight.jolt(10); buzz(220); }
+    if (e.type === 'phase' && e.phase === 'move1') say('Our pilot is held in the radar truck. Watch your fire around it', 5);
+    if (e.type === 'careful') { audio.bark('careful', 3); say('Watch your fire! Our pilot is in that truck', 2.6, true); }
+    if (e.type === 'freed') { audio.bark('freed', 5); say('We have the pilot. Moving to pickup', 3); buzz(200); }
+    if (e.type === 'detonate') { say('Radar truck destroyed', 2.4); sight.jolt(10); buzz(220); }
     if (e.type === 'phase' && e.phase === 'hold') { say('They are coming from everywhere. Danger close!', 4, true); g.barks = [[4, 'overrun'], [TUNING.mission.hold - TUNING.mission.transportLead + 1, 'inbound']]; }
     if (e.type === 'surround' && !sim.finale) { audio.bark('contact', 3); say('Contacts on all sides!', 2.6, true); }
     if (e.type === 'rush') { audio.bark('charge', 4); say('They are charging! Give us everything', 3.4, true); }
@@ -233,7 +244,7 @@ function frame(dt) {
   const began = performance.now(); let ran = false;
   g.time = (g.time ?? 0) + dt; if (g.time > sayUntil) $('callout').classList.remove('on');
   const turn = !upright && portrait.matches; if ($('turn').hidden === turn) $('turn').hidden = !turn;
-  const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) ap.decompose(root.position, root.quaternion, new THREE.Vector3());
+  const root = stage?.root ?? recorder?.root, ap = tracker?.anchorPose(); if (root && ap) { ap.decompose(root.position, root.quaternion, new THREE.Vector3()); root.position.y += g.area.lift; }
   org.setFromMatrixPosition(camera.matrixWorld); fwd.set(0, 0, -1).transformDirection(camera.matrixWorld);
   if (sight) { sight.track(dt, camera, g.mode === 'play' ? TUNING.weapons[g.weapon].zoom : 1, TUNING.aim); org.copy(sight.pos); fwd.set(0, 0, -1).applyQuaternion(sight.quat); tracker.gain = 1 / sight.zoom; }
   if (stage && sight) { const e = camera.projectionMatrix.elements; stage.look(sight.pos, sight.quat, Math.hypot(1 / e[0], 1 / e[5]) / sight.zoom, sight.target.height > 8 ? sight.target.height : 500); }

@@ -31,6 +31,7 @@ export class DesktopTracker {
   // Where the crosshair meets the surface.
   hit() { const d = new THREE.Vector3(0, 0, -1).transformDirection(this.camera.matrixWorld), o = this.camera.position; if (d.y > -0.02) return null; return o.clone().addScaledVector(d, -o.y / d.y); }
   async anchor() { return null; }
+  follow(d) { this.pos.y += d; } // keep looking down on a play area that is raised
   anchorPose() { return null; }
   async stop() { this.renderer.setAnimationLoop(null); this.on.forEach((f) => f()); this.room?.removeFromParent(); this.scene.background = null; }
 }

@@ -49,7 +49,7 @@ test('enemies keep to the streets and buildings block sight and fire', () => {
 });
 test('the ground undulates and drops to the shore', () => { const hs = []; for (let x = -100; x <= 100; x += 10) for (let z = -120; z <= 40; z += 10) hs.push(heightAt(x, z)); assert.ok(Math.max(...hs) - Math.min(...hs) > 5); assert.ok(heightAt(0, 170) < 0); });
 test('the faster a weapon fires, the closer it zooms', () => { const { cannon, rockets, atgm } = TUNING.weapons; assert.ok(cannon.zoom > rockets.zoom && rockets.zoom > atgm.zoom); assert.ok(atgm.zoom > 1); });
-test('one direct rocket or a few cannon hits destroy a car; armour is unchanged', () => { const { soft, armour } = TUNING.enemies, { cannon, rockets } = TUNING.weapons; assert.ok(soft.hp <= rockets.damage * rockets.vs.soft); assert.ok(soft.hp / (cannon.damage * cannon.vs.soft) < 6); assert.equal(armour.hp, 600); });
+test('one direct rocket destroys a car, the cannon needs about a second; armour is unchanged', () => { const { soft, armour } = TUNING.enemies, { cannon, rockets } = TUNING.weapons; assert.ok(soft.hp <= rockets.damage * rockets.vs.soft); { const secs = soft.hp / (cannon.damage * cannon.vs.soft) * cannon.interval; assert.ok(secs > 0.6 && secs < 1.5, `${secs} s`); } assert.equal(armour.hp, 600); });
 test('squad launchers hit vehicles, reload slowly and do not kill armour in one hit', () => {
   const G = TUNING.squad.rpg; assert.ok(G.cooldown >= 12 && G.damage < TUNING.enemies.armour.hp);
   const s = new Sim({ seed: 3, tuning: TUNING, options: defaults() }), at = []; let hurt = 0;
@@ -179,4 +179,27 @@ test('drawing at the screen rate keeps real time, and AR takes over if the page 
     run(2, true); assert.equal(canvas.style.visibility, 'hidden'); n = 0; tr.setDirect(true); run(5, true); assert.ok(n > 290 && n < 310, `${n} pictures in 5 s`); assert.equal(canvas.style.visibility, 'visible'); assert.ok(Math.abs(sum * 1000 / t - 1) < 0.02, `${sum * 1000 / t}`);
     n = 0; run(2, false); assert.equal(tr.direct, false); assert.ok(n > 40); assert.equal(canvas.style.visibility, 'hidden'); assert.equal(xr.enabled, true);
   } finally { performance.now = real; Object.defineProperty(globalThis, 'navigator', nav); }
+});
+const turnOf = (a, b) => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a)));
+test('cars roll the way they point and turn on a circle, never on the spot or sideways', () => {
+  let steps = 0, side = 0, spun = 0, moved = 0, slip = 0; for (let seed = 1; seed <= 6; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }), was = new Map(); while (!s.outcome && s.time < 230) { for (const m of s.squad) m.hp = 100; s.step(null); s.drain(); for (const e of s.enemies) { if (e.type !== 'soft' || e.hull === undefined) continue; const w = was.get(e.id); was.set(e.id, [e.x, e.z, e.hull]); if (!w) continue; steps++; const dx = e.x - w[0], dz = e.z - w[1], d = Math.hypot(dx, dz); moved += d; if (s.time < (e.slip ?? 0) + 0.05) { slip++; continue; } if (d > 1e-3 && Math.abs(Math.sin(Math.atan2(dx, dz) - e.hull)) > 0.1) side++; if (turnOf(w[2], e.hull) > d / 7.5 + 0.004) spun++; } } }
+  console.log('cars', { steps, side, spun, slip: slip / steps, speed: moved / steps * 60 }); assert.ok(steps > 1000); assert.equal(side, 0); assert.equal(spun, 0); assert.ok(slip / steps < 0.08); assert.ok(moved / steps * 60 > 1.5);
+});
+for (const mission of Object.keys(MISSIONS)) test(`${mission}: transports turn smoothly, leave facing away, and only the pickup is armed`, () => {
+  const s = new Sim({ seed: 4, tuning: TUNING, options: { ...defaults(), mission } }); let was = null, fired = 0, kills = 0, left = false; while (!s.outcome) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(null); const t = s.transport;
+    if (t.visible) { if (was) { assert.ok(turnOf(was[2], t.yaw) < 0.035, `${s.phase} turned ${turnOf(was[2], t.yaw)}`); assert.ok(Math.hypot(t.x - was[0], t.z - was[1]) < 1, s.phase); } was = [t.x, t.z, t.yaw]; if (s.phase === 'insert' || s.phase === 'move1') assert.equal(t.guns.length, 0); if (s.phase === 'move1' && s.phaseTime > 17) left ||= Math.hypot(t.x - s.level.insert.to[0], t.z - s.level.insert.to[1]) > 60; } else was = null;
+    for (const e of s.drain()) if (e.type === 'tracer' && e.side === 'door') fired++; if (s.phase === 'leave') kills = s.stats.kills.soldier; }
+  assert.ok(left, 'the first transport got away'); assert.ok(fired > 60, `${fired} rounds from the pickup`); assert.equal(s.outcome, 'won'); assert.ok(s.pilot?.aboard, 'the pilot is aboard');
+});
+test('the squad gets off, moves and boards one at a time, in uneven places', () => {
+  let together = 0, starts = 0; const rings = []; for (let seed = 1; seed <= 4; seed++) { const s = new Sim({ seed, tuning: TUNING, options: defaults() }), off = new Set(), on = new Set(), was = {}; let last = -9; while (!s.outcome) { for (const m of s.squad) { m.hp = 1e5; } s.step(null); s.drain(); for (const m of s.squad) { if (s.phase === 'move1' && !m.aboard && !off.has(m.id)) { off.add(m.id); m.offT = s.time; } if (s.phase === 'board' && m.aboard && !on.has(m.id)) on.add(m.id); if (s.phase.startsWith('move') && m.moving && !was[m.id]) { starts++; if (s.time - last < 0.05) together++; last = s.time; } was[m.id] = m.moving; } if (s.phase === 'hold' && !s.asked) { s.asked = true; const r = s.slots.map((p) => p[1]); rings.push(Math.max(...r) - Math.min(...r)); } if (s.phase === 'board' && s.phaseTime > 6.9) assert.ok(on.size >= 5, `${on.size} aboard in time`); }
+    const t = s.squad.map((m) => m.offT).sort((a, b) => a - b); for (let i = 1; i < 6; i++) assert.ok(t[i] - t[i - 1] > 0.15); }
+  assert.ok(together / starts < 0.2, `${together} of ${starts}`); assert.ok(Math.min(...rings) > 3);
+});
+test('the pilot is freed at the truck, stays with the squad, and firing at the truck first brings a warning', () => {
+  const s = new Sim({ seed: 2, tuning: TUNING, options: defaults() }); let far = 0, warned = 0; while (!s.outcome) { for (const m of s.squad) { m.alive = true; m.hp = 1e5; } s.step(s.phase === 'objective' ? down(s, 12, 9, 'rockets', Math.floor(s.time * 4) % 2 === 0) : null); for (const e of s.drain()) if (e.type === 'careful') warned++; if (s.phase === 'insert' || s.phase === 'move1' || s.phase === 'objective') assert.equal(s.pilot, null); else if (!s.pilot.aboard) far = Math.max(far, Math.min(...s.squad.map((m) => Math.hypot(m.x - s.pilot.x, m.z - s.pilot.z)))); } assert.ok(warned >= 1 && warned <= 3, `${warned}`); assert.ok(far < 14, `${far} m from anyone`);
+});
+test('the play area can be raised above the surface it was marked on', async () => {
+  const { Placement, TABLE, LIMIT } = await import('../src/placement.js'), THREE = await import('../vendor/three.module.js'), p = new Placement(new THREE.Scene()), cam = { position: new THREE.Vector3(0, 1.5, 1) };
+  p.update(new THREE.Vector3(0, -0.2, 0), cam); p.quick(cam); p.raise(TABLE); assert.ok(Math.abs(p.group.position.y - (TABLE - 0.2)) < 1e-9); p.resize('x', 0.05); assert.ok(Math.abs(p.group.position.y - (TABLE - 0.2)) < 1e-9); p.raise(9); assert.equal(p.lift, LIMIT.lift); p.raise(-1); assert.equal(p.lift, 0); assert.ok(Math.abs(p.group.position.y + 0.2) < 1e-9); p.raise(0.5); p.back(); assert.equal(p.lift, 0);
 });

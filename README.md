@@ -1,6 +1,6 @@
 # Tabletop Gunship
 
-An AR game with an early-2000s military look. Mark out a play area on a table or floor, and a special forces squad crosses a hilly Eastern European village while the terrain slides beneath them. Your phone is the attack helicopter: move it to look around, and keep the squad alive.
+An AR game with an early-2000s military look. Mark out a play area on a table or floor, and a special forces squad crosses a hilly Eastern European village while the terrain slides beneath them. They are there to free a captured pilot held in a radar truck, and bring the pilot home. Your phone is the attack helicopter: move it to look around, and keep them alive.
 
 The models are original, built by a Blender script (`tools/build_models.py`). Soldier movement is worked out in code. The sounds and voices were generated with ElevenLabs (see `sounds/README.md`). The gunsight view takes its mood from gunship missions in military shooters, and uses no material from any of them.
 
@@ -24,7 +24,7 @@ You need Chrome on a phone that supports [Google Play Services for AR](https://d
 
 AR needs `https` or `localhost`, so opening the computer's network address on the phone will not work.
 
-Then tap **Start in AR**, turn the phone sideways, and move it slowly over the surface until a marker appears. Set two corners along one edge, then the depth. **Use 1 m square** skips the corners.
+Then tap **Start in AR**, turn the phone sideways, and move it slowly over the surface until a marker appears. Set two corners along one edge, then the depth. **Use 1 m square** skips the corners. If you marked the floor, **Table height** lifts the battlefield 75 cm above it, and the **Raise** buttons adjust it in 5 cm steps (hold to keep going).
 
 ## Controls
 
@@ -46,13 +46,13 @@ Rockets and missiles lean slightly towards an enemy close to where you aimed, to
 
 Your squad is marked by flashing strobes. Two of them carry rocket launchers, with six rockets between them. They leave each vehicle to you for 14 seconds before firing on it, and call out when the rockets are gone. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy.
 
-The pickup is a last stand: groups close in from all sides with vehicles and mortars, then charge. The director does not hold back there, apart from skipping a group when the squad is taking very heavy damage. The pickup's door guns help as it lands.
+The pickup is a last stand: groups close in from all sides with vehicles and mortars, then charge. The director does not hold back there, apart from skipping a group when the squad is taking very heavy damage. The pickup's machine guns fire short bursts as it lands, waits and leaves; they are mostly for show.
 
 In a firefight the squad takes cover and splits into two teams. One holds and fires while the other dashes past it, one soldier at a time. One soldier carries a machine gun and one a 40 mm grenade launcher. All of them have hand grenades, and the squad shares smoke that hides whoever is behind it. All the grenades are on long cooldowns, set in `src/tuning.js`.
 
 Armour flattens walls, small trees, poles and fences. Cars only get through fences and bushes, and drive round the rest. Houses and big trees stop both.
 
-Enemies come out of buildings and in from the edges of the map, sometimes from several sides at once. Each group splits up: some hold and lay down fire, some push closer, some swing round the flank. While the squad is moving, many wait in ambush or circle to a flank first. They all attack when the charge is being planted and during the wait for pickup.
+Enemies come out of buildings and in from the edges of the map, sometimes from several sides at once. Each group splits up: some hold and lay down fire, some push closer, some swing round the flank. While the squad is moving, many wait in ambush or circle to a flank first. They all attack while the pilot is being freed and during the wait for pickup.
 
 Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
 

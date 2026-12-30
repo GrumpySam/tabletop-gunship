@@ -24,13 +24,14 @@ export const TUNING = {
   },
   enemies: {
     soldier: { hp: 30,  speed: 8.4, range: 84, damage: 5.5, interval: 1.5,  accuracy: 0.40, radius: 0.8, height: 1.8, splash: 0 },
-    soft:    { hp: 60,  speed: 9.5, range: 92, damage: 8,   interval: 0.55, accuracy: 0.30, radius: 1.9, height: 2.2, splash: 0 },
+    // turn: a car's turning circle, in metres. It has to drive forwards or backwards to turn.
+    soft:    { hp: 60,  turn: 7.5, speed: 9.5, range: 92, damage: 7,   interval: 0.55, accuracy: 0.30, radius: 1.9, height: 2.2, splash: 0 },
     armour:  { hp: 600, speed: 6,   range: 105, damage: 34,  interval: 3.4,  accuracy: 0.55, radius: 2.5, height: 2.6, splash: 3 },
   },
   weapons: {
     // Hold to fire. Overheats.
     cannon:  { label: 'Autocannon', role: 'Infantry', zoom: 3.6, interval: 0.05, damage: 17, splash: 0.7, spread: 0.8, assist: 0.35, speed: 880, realSpeed: 880,
-               heatPerShot: 0.015, cool: 0.24, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, soft: 0.6, armour: 0 } },
+               heatPerShot: 0.015, cool: 0.24, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, soft: 0.2, armour: 0 } },
     // homing: rounds drift towards an enemy within `radius` metres of where they were aimed, at `rate` metres a second.
     // One rocket, then a reload.
     rockets: { label: 'Rockets', role: 'Vehicles', zoom: 2.8, interval: 0.13, damage: 62, splash: 7.5, spread: 3, speed: 420, realSpeed: 700,
@@ -55,7 +56,7 @@ export const TUNING = {
     edgeShare: 0.55, surround: { chance: 0.3, after: 45, gap: 50, groups: 3, men: [2, 3] },
     // While the squad is on the move, most groups do not attack at once. ambush: wait beside the route ahead, holding fire.
     // stalk: circle round out of range, then wait on the flank. The rest probe. Being shot at, or the squad coming near, springs
-    // the whole group. Planting the charge and waiting for the pickup rouse everyone.
+    // the whole group. Freeing the pilot and waiting for the pickup rouse everyone.
     plans: { ambush: 0.35, stalk: 0.35, ahead: [60, 95], aside: [14, 30], ring: 98, spring: { ambush: 50, stalk: 68 }, patience: [14, 26], rouse: 2.5 },
     // Every group splits up. base: a few stay together and lay down fire. push: work forward. flank: swing wide around the squad.
     // space: metres kept from others. standoff: how near they come (added to the figure below). hold, dash: seconds between moves. pace: shots.
@@ -69,18 +70,19 @@ export const TUNING = {
   },
   // The last stand at the pickup point. It replaces the director's usual pacing and does not back off.
   finale: {
-    maxAlive: 24, maxVehicles: 3,
+    maxAlive: 20, maxVehicles: 3,
     gap: [3, 4.4],       // pause between groups; each comes from a new direction
     group: [4, 5],
     vehicles: [[7, 'soft'], [15, 'armour'], [24, 'soft'], [31, 'armour'], [38, 'soft']], // seconds into the hold
     ring: { at: [1, 27], groups: 5, men: 3 }, // closes in from every side at once, at the start and again for the charge
     rush: 28,            // from here soldiers stop holding back and charge
     rushStandoff: 24,
-    mortar: { first: 5, gap: [1.7, 3.4], warn: 1.5, near: 9, far: 34, damage: 16, splash: 6 },
+    mortar: { first: 5, gap: [1.7, 3.4], warn: 1.5, near: 9, far: 34, damage: 13, splash: 6 },
     mercy: 230,          // recent damage above this skips a group
-    doorGuns: { interval: 0.11, damage: 16, accuracy: 0.4, range: 95 }, // the pickup covers the squad as it lands
+    // The pickup's guns fire short bursts as it lands, waits and leaves. Mostly noise: they keep heads down more than they kill.
+    guns: { interval: 0.06, burst: [10, 20], pause: [0.8, 1.7], damage: 9, accuracy: 0.14, range: 115, pin: 1.2, pinRadius: 6 },
   },
-  mission: { insert: 14, plant: 38, detonate: 8, hold: 46, transportLead: 11, board: 5, leave: 7 },
+  mission: { insert: 14, rescue: 38, detonate: 8, hold: 46, transportLead: 11, board: 7, leave: 11 },
   aim: { steadyTau: 0.045, quickDeg: 0.35, // seconds of steadying per step of zoom; it lets go as the phone turns further than quickDeg from the view
     assistDeg: 1.2, smoothTau: 0.12 },
 };

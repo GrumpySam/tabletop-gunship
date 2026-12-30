@@ -72,14 +72,14 @@ export const TRANSPORTS = {
 };
 export const MISSIONS = {
   boatIn: {
-    insert: { kind: 'boat', from: [-59, 290], to: [-44, 156] },
+    insert: { kind: 'boat', from: [-150, 268], to: [-44, 156] },
     route1: [...PATH.beachWest, ...street('south', -30, 0), ...PATH.yard.filter(([, z]) => z > 0), [0, 0]], route2: [[0, 0], ...PATH.yard.filter(([, z]) => z < 0), ...street('ridge', 0, 28), ...PATH.hillEast.slice(0, -1), [44, -140]],
     exfil: { kind: 'helicopter', from: [170, -270], to: [44, -156] },
   },
   heloIn: {
     insert: { kind: 'helicopter', from: [-170, -280], to: [-44, -156] },
     route1: [...[...PATH.hillWest].reverse(), ...street('ridge', -28, 0), ...PATH.yard.filter(([, z]) => z < 0).reverse(), [0, 0]], route2: [[0, 0], ...PATH.yard.filter(([, z]) => z > 0).reverse(), ...street('south', 0, 30), ...PATH.beachEast.slice(0, -1), [44, 144]],
-    exfil: { kind: 'boat', from: [74, 290], to: [44, 159] },
+    exfil: { kind: 'boat', from: [160, 268], to: [44, 159] },
   },
 };
 const segDist = (x, z, [ax, az], [bx, bz]) => {
