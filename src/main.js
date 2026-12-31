@@ -148,18 +148,21 @@ function tested(yes) {
 $('ear-go').onclick = () => { heard = []; tryWay(0); }; $('ear-yes').onclick = () => tested(true); $('ear-no').onclick = () => tested(false);
 const savedPoses = () => { $('save-record').hidden = !store.get('gunship.poses'); $('last-report').hidden = !store.get('gunship.report'); $('last-report').textContent = phone ? 'Share last performance report' : 'Copy last performance report'; };
 
+// Asks the phone for something the game can do without, and goes on when there is no answer within ms. Chrome on Android only answers "turn the
+// screen sideways" once the screen has turned. If it does not turn, the answer comes when the player leaves full screen, so waiting for it is no good.
+const ask = (ms, f) => Promise.race([(async () => f())().catch(() => {}), new Promise((r) => setTimeout(r, ms))]), landscape = () => ask(900, () => screen.orientation?.lock?.('landscape'));
 // ar: true for AR, 'seat' for sitting down, false for the preview on a computer.
 async function begin(what, ar) {
-  const seat = ar === 'seat'; if (ar !== true && matchMedia('(pointer: coarse)').matches) await document.documentElement.requestFullscreen?.().catch(() => {});
+  const seat = ar === 'seat'; if (ar !== true && matchMedia('(pointer: coarse)').matches) await ask(1500, () => document.documentElement.requestFullscreen?.());
   hangar.drop(); g.what = what; g.mode = 'start'; if (audio.on) audio.stop(); audio.carry(Object.values(fitted(pilot.loadout))); audio.start(); show(null); $('ar-note').textContent = '';
   try { await loadModels(); } catch (e) { goHome('home'); $('ar-note').textContent = `The models could not be loaded (${e.message}). Check the connection and try again.`; return; }
   tracker = seat ? new SeatTracker(renderer, scene, camera, () => turned.way) : ar ? inViewer ? new ViewerTracker(renderer, scene, camera, $('app')) : new WebXRTracker(renderer, scene, camera, $('page')) : new DesktopTracker(renderer, scene, camera, $('look'), () => turned.way);
   try { await tracker.start({ onFrame: frame, onPose: ({ tracked }) => { g.tracked = tracked; }, onEnd: () => goHome() }); }
   catch (e) { if (seat) { goHome('sit'); text('sit-note', STILL); return; } goHome('home'); $('ar-note').textContent = `AR could not start (${e?.name ?? 'no reason given'}). Check camera permission${iPhone ? ', then close the viewer and open it again.' : ' and that Google Play Services for AR is up to date.'}`; return; }
-  if (seat) { try { await screen.orientation?.lock?.('landscape'); } catch { /* the game lies down by itself */ } turned.use(true); g.anchored = false; g.area = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), size: { x: SEAT.size, z: SEAT.size }, lift: 0 }; tracker.centre(); return launch(); }
+  if (seat) { await landscape(); turned.use(true); /* where the screen did not turn, the game lies down by itself */ g.anchored = false; g.area = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), size: { x: SEAT.size, z: SEAT.size }, lift: 0 }; tracker.centre(); return launch(); }
   if (ar) turned.use(true); // Android keeps the screen as it was when AR started, so from here on the game turns itself
   // Works in full screen on Android; where it is refused, the turn-sideways prompt takes over.
-  else try { await screen.orientation?.lock?.('landscape'); } catch { /* prompt covers it */ }
+  else await landscape();
   startPlacing();
 }
 $('save-record').onclick = () => {
