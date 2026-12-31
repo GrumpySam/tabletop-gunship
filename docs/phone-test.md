@@ -18,11 +18,12 @@ These need a real phone or real people. Nothing on this page has been done yet.
 7. **Sound.** Pass: voices are understandable over the guns on the phone's speaker.
 8. **Comparisons.** Play a minute of each choice under "Compare design choices" and note your preference.
 9. **The save.** Finish a mission, choose a call sign, then close the browser (on iPhone: the viewer) completely and open the game again. Pass: the call sign is at the top of the mission page. On iPhone, try it again after a few days.
-10. **Backup link.** Send the backup link to another phone and open it there. Pass: the same call sign, missions and loadout names.
+10. **Weapons.** Under Pilot and loadouts, fly one mission with Redline, Cinder and Downpour, and one with Sledge, Fistful and Piper. Pass: each feels clearly different from the standard one, holding Fire to load Fistful is understood from the button, and Piper can be steered onto a moving vehicle. Note whether tanks are a problem without a missile that stops them.
+11. **Backup link.** Send the backup link to another phone and open it there. Pass: the same call sign, missions and loadout names.
 
 Also look for:
 
-- Frame rate when an ATGM goes off during the last stand, with smoke on screen
+- Frame rate when a missile goes off during the last stand, with smoke on screen
 - Whether grain, glow or splatter make soldiers harder to pick out
 - Whether the leapfrogging reads as two teams covering each other
 
@@ -39,4 +40,4 @@ Hand over the phone on the first screen and say only: "Keep the squad alive." Do
 | Fired on the squad by mistake? | | | |
 | Lost sight of enemies behind buildings? Did they move to see? | | | |
 
-Pass: all three place the area, say where the squad is heading, and use the ATGM on armour by the second time.
+Pass: all three place the area, say where the squad is heading, and use the missile on armour by the second time.

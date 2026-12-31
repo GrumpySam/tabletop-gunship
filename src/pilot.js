@@ -1,6 +1,7 @@
 // The pilot page: call sign, record, the three loadouts and the backup link. What a save is and what is allowed in it is in save.js.
 import { make, choice } from './menu.js';
-import { SLOTS, fitted } from './arsenal.js';
+import { SLOTS, fitted, standard, usual, equip, tankers } from './arsenal.js';
+import { TUNING } from './tuning.js';
 import { repair, tidy, flown, won, rookie, pack, unpack, meet, LONGEST } from './save.js';
 const KEY = 'gunship.pilot', SAID_NO = 'gunship.pilot.no';
 // Names to pick with a tap. Typing is awkward in the iPhone viewer, where the keyboard stays upright while the game lies on its side.
@@ -36,11 +37,22 @@ export function pilotPage(box, pilot, on) {
   const call = naming('pilot-call', 'Call sign', s.call, LONGEST.call, CALLS, (v) => { pilot.change((d) => { d.call = v; }); tell(); return v; });
   const first = rookie(s), record = make('p', { textContent: first ? 'No missions finished yet' : `${flown(s)} mission${flown(s) === 1 ? '' : 's'} finished, ${won(s)} won` });
   const loadout = make('div', { className: 'loadout' }), tabs = () => choice('Loadout', Object.fromEntries(pilot.data.loadouts.map((l, i) => [i, l.name])), String(pilot.data.using), (v) => { pilot.change((d) => { d.using = Number(v); }); draw(); });
+  const tip = make('div', { className: 'tip' }), tanks = note('');
+  // A first mission is best flown with the standard weapons. That is advice: nothing is locked.
+  const advise = () => {
+    const now = pilot.loadout, plain = usual(now); tip.hidden = !first; tanks.hidden = tankers(equip(TUNING, now).weapons).length > 0; tanks.textContent = 'Nothing in this loadout stops a tank. Huntsman, Piper and Bodkin do.';
+    tip.replaceChildren(make('p', { textContent: plain ? 'Your first mission? We recommend the standard weapons. They can handle everything in it.' : 'For a first mission we recommend the standard weapons.' }), ...(plain ? [] : [make('button', { textContent: 'Back to the standard weapons', onclick: () => { pilot.change((d) => { Object.assign(d.loadouts[d.using], standard()); }); draw(); } })]));
+  };
+  const arm = (i, k, slot, id) => {
+    const about = make('p', { className: 'note' }), describe = (w) => about.replaceChildren(make('b', { textContent: w.kind }), `. ${w.what}`), names = Object.fromEntries(Object.entries(slot.weapons).map(([v, w]) => [v, w.name])); describe(slot.weapons[id]);
+    return make('div', { className: 'arm' }, make('span', { textContent: slot.label }), choice(slot.label, names, id, (v) => { pilot.change((d) => { d.loadouts[i][k] = v; }); describe(slot.weapons[v]); advise(); tell(); }), about);
+  };
   function draw() {
     const i = pilot.data.using, now = pilot.loadout, flies = fitted(now); let bar = tabs();
     const name = naming('pilot-loadout', 'Name', now.name, LONGEST.loadout, SORTIES, (v) => { v ||= `Loadout ${i + 1}`; pilot.change((d) => { d.loadouts[i].name = v; }); const next = tabs(); bar.replaceWith(next); bar = next; tell(); return v; });
-    loadout.replaceChildren(bar, name, make('ul', {}, ...Object.entries(SLOTS).map(([k, slot]) => { const w = slot.weapons[flies[k]]; return make('li', {}, make('span', { textContent: w.kind }), make('b', { textContent: w.name })); })));
+    loadout.replaceChildren(bar, name, ...Object.entries(SLOTS).map(([k, slot]) => arm(i, k, slot, flies[k]))); advise();
   }
   const share = make('button', { textContent: 'Get the backup link' }); share.onclick = () => on.share(share); draw(); tell();
-  box.replaceChildren(group('Pilot', call, record), group('Loadouts', ...(first ? [make('p', { className: 'tip', textContent: 'Your first mission? We recommend the standard weapons. They can handle everything in it.' })] : []), loadout, note('Each one will hold its own gun, rockets and missile. For now all three fly with the standard weapons.')), group('Backup', kept, make('div', {}, share), ...(on.other ? [make('button', { textContent: `Use the pilot from your link: ${on.other.call || 'no call sign'}`, onclick: on.swap })] : [])));
+  const wide = group('Loadouts', tip, loadout, tanks, note('The loadout you leave selected here is the one you fly with. Two players always fly with the standard weapons.')); wide.classList.add('wide');
+  box.replaceChildren(group('Pilot', call, record), wide, group('Backup', kept, make('div', {}, share), ...(on.other ? [make('button', { textContent: `Use the pilot from your link: ${on.other.call || 'no call sign'}`, onclick: on.swap })] : [])));
 }

@@ -22,6 +22,8 @@ const S0 = (kind) => kind !== 'bush' && kind !== 'fence'; // raises dust when fl
 const DYNAMIC = { squad: 14, hostile: 110 };
 // The pieces a body can break into: which bones, the piece's middle before posing, and the bone that carries it.
 const PIECES = [{ keep: [1, 3, 4], at: [0.03, 1.28, 0], bone: 1 }, { keep: [2], at: [0, 1.68, 0], bone: 2 }, { keep: [5, 6], at: [-0.2, 1.17, 0], bone: 5 }, { keep: [8, 9, 10], at: [0.1, 0.5, 0], bone: 8 }, { keep: [0, 11, 12, 13], at: [-0.06, 0.62, 0], bone: 11 }, { keep: [7], at: [0, 0, 0.1], bone: 7 }].map((p) => ({ ...p, mask: p.keep.reduce((m, b) => m + 2 ** b, 0) })); // most soldiers drawn at once, fallen ones included
+// Weapons whose hits look bigger or smaller than the standard one's in their slot, and how often a direct hit breaks a body apart.
+const SIZE = { g25: 1.25, g30: 1.9, r57: 0.62, r68: 0.92, r70f: 0.75, r80: 0.7, m129: 1.15 }, TEAR = { g25: 0.2, g30: 0.36, r80: 0.6, m179: 0.2, r57: 0.32 };
 const STILL = new Set(['aim', 'kneel', 'prone', 'plant']), NO_GUN = 2 ** 14 - 1 - 2 ** 7, SEATS = [1.95, 1.75, 0.85, 0.65, -1.95, -2.15]; // the rifle is bone 7; places along the boat
 export class Stage {
   constructor(sim, { sizeX, sizeZ, metresPerMetre, options }) {
@@ -281,10 +283,19 @@ export class Stage {
     if (ev.type === 'phase' && ev.phase === 'hold') this.marker = { x: this.sim.transport.x, next: 0 };
     if (ev.type === 'impact') {
       const { x, y, z } = ev;
-      if (ev.weapon === 'cannon') { P.flash(x, y, z, 0.55, 0.05); P.sparks(x, y, z, 2, 9, 0.17, 0.35); if ((this.hits = (this.hits ?? 0) + 1) % 2) { P.smoke(x, y, z, 1, 0.35, 1.3, 0.8, 0.4, 0.72); this.scar(x, y, z, 0.3); } }
+      const big = SIZE[ev.arm] ?? 1;
+      if (ev.weapon === 'cannon') { P.flash(x, y, z, 0.55 * big, 0.05); P.sparks(x, y, z, big > 1.5 ? 5 : 2, 9 * big, 0.17 * Math.min(1.5, big), 0.35); if ((this.hits = (this.hits ?? 0) + 1) % 2 || big > 1.5) { P.smoke(x, y, z, 1, 0.35 * big, 1.3 * big, 0.8, 0.4, 0.72); this.scar(x, y, z, 0.3 * big); } }
+      else if (ev.arm === 'r80') { P.flash(x, y, z, 1.5, 0.07); P.sparks(x, y, z, 16, 34, 0.26, 0.5); P.smoke(x, y, z, 2, 0.6, 3, 1.6, 0.45, 0.7); this.scar(x, y, z, 0.7); } // a dart: sparks and dust, no blast
       else if (ev.weapon === 'atgm') { this.last = { x, z, at: this.time }; this.lamp(x, y + 7, z, 7, 75, 0.75);
-        P.flash(x, y, z, 30, 0.45); P.sparks(x, y, z, 40, 42, 1, 1.6); P.smoke(x, y, z, 7, 11, 25, 2.2, 0.85, 1, 0.45); P.smoke(x, y, z, 10, 13, 32, 6.5, 0.5, 0.85, 0.7); this.scar(x, y, z, 4.5); this.boom = 1;
-      } else { this.lamp(x, y + 3, z, 3.6, 34, 0.3); const s = ev.weapon === 'shell' ? 0.7 : ev.weapon === 'mortar' ? 1.15 : 1; if (ev.weapon === 'mortar') { P.sparks(x, y, z, 16, 30, 0.8, 1.3); P.smoke(x, y, z, 5, 2, 9, 3.4, 0.6, 0.72, 0.25); } this.last = { x, z, at: this.time }; P.flash(x, y, z, 7.5 * s, 0.18); P.sparks(x, y, z, 14, 24, 0.5, 0.9); P.smoke(x, y, z, 3, 2, 7 * s, 2.6, 0.5, 0.9); this.scar(x, y, z, 1.8 * s); }
+        P.flash(x, y, z, 30 * big, 0.45); P.sparks(x, y, z, 40, 42, 1, 1.6); P.smoke(x, y, z, 7, 11, 25, 2.2, 0.85, 1, 0.45); P.smoke(x, y, z, 10, 13, 32, 6.5, 0.5, 0.85, 0.7); this.scar(x, y, z, 4.5); this.boom = 1;
+      } else { this.lamp(x, y + 3, z, 3.6, 34, 0.3); const s = ev.weapon === 'shell' ? 0.7 : ev.weapon === 'mortar' ? 1.15 : big; if (ev.weapon === 'mortar') { P.sparks(x, y, z, 16, 30, 0.8, 1.3); P.smoke(x, y, z, 5, 2, 9, 3.4, 0.6, 0.72, 0.25); } this.last = { x, z, at: this.time }; P.flash(x, y, z, 7.5 * s, 0.18); P.sparks(x, y, z, 14, 24, 0.5, 0.9); P.smoke(x, y, z, 3, 2, 7 * s, 2.6, 0.5, 0.9); this.scar(x, y, z, 1.8 * s); }
+    }
+    // Fire on the ground: a dozen places that burn, over a wide glow. Only the middle one lights up what is around it.
+    if (ev.type === 'ignite') { const y = heightAt(ev.x, ev.z); this.scar(ev.x, y, ev.z, ev.r * 0.9); for (let i = 0; i < 9; i++) { const a = i * 2.4, d = ev.r * 0.85 * Math.sqrt(i / 8), x = ev.x + Math.sin(a) * d, z = ev.z + Math.cos(a) * d; this.fires.push({ x, y: heightAt(x, z) - 0.4, z, until: this.time + ev.life * (1 - 0.18 * i / 8), next: this.time + i * 0.02, dim: i > 0 }); } }
+    // An airburst: a hard flash up high, then the tungsten comes down as bright lines and throws up the ground.
+    if (ev.type === 'burst') { const { x, y, z } = ev; P.flash(x, y - 3, z, 9, 0.16); P.sparks(x, y, z, 18, 30, 0.5, 0.7); P.smoke(x, y - 3, z, 6, 3, 10, 3, 0.5, 0.9); this.lamp(x, y, z, 5, 70, 0.3); }
+    if (ev.type === 'rain') for (const p of ev.points) {
+      const { x, y, z } = p; this.tracers.push({ from: { x: ev.x + (x - ev.x) * 0.25, y: ev.y, z: ev.z + (z - ev.z) * 0.25 }, to: p, age: 0, life: 0.11, side: 'rain' }); P.flash(x, y, z, 0.7, 0.06); if (Math.random() < 0.5) P.smoke(x, y, z, 1, 0.5, 2.6, 1.3, 0.42, 0.72); else P.sparks(x, y, z, 1, 14, 0.2, 0.4); if (Math.random() < 0.3) this.scar(x, y, z, 0.6);
     }
     // A round skips off the ground: sparks thrown forward, and the round itself glowing away at a new angle.
     if (ev.type === 'glance') {
@@ -303,7 +314,7 @@ export class Stage {
       return;
     }
     if (ev.type === 'kill') {
-      const from = ev.at ?? (this.last && this.time - this.last.at < 0.2 && Math.hypot(ev.x - this.last.x, ev.z - this.last.z) < 12 ? this.last : null), heavy = from && ev.weapon !== 'cannon', huge = ev.weapon === 'atgm';
+      const from = ev.at ?? (this.last && this.time - this.last.at < 0.2 && Math.hypot(ev.x - this.last.x, ev.z - this.last.z) < 12 ? this.last : null), W = this.sim.T.weapons[ev.weapon], heavy = from && !W?.bullets, huge = ev.weapon === 'atgm' && !W.bullets;
       let dx = from ? ev.x - from.x : -Math.sin(ev.yaw), dz = from ? ev.z - from.z : -Math.cos(ev.yaw); const gap = Math.hypot(dx, dz); if (gap < 0.2) { const a = Math.random() * 6.3; dx = Math.sin(a); dz = Math.cos(a); } else { dx /= gap; dz /= gap; }
       const c = { kind: ev.kind, x: ev.x, z: ev.z, dx: 0, dz: 0, up: 0, fly: 0, at: this.time, ...(ev.kind !== 'soldier' && { hull: ev.hulk ? ev.yaw : ev.body?.look?.hull ?? ev.yaw }), tip: (Math.random() - 0.5) * 0.3, turn: Math.random() * 6, yaw: ev.yaw + (Math.random() - 0.5) };
       if (ev.kind === 'soldier') {
@@ -316,7 +327,7 @@ export class Stage {
         c.span ??= CLIPS[c.clip].once; this.splash(ev.x, ev.z, dx, dz, from ? (heavy ? 2.6 : 2) : 0.9, from ? (heavy ? 16 : 13) : 4);
       }
       // Direct hits sometimes break the body apart: often from the big weapons, now and then from the autocannon.
-      const broken = c.kind === 'soldier' && ev.weapon && from && Math.random() < ({ atgm: 0.8, rockets: 0.45, cannon: 0.14 }[ev.weapon] ?? 0) * (gap < 2 ? 1.25 : gap < 5 ? 1 : 0.4);
+      const broken = c.kind === 'soldier' && ev.weapon && from && Math.random() < (TEAR[W?.id] ?? { atgm: 0.8, rockets: 0.45, cannon: 0.14 }[ev.weapon] ?? 0) * (gap < 2 ? 1.25 : gap < 5 ? 1 : 0.4);
       if (broken) this.burst(ev.x, ev.z, dx, dz, huge ? 13 : heavy ? 8 : 5); else this.corpses.push(c); if (this.corpses.length > 36) this.corpses.shift();
       if (ev.kind !== 'soldier') { const y = heightAt(ev.x, ev.z); for (let i = 0; i < 9; i++) { const a = Math.random() * 6.3, o = 4 + Math.random() * 9; this.toss(null, ev.x, y + 2.5, ev.z, Math.cos(a) * o, 8 + Math.random() * 12, Math.sin(a) * o, 0.7 + Math.random() * 1.1); } P.flash(ev.x, y + 1, ev.z, 9, 0.3); this.lamp(ev.x, y + 4, ev.z, 4.5, 45, 0.55); P.sparks(ev.x, y + 1, ev.z, 22, 24, 0.5, 1.1); P.smoke(ev.x, y, ev.z, 4, 3, 8, 3.5, 0.55, 0.95); this.fires.push({ x: ev.x, y, z: ev.z, until: this.time + 14, next: 0 }); }
     }
@@ -451,7 +462,7 @@ export class Stage {
     if (S.mate) { const a = this.mate ??= { x: S.mate.x, z: S.mate.z }, e = Math.hypot(S.mate.x - a.x, S.mate.z - a.z) > 60 ? 1 : 1 - Math.exp(-dt * 12); a.x += (S.mate.x - a.x) * e; a.z += (S.mate.z - a.z) * e; if (S.inView(a.x, a.z)) for (let k = 0; k < 4; k++) add('mate', a.x, heightAt(a.x, a.z) + 1, a.z, Math.PI / 4 + k * Math.PI / 2, 4.5); } else this.mate = null;
     // Effects
     let i = 0; const T = P.tracer;
-    for (const t of this.tracers) { t.age += dt; const a = Math.min(1, t.age / t.life), b = Math.min(1, a + 0.2), L = (k) => ({ x: t.from.x + (t.to.x - t.from.x) * k, y: t.from.y + (t.to.y - t.from.y) * k, z: t.from.z + (t.to.z - t.from.z) * k }); if (i < T.cap && S.inView(t.from.x, t.from.z)) this.segment(T, i++, L(a), L(b), t.side === 'armour' ? 0.32 : t.side === 'door' ? 0.17 : 0.09, (t.side === 'squad' || t.side === 'door' ? 0xffffff : 0xb8b8b8)); }
+    for (const t of this.tracers) { t.age += dt; const a = Math.min(1, t.age / t.life), b = Math.min(1, a + 0.2), L = (k) => ({ x: t.from.x + (t.to.x - t.from.x) * k, y: t.from.y + (t.to.y - t.from.y) * k, z: t.from.z + (t.to.z - t.from.z) * k }); if (i < T.cap && S.inView(t.from.x, t.from.z)) this.segment(T, i++, L(a), L(b), t.side === 'armour' ? 0.32 : t.side === 'rain' ? 0.2 : t.side === 'door' ? 0.17 : 0.09, (t.side === 'squad' || t.side === 'door' || t.side === 'rain' ? 0xffffff : 0xb8b8b8)); }
     this.tracers = this.tracers.filter((t) => t.age < t.life);
     this.skips = this.skips.filter((s) => s.age < s.life && S.inView(s.x, s.z));
     for (const s of this.skips) { s.age += dt; s.vy -= 26 * dt; const slow = Math.exp(-0.9 * dt); s.vx *= slow; s.vz *= slow; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; if (s.y < heightAt(s.x, s.z)) s.age = s.life; const t = 0.045, w = 0.22 * (1 - s.age / s.life) + 0.06; if (i < T.cap) this.segment(T, i++, { x: s.x - s.vx * t, y: s.y - s.vy * t, z: s.z - s.vz * t }, s, w, 0xffffff); }
@@ -463,13 +474,13 @@ export class Stage {
     for (const s of S.shots) {
       // Rounds start beside the camera. Scale them by distance so the zoomed sight does not fill with one.
       const gap = (p) => Math.hypot(s.to.x - p.x, s.to.y - p.y, s.to.z - p.z), far = Math.max(0.06, 1 - 0.92 * gap(s.pos) / (gap(s.from) || 1));
-      if (s.weapon !== 'cannon') { q.setFromUnitVectors(fwd, v.set(s.dir?.x ?? 0, s.dir?.y ?? -1, s.dir?.z ?? 0)); if (mi < P.missile.cap) P.missile.setMatrixAt(mi++, m4.compose(v.set(s.pos.x, s.pos.y, s.pos.z), q, s3.setScalar((s.weapon === 'atgm' ? 1.5 : 0.8) * far))); if (Math.random() < (s.weapon === 'atgm' ? 0.7 : 0.35)) this.puffs.add(s.pos.x, s.pos.y, s.pos.z, { r: [0.5 * far, (s.weapon === 'atgm' ? 2.2 : 1.2) * far], life: 0.9, alpha: 0.4, shade: [0.9, 0.55] }); continue; }
-      const len = 7 * far, d = s.dir ?? { x: 0, y: -1, z: 0 };
-      if (i < T.cap) this.segment(T, i++, { x: s.pos.x - d.x * len, y: s.pos.y - d.y * len, z: s.pos.z - d.z * len }, s.pos, 0.36 * far, 0xffffff);
+      if (s.weapon !== 'cannon') { q.setFromUnitVectors(fwd, v.set(s.dir?.x ?? 0, s.dir?.y ?? -1, s.dir?.z ?? 0)); if (mi < P.missile.cap) P.missile.setMatrixAt(mi++, m4.compose(v.set(s.pos.x, s.pos.y, s.pos.z), q, s3.setScalar((s.weapon === 'atgm' ? 1.5 : 0.8) * Math.max(0.6, SIZE[S.T.weapons[s.weapon].id] ?? 1) * far))); if (Math.random() < (s.weapon === 'atgm' ? 0.7 : 0.35)) this.puffs.add(s.pos.x, s.pos.y, s.pos.z, { r: [0.5 * far, (s.weapon === 'atgm' ? 2.2 : 1.2) * far], life: 0.9, alpha: 0.4, shade: [0.9, 0.55] }); if (S.T.weapons[s.weapon].steer) this.puffs.add(s.to.x, s.to.y + 0.8, s.to.z, { r: [0.9, 0.7], life: 0.06, shade: [1, 1] }); continue; }
+      const wide = SIZE[S.T.weapons.cannon.id] ?? 1, len = (6 + wide) * far, d = s.dir ?? { x: 0, y: -1, z: 0 };
+      if (i < T.cap) this.segment(T, i++, { x: s.pos.x - d.x * len, y: s.pos.y - d.y * len, z: s.pos.z - d.z * len }, s.pos, 0.36 * wide ** 0.7 * far, 0xffffff);
     }
     this.puffs.update(dt);
     // The four strongest lights right now: blasts first, then burning wrecks.
-    this.lamps = this.lamps.filter((l) => this.time - l.at < l.life); const lit = this.lamps.map((l) => ({ ...l, now: l.power * (1 - (this.time - l.at) / l.life) ** 1.6 })); for (const b of this.fires) lit.push({ x: b.x, y: b.y + 4, z: b.z, reach: 24, now: 0.75 + 0.2 * Math.sin(this.time * 17 + b.x) + 0.15 * Math.sin(this.time * 29 + b.z) });
+    this.lamps = this.lamps.filter((l) => this.time - l.at < l.life); const lit = this.lamps.map((l) => ({ ...l, now: l.power * (1 - (this.time - l.at) / l.life) ** 1.6 })); for (const b of this.fires) if (!b.dim) lit.push({ x: b.x, y: b.y + 4, z: b.z, reach: 24, now: 0.75 + 0.2 * Math.sin(this.time * 17 + b.x) + 0.15 * Math.sin(this.time * 29 + b.z) });
     lit.sort((a, b) => b.now - a.now); this.clip.uLit.value = lit.length; for (let l = 0; l < LAMPS; l++) { const o = lit[l], u = this.clip.uLamp.value[l]; if (o) { u.set((o.x - S.center.x) / this.k, LIFT + o.y / this.k, (o.z - S.center.z) / this.k, o.now); this.clip.uReach.value[l] = o.reach / this.k; } else u.w = 0; }
     if (this.edgeAt?.x !== S.center.x || this.edgeAt?.z !== S.center.z) { this.edgeAt = { x: S.center.x, z: S.center.z };
     const E = this.edge.geometry.attributes.position, A = E.array, N = this.edgeN; let w = 0;

@@ -12,6 +12,15 @@ export class Gunner {
     this.yaw = Math.PI; this.pitch = -0.8; this.nx = 0; this.ny = 0; this.time = 0; this.target = null; this.settled = 0;
     this.weapon = policy === 'mixed' ? 'cannon' : policy;
   }
+  // The weapon for this kind of target: the strongest one that is loaded and can hurt it.
+  pickFor(sim, type) {
+    const T = sim.T.weapons, W = sim.weapons, up = (k) => T[k].series ? W[k].ammo > 0 : W[k].reload <= 0, can = (k) => T[k].vs[type] > 0;
+    if (type === 'armour') return can('atgm') && (up('atgm') || !can('rockets')) ? 'atgm' : 'rockets';
+    // Enough of them together, and far enough from the squad, for an airburst.
+    const t = this.target, B = T.atgm.burst; if (B && t && up('atgm') && sim.enemies.filter((e) => e.type !== 'armour' && Math.hypot(e.x - t.x, e.z - t.z) < B.radius * 0.8).length >= 3 && !sim.squad.some((m) => m.alive && !m.aboard && Math.hypot(m.x - t.x, m.z - t.z) < B.radius + 3)) return 'atgm';
+    if (type === 'soft') return up('rockets') ? 'rockets' : 'cannon';
+    return W.cannon.locked && up('rockets') ? 'rockets' : 'cannon';
+  }
   choose(sim, o) {
     const value = { armour: 3, soft: 2, soldier: 1 };
     const cx = sim.center.x, cz = sim.center.z;
@@ -21,6 +30,7 @@ export class Gunner {
       const d = Math.hypot(e.x - cx, e.z - cz);
       let s = value[e.type] * 14 - d + (this.side ? this.side * (e.x - cx) * 0.25 : 0) + (e.id === this.target?.id ? 8 : 0);
       if (this.policy !== 'mixed' && sim.T.weapons[this.policy].vs[e.type] === 0) s -= 500;
+      if (this.policy === 'mixed' && !Object.values(sim.T.weapons).some((W) => W.vs[e.type] > 0)) s -= 500; // nothing on board can hurt it
       if (s > score) { score = s; best = e; }
     }
     return best;
@@ -43,16 +53,12 @@ export class Gunner {
         const ey = Math.atan2(Math.sin(wy - this.yaw), Math.cos(wy - this.yaw)), ep = wp - this.pitch, e = Math.hypot(ey, ep);
         const step = Math.min(e, (this.k.slewDeg * Math.PI / 180) * dt, e * dt * 9 + 1e-5);
         if (e > 1e-6) { this.yaw += ey / e * step; this.pitch += ep / e * step; }
-        if (this.policy === 'mixed') {
-          const W = sim.weapons;
-          if (t.type === 'armour') this.weapon = W.atgm.reload <= 0 ? 'atgm' : 'rockets';
-          else if (t.type === 'soft') this.weapon = W.rockets.reload <= 0 ? 'rockets' : 'cannon';
-          else this.weapon = W.cannon.locked && W.rockets.reload <= 0 ? 'rockets' : 'cannon';
-        }
-        const danger = this.weapon !== 'cannon' && sim.squad.some((m) => m.alive && !m.aboard && Math.hypot(m.x - t.x, m.z - t.z) < sim.T.weapons[this.weapon].splash + 1.5);
+        if (this.policy === 'mixed' && !sim.weapons[this.weapon].loaded) this.weapon = this.pickFor(sim, t.type);
+        const danger = this.weapon !== 'cannon' && sim.squad.some((m) => m.alive && !m.aboard && Math.hypot(m.x - t.x, m.z - t.z) < sim.reach(this.weapon) + 1.5);
         const useful = sim.T.weapons[this.weapon].vs[t.type] > 0;
         trigger = useful && !danger && e < 0.035;
         if (this.weapon === 'atgm' && sim.trigger) trigger = false; // release between presses
+        const S = sim.weapons[this.weapon]; if (sim.T.weapons[this.weapon].charge && S.loaded >= Math.min(3, S.ammo)) trigger = false; // three loaded: let go
       }
     }
     // Assumption: seeing the error magnified lets a person correct more of it.

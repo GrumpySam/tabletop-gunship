@@ -1,5 +1,6 @@
 // Stands in for an old phone, to catch code that is too heavy before it reaches one.
-//   node tools/old-phone.mjs [--slow 8] [--level 2] [--dir other/copy] [--port 8120]
+//   node tools/old-phone.mjs [--slow 8] [--level 2] [--dir other/copy] [--port 8120] [--loadout g25,r70f,m179] [--only script]
+// With a loadout it keeps switching between the three weapons and fires them all.
 // Plays the last stand, firing, in a hidden Edge or Chrome made to look like a touch phone. Two measurements:
 //   script    our own code and the browser's drawing calls, with the processor slowed down `slow` times
 //   graphics  the same frames drawn without a graphics card, so every pixel, corner and pass costs time
@@ -23,11 +24,13 @@ async function session(port, flags, work) {
 }
 const lastStand = `await game.begin('mission',false);await wait(500);document.getElementById('place-set').click();await wait(200);document.getElementById('place-set').click();await wait(400);const s=game.sim();game.g.paused=true;for(let n=0;!(s.phase==='hold'&&s.phaseTime>22)&&n<30000;n++){for(const m of s.squad)m.hp=100;s.step(null);if(n%20==0)s.drain();}s.drain();game.g.paused=false;`;
 // Script time: everything the page's main thread does per frame, from the browser's own counters.
+const kit = arg('loadout', ''), fit = kit && `{const[gun,rocket,missile]='${kit}'.split(',');game.pilot.change((d)=>Object.assign(d.loadouts[d.using],{gun,rocket,missile}));}`, mix = kit ? `let n=0;setInterval(()=>{n++;game.g.trigger=n%4!==0;if(n%4===0)game.g.weapon=['cannon','rockets','atgm'][n/4%3];},250);` : '';
 const script = await session(port, [], async (call, run) => {
-  await run(lastStand + `game.g.trigger=true;setInterval(()=>{for(const m of s.squad)m.hp=100;},100);`); await call('Emulation.setCPUThrottlingRate', { rate: slow }); await wait(2500); await call('Performance.enable');
+  await run(fit + lastStand + mix + `game.g.trigger=true;setInterval(()=>{for(const m of s.squad)m.hp=100;},100);`); await call('Emulation.setCPUThrottlingRate', { rate: slow }); await wait(2500); await call('Performance.enable');
   const read = async () => Object.fromEntries((await call('Performance.getMetrics')).result.metrics.map((m) => [m.name, m.value])), count = `return game.renderer.info.render.frame`; const a = await read(), n = await run(`window.n0=0;const tick=()=>{window.n0++;requestAnimationFrame(tick)};tick();return 0`); await wait(7000); const b = await read(), frames = await run('return window.n0');
   return { script: +((b.TaskDuration - a.TaskDuration) * 1000 / frames).toFixed(1), fps: Math.round(frames / (b.Timestamp - a.Timestamp)) };
 });
+if (arg('only', '') === 'script') { console.log(`Old phone stand-in: processor ${slow}x slower. Script, one frame: ${script.script} ms (limit ${TARGET.script}). Loop ran at ${script.fps} fps.`); process.exit(script.script <= TARGET.script ? 0 : 1); }
 const g = await session(port + 1, ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'], (call, run) => run(`const{bench}=await import('/tools/frame-bench.js');let q=null;try{q=(await import('/src/view/quality.js')).LEVELS[${level}]}catch{}return bench(game,{width:1170,height:540,frames:8,level:q})`));
 if (Math.min(g.cannon.tris, g.atgm.tris) < 10000) { console.log('BROKEN: the village was not drawn, so the graphics numbers mean nothing.', JSON.stringify(g)); process.exit(2); }
 const rows = [['Script, one frame', script.script, TARGET.script, 'ms'], ['Graphics, autocannon view', g.cannon.total, TARGET.graphics, 'ms'], ['Graphics, ATGM view', g.atgm.total, TARGET.graphics, 'ms'], ['Most draws', Math.max(g.cannon.calls, g.atgm.calls), TARGET.calls, ''], ['Most triangles', Math.max(g.cannon.tris, g.atgm.tris), TARGET.tris, '']];

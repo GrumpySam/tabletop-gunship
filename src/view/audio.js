@@ -4,6 +4,7 @@ import { POINTS } from '../compass.js';
 // a phone's small speaker can play. The loudness makes all takes of a sound match, so a sound's place in the mix is decided here and by the volumes in event(), not by how a file was recorded.
 const SOUND = { cannon: [3, 2.2, -13], rocket: [3, 5, -12.5], blast: [4, 2.6, -10.5], 'big-blast': [3, 2.8, -5.5], wreck: [4, 2.2, -9], rifle: [2, 2, -12.5], mg: [1, 2.4, -14], tank: [2, 2.6, -12], launch: [2, 3, -11], ric: [3, 1.4, -12.5], dirt: [2, 1.8, -15.5], clang: [3, 1.4, -14.5],
   missile: [0, 2.4, -9], breakdown: [0, 1.8, -9], shout: [3, 0, -14], mortar: [0, 0, -14], rotor: [0, 0, -17] }, VOICE = -15;
+const PITCH = { r57: 1.3, r68: 1.08, r70f: 0.9, r80: 1.35, m129: 0.92, m179: 0.85 }; // against the standard weapon of the same slot
 const TAKES = Object.fromEntries(Object.entries(SOUND).filter(([, [n]]) => n).map(([k, [n]]) => [k, n]));
 // Makes the most of one recording: silence at the front is skipped, the level is evened out, and the top is rounded off instead of clipped.
 export function shape(b, drive) {
@@ -119,10 +120,11 @@ export class Audio {
   // A blow to the chest: a deep note that falls away.
   thump(vol, high = 130, low = 38, len = 0.4) { if (!this.ctx) return; const c = this.ctx, t = c.currentTime, o = c.createOscillator(), g = c.createGain(); o.frequency.setValueAtTime(high, t); o.frequency.exponentialRampToValueAtTime(low, t + len * 0.7); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(this.deep); o.start(t); o.stop(t + len); }
   // The autocannon. Shots are placed on an even beat by the sound clock, because frames are not evenly spaced. When the gun stops, its echo rolls away over the hills.
-  gun() {
-    const n = this.turn = ((this.turn ?? 0) + 1) % TAKES.cannon, b = this.clips?.[`cannon-${n + 1}`]; if (!b) return false; const c = this.ctx, now = c.currentTime, beat = 0.05, next = (this.gunAt ?? -9) + beat, t = next > now - 0.04 && next < now + 0.09 ? Math.max(next, now) : now + 0.012;
-    this.gunAt = t; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = 0.94 + Math.random() * 0.05; g.gain.setValueAtTime(0.44, t); g.gain.exponentialRampToValueAtTime(0.02, t + 0.24); s.connect(g).connect(this.sfx); s.start(t, b.from ?? 0); s.stop(t + 0.25);
-    clearTimeout(this.echo); this.echo = setTimeout(() => { if (this.on) { this.clip('cannon', 0.34, -0.5, 0.52); this.clip('blast', 0.1, 0.5, 0.6); } }, 130); return true;
+  // every: seconds between shots. A bigger gun fires slower, deeper and with a longer tail.
+  gun(every = 0.05, arm = 'g20') {
+    const [rate, loud, tail] = { g25: [1.02, 0.46, 0.24], g30: [0.7, 0.66, 0.38] }[arm] ?? [0.94, 0.44, 0.24], n = this.turn = ((this.turn ?? 0) + 1) % TAKES.cannon, b = this.clips?.[`cannon-${n + 1}`]; if (!b) return false; const c = this.ctx, now = c.currentTime, beat = every, next = (this.gunAt ?? -9) + beat, t = next > now - 0.04 && next < now + 0.09 ? Math.max(next, now) : now + 0.012;
+    this.gunAt = t; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = rate + Math.random() * 0.05; g.gain.setValueAtTime(loud, t); g.gain.exponentialRampToValueAtTime(0.02, t + tail); s.connect(g).connect(this.sfx); s.start(t, b.from ?? 0); s.stop(t + tail + 0.01); if (arm === 'g30') this.thump(0.34, 120, 48, 0.11);
+    clearTimeout(this.echo); this.echo = setTimeout(() => { if (this.on) { this.clip('cannon', 0.34, -0.5, 0.52 * Math.min(1, rate + 0.06)); this.clip('blast', 0.1, 0.5, 0.6); } }, every * 1000 + 80); return true;
   }
   // One voice at a time, and a line is never cut off. Lines wait their turn, the most important first; one that has waited too long is no longer true and is dropped.
   // Chatter (rank 1) does not wait. then: clips that belong to the line and follow it, such as a direction.
@@ -153,15 +155,23 @@ export class Audio {
     if (e.type === 'lob' && e.kind === 'launcher') { this.burst(520, 0.14, 0.35, pan); this.thump(0.3, 210, 90, 0.12); }
     if (e.type === 'smoke') { this.burst(900, 0.12, 0.3, pan); this.burst(5200, 2.4, 0.2, pan); } // a pop, then the hiss
     if (e.type === 'crush' && this.gate('cr', 120)) this.burst(e.kind === 'fence' || e.kind === 'bush' ? 1500 : 480, 0.35, e.kind === 'fence' ? 0.18 : 0.4, pan);
-    if (e.type === 'fire' && e.weapon === 'cannon' && this.gun()) return;
-    if (e.type === 'fire' && e.weapon !== 'cannon') { this.thump(e.weapon === 'atgm' ? 0.9 : 0.7, 150, 42, 0.35); this.clip('launch', 0.6, 0, e.weapon === 'atgm' ? 0.62 : 0.78); } // the bang of leaving the tube, then the motor
-    if (e.type === 'fire' && !this.clip({ cannon: 'cannon', rockets: 'rocket', atgm: 'missile' }[e.weapon], 0.6, 0, e.weapon === 'atgm' ? 0.78 : 0.95)) e.weapon === 'cannon' ? this.burst(1300, 0.12, 0.5) : e.weapon === 'rockets' ? this.burst(3400, 0.4, 0.4) : this.burst(1700, 0.8, 0.55);
+    if (e.type === 'fire' && e.weapon === 'cannon' && this.gun(e.every, e.arm)) return;
+    if (e.type === 'fire' && e.weapon === 'rockets' && !this.gate('salvo', 45)) return; // several at once make one sound
+    const pitch = PITCH[e.arm] ?? 1, soft = e.arm === 'r57' ? 0.6 : 1;
+    if (e.type === 'loaded') { this.tone(300 + e.n * 90, 0.05, 0.22); this.clip('clang', 0.14, 0, 1.5); return; }
+    if (e.type === 'fire' && e.weapon !== 'cannon') { this.thump((e.weapon === 'atgm' ? 0.9 : 0.7) * soft, 150 * pitch, 42, 0.35); this.clip('launch', 0.6 * soft, 0, (e.weapon === 'atgm' ? 0.62 : 0.78) * pitch); } // the bang of leaving the tube, then the motor
+    if (e.type === 'fire' && !this.clip({ cannon: 'cannon', rockets: 'rocket', atgm: 'missile' }[e.weapon], 0.6 * soft, 0, (e.weapon === 'atgm' ? 0.78 : 0.95) * pitch)) e.weapon === 'cannon' ? this.burst(1300, 0.12, 0.5) : e.weapon === 'rockets' ? this.burst(3400, 0.4, 0.4) : this.burst(1700, 0.8, 0.55);
     // Impacts are heard a beat after they are seen, as they would be from altitude.
     if (e.type === 'impact' && e.weapon === 'cannon' && this.gate('ci', 85) && !this.clip('dirt', 0.26, pan, 0.9)) this.burst(700, 0.16, 0.3, pan);
     if (e.type === 'clang' && this.gate('cl', 65)) this.clip('clang', 0.4, pan, 0.9);
     if (e.type === 'glance' && this.gate('ric', 160)) this.clip('ric', 0.18, pan, 0.85 + Math.random() * 0.3); // they ring for a second and pile up, so they are kept well under the gun
     if (e.type === 'broke') { this.clip('breakdown', 0.8, pan, 0.92); this.clip('clang', 0.6, pan, 0.7); this.thump(0.5); }
-    if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { const big = e.weapon === 'atgm'; this.thump(big ? 1 : 0.7, big ? 110 : 140, big ? 30 : 42, big ? 0.8 : 0.45); if (this.clip(big ? 'big-blast' : 'blast', big ? 1 : 0.75, pan, e.weapon === 'shell' ? 1.1 : e.weapon === 'mortar' ? 0.82 : 0.95)) return; this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
+    if (e.type === 'impact' && e.arm === 'r80') { this.clip('clang', 0.5, pan, 0.6); this.clip('dirt', 0.6, pan, 0.8); this.thump(0.5, 160, 60, 0.2); return; } // a dart does not explode
+    if (e.type === 'burst') { this.thump(0.8, 130, 40, 0.5); this.clip('blast', 0.8, pan, 1.3); setTimeout(() => { if (this.on) this.burst(3800, 0.9, 0.42, pan); }, 110); return; } // the crack up high, then the rush of what comes down
+    if (e.type === 'rain') { if (this.gate('rain', 45)) this.clip('dirt', 0.42, pan, 1.05); if (this.gate('rain2', 140)) this.clip('ric', 0.12, pan, 1.1); return; }
+    if (e.type === 'ignite') { this.burst(1100, 1.1, 0.5, pan); const until = performance.now() + e.life * 850, crackle = () => { if (!this.on || performance.now() > until) return; this.burst(500 + Math.random() * 900, 0.12 + Math.random() * 0.25, 0.1 + Math.random() * 0.08, pan); setTimeout(crackle, 90 + Math.random() * 160); }; setTimeout(crackle, 500); return; }
+    if (e.type === 'impact' && e.weapon === 'rockets' && !this.gate('hits', 45)) return;
+    if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { const big = e.weapon === 'atgm'; this.thump(big ? 1 : 0.7, big ? 110 : 140, big ? 30 : 42, big ? 0.8 : 0.45); if (this.clip(big ? 'big-blast' : 'blast', big ? 1 : 0.75 * soft, pan, (e.weapon === 'shell' ? 1.1 : e.weapon === 'mortar' ? 0.82 : 0.95) * pitch)) return; this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
     if (e.type === 'tracer' && e.gun === 'mini') { if (this.gate('mini', 62) && !this.clip('mg', 0.23, pan, 1.2)) this.burst(2600, 0.04, 0.08, pan); }
     else if (e.type === 'tracer' && e.side === 'armour') { this.clip('tank', 0.7, pan, 0.9); this.thump(0.5); }
     else if (e.type === 'tracer' && this.gate('tr' + (e.gun ?? e.side === 'squad'), e.gun === 'saw' ? 95 : 170) && !this.clip(e.gun === 'saw' || e.side === 'soft' ? 'mg' : 'rifle', e.gun === 'saw' ? 0.3 : e.side === 'soft' ? 0.34 : e.side === 'squad' ? 0.24 : 0.17, pan, e.side === 'soft' ? 0.72 : e.side === 'soldier' ? 0.86 : 1)) this.burst(3200, 0.04, 0.06, pan);

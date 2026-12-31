@@ -44,9 +44,19 @@ Tap **Start** and hold the phone sideways. A short room scan comes first, which 
 
 | Weapon | Zoom | Use it on | Cost |
 |---|---|---|---|
-| Autocannon | 3.6× | Infantry and cars | Overheats. Does nothing to armour |
-| Rockets | 2.8× | Vehicles and groups | One rocket, then a 1.25 second reload |
-| ATGM | 2× | Armour | One shot, 5.5 second reload. Fire and forget: it flies to where you aimed |
+| Gun: **Drumfire**, 20 mm | 3.6× | Soldiers and cars | 20 rounds a second, overheats after 16 seconds. Does nothing to tanks |
+| Redline, 25 mm | 3.6× | Soldiers | As fast, one hit stops a soldier, overheats twice as quickly |
+| Sledge, 30 mm | 3.6× | Soldiers and cars | Half as fast, heavier rounds with a wider hit, overheats quickly |
+| Rockets: **Brawler**, 70 mm | 2.8× | Vehicles and groups | One rocket, then a 1.25 second reload |
+| Cinder, 70 mm fire | 2.8× | Closing off a way in | The ground burns for 7 seconds. Soldiers go round it, drivers stop and wait |
+| Wolfpack, 57 mm | 2.8× | Several small targets | Hold for up to seven in a row. They reload one by one |
+| Fistful, 68 mm | 2.8× | Groups | Hold to load up to five, let go to fire them together over 3 to 4 times the area |
+| Bodkin, 80 mm sabot | 2.8× | Single vehicles, tanks | No blast, so it has to hit. Seven stop a tank. Reloads twice as fast |
+| Missile: **Huntsman**, 114 mm | 2× | Tanks | One shot, 5.5 second reload. Fire and forget: it flies to where you aimed |
+| Piper, 129 mm laser | 2× | Moving tanks | Follows the crosshair until it lands. Wider blast |
+| Downpour, 179 mm airburst | 1.8× | Everything but tanks | Bursts high up and rains 100 tungsten rounds over a circle 36 metres across. 9 second reload |
+
+You carry one of each kind. The ones in bold are the standard weapons. The numbers are in `src/tuning.js`, the names in `src/arsenal.js`.
 
 Ticks on the weapon button show which weapons are ready. The zoom eases out when the battlefield is raised or larger, so it does not feel too close; **Gunsight zoom** in the settings makes it wider or closer. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
 
@@ -54,9 +64,9 @@ Enemy vehicles are called out by compass direction, by voice and on the dial at 
 
 Grain and root crops grow in the fields. Vehicles flatten them and leave tracks, and soldiers leave fainter trails. Anyone standing in a crop is harder for soldiers to hit, more so in tall grain or when crouching. It makes no difference to your own weapons.
 
-The autocannon stops a car first: it rolls to a halt, steams, and its crew may climb out. Keep firing and it explodes; stop, and it cools down again. A rocket destroys it outright. Autocannon rounds that meet the ground at a shallow angle can skip off it.
+The gun stops a car first: it rolls to a halt, steams, and its crew may climb out. Keep firing and it explodes; stop, and it cools down again. A rocket destroys it outright. Rounds that meet the ground at a shallow angle can skip off it.
 
-Rockets and missiles lean slightly towards an enemy close to where you aimed, to make up for hand shake. The autocannon fires 20 rounds a second and barely does.
+Rockets and missiles lean slightly towards an enemy close to where you aimed, to make up for hand shake. The guns barely do. Piper does not at all: it follows your aim.
 
 On the way in the squad leader explains why they are there and how the mission will go. The radar has to stay whole until they have the part, so there is a warning if you fire at it. After that their charge destroys it, or you can do it yourself.
 
@@ -74,7 +84,9 @@ Nothing marks where enemies will come from. Buildings block sight and gunfire fo
 
 ## Pilot and loadouts
 
-**Pilot and loadouts** on the start page, or the button at the top of the mission page, has the call sign, the missions finished and three loadouts to name. Everything is open from the first game. Until the first mission is finished, the game recommends the standard weapons. All three loadouts fly with those for now; the other weapons and the hangar are planned in [docs/plan-hangar.md](docs/plan-hangar.md).
+**Pilot and loadouts** on the start page, or the button at the top of the mission page, has the call sign, the missions finished and three loadouts to name. Everything is open from the first game. Each loadout holds a gun, a rocket and a missile, and the one left selected is the one that flies. Until the first mission is finished, the game recommends the standard weapons, with one button back to them. The page also says when nothing in a loadout can stop a tank. Two players always fly with the standard weapons. The hangar, where the weapons will be picked from the floor in front of the helicopter, is planned in [docs/plan-hangar.md](docs/plan-hangar.md).
+
+`node tools/loadouts.mjs 40` flies whole missions with twelve different loadouts and compares the results.
 
 It is saved on the phone, without an account. Quitting a mission halfway does not count as finishing it. Clearing the browser's data deletes the save. On iPhone it is kept inside the AR viewer, and Apple deletes that after a while without use.
 
@@ -158,7 +170,7 @@ Three.js is included in `vendor/` under its MIT licence.
 
 ## Speed on phones
 
-`node tools/old-phone.mjs` stands in for an old phone. It plays the last stand in a hidden Chrome or Edge with the processor slowed down and no graphics card, and compares the cost of a frame with fixed limits. It cannot copy a real graphics chip, heat, or AR's camera and tracking, so reports from real phones still matter.
+`node tools/old-phone.mjs` stands in for an old phone. It plays the last stand in a hidden Chrome or Edge with the processor slowed down and no graphics card, and compares the cost of a frame with fixed limits. Add `--loadout g25,r70f,m179` to have it fire those three weapons instead. It cannot copy a real graphics chip, heat, or AR's camera and tracking, so reports from real phones still matter.
 
 ## Drawing in AR
 

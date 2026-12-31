@@ -1,5 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
-import { repair, finished, flown, won, rookie, pack, unpack, meet, tidy, LONGEST, LOADOUTS } from '../src/save.js'; import { SLOTS, standard, fitted } from '../src/arsenal.js';
+import { repair, finished, flown, won, rookie, pack, unpack, meet, tidy, LONGEST, LOADOUTS } from '../src/save.js'; import { SLOTS, standard, fitted, usual } from '../src/arsenal.js';
 const pilot = (more = {}) => { const s = repair({ id: 'abcd1234', changed: 1000, call: 'Viper', using: 1, loadouts: [{ name: 'Radar raid', gun: 'g30', rocket: 'r57', missile: 'm129' }], ...more }); finished(s, 'boatIn', true); finished(s, 'heloIn', false); return s; };
 test('a new player starts with nothing finished, the first of three standard loadouts chosen', () => {
   const s = repair(null); assert.equal(flown(s), 0); assert.equal(rookie(s), true); assert.equal(s.using, 0); assert.equal(s.call, ''); assert.equal(s.loadouts.length, LOADOUTS); assert.deepEqual(s.loadouts[2], { name: 'Loadout 3', ...standard() }); assert.notEqual(repair(null).id, s.id);
@@ -24,6 +24,6 @@ test('a link never replaces newer progress without asking', () => {
   const mine = pilot(), other = pilot({ id: 'zzzz9999' }); assert.equal(meet(repair(null), mine), 'take'); assert.equal(meet(repair({ changed: 5 }), mine), 'ask', 'somebody chose a loadout here, but has not flown yet'); assert.equal(meet(mine, other), 'ask'); assert.equal(meet(mine, structuredClone(mine)), 'keep');
   assert.equal(meet(pilot({ changed: 2000 }), mine), 'keep', 'an older copy of the same player'); assert.equal(meet(mine, pilot({ changed: 2000 })), 'ask');
 });
-test('weapons that are not built yet stay in the save, and the standard one flies', () => {
-  const s = pilot(); assert.equal(s.loadouts[0].gun, 'g30'); assert.deepEqual(Object.keys(fitted(s.loadouts[0])), Object.keys(SLOTS)); for (const [k, id] of Object.entries(fitted(s.loadouts[0]))) assert.ok(SLOTS[k].weapons[id].ready, id); assert.deepEqual(fitted(null), standard());
+test('what is in the loadout is what flies, and anything unknown becomes the standard weapon', () => {
+  const s = pilot(); assert.equal(fitted(s.loadouts[0]).gun, 'g30'); assert.deepEqual(Object.keys(fitted(s.loadouts[0])), Object.keys(SLOTS)); assert.deepEqual(fitted(null), standard()); assert.deepEqual(fitted({ gun: 'constructor', rocket: 'r99', missile: 7 }), standard()); assert.ok(usual(standard()) && !usual(s.loadouts[0]));
 });

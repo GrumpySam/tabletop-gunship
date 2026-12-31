@@ -33,19 +33,40 @@ export const TUNING = {
                hulk: { hp: 110, cools: 70, crew: [0, 2] } },
     armour:  { hp: 600, speed: 6,   range: 105, damage: 34,  interval: 3.4,  accuracy: 0.55, radius: 2.5, height: 2.6, splash: 3 },
   },
+  // The standard weapon of each slot: cannon is the gun, rockets the rocket, atgm the missile. What the others change is in `arms` below.
+  // vs: how much of the damage counts. light is for a light armoured vehicle that is not in the game yet, taken to have 240 health.
+  // bullets: no blast, so a car breaks down before it blows up. kick: how hard it shakes the view.
   weapons: {
     // Hold to fire. Overheats.
-    cannon:  { label: 'Autocannon', role: 'Infantry', zoom: 3.6, interval: 0.05, damage: 17, splash: 0.7, spread: 0.8, assist: 0.35, speed: 880, realSpeed: 880,
-               heatPerShot: 0.015, cool: 0.24, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, soft: 0.2, armour: 0 },
+    cannon:  { id: 'g20', label: 'Drumfire', bullets: true, kick: 0.9, zoom: 3.6, interval: 0.05, damage: 17, splash: 0.7, spread: 0.8, assist: 0.35, speed: 880, realSpeed: 880,
+               heatPerShot: 0.015, cool: 0.24, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, soft: 0.2, light: 0, armour: 0 },
                // Rounds glance off open ground at a shallow angle: never above `from` degrees, up to `chance` of them at `to` and below.
                ricochet: { from: 50, to: 25, chance: 0.8, speed: [90, 180] } },
     // homing: rounds drift towards an enemy within `radius` metres of where they were aimed, at `rate` metres a second.
     // One rocket, then a reload.
-    rockets: { label: 'Rockets', role: 'Vehicles', zoom: 2.8, interval: 0.13, damage: 62, splash: 7.5, spread: 3, speed: 420, realSpeed: 700,
-               mag: 1, reload: 1.25, motor: 0.8, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, soft: 1, armour: 0.2 } },
+    rockets: { id: 'r70', label: 'Brawler', kick: 4, zoom: 2.8, interval: 0.13, damage: 62, splash: 7.5, spread: 3, speed: 420, realSpeed: 700,
+               mag: 1, reload: 1.25, motor: 0.8, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, soft: 1, light: 0.65, armour: 0.2 } },
     // Fire and forget: it flies to where the crosshair was. One per press.
-    atgm:    { label: 'ATGM', role: 'Armour', zoom: 2, interval: 0.5, damage: 800, splash: 7, spread: 0, speed: 340, realSpeed: 445,
-               mag: 1, reload: 5.5, motor: 0.6, single: true, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, soft: 1, armour: 1 } },
+    atgm:    { id: 'm114', label: 'Huntsman', kick: 7, zoom: 2, interval: 0.5, damage: 800, splash: 7, spread: 0, speed: 340, realSpeed: 445,
+               mag: 1, reload: 5.5, motor: 0.6, single: true, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, soft: 1, light: 1, armour: 1 } },
+  },
+  arms: {
+    // As fast as the 20 mm and one hit for a soldier, but it overheats in half the time. A fifth more heat a shot is enough for that, because it cools all along.
+    g25: { damage: 30, heatPerShot: 0.018, kick: 1.1, vs: { soldier: 1, soft: 0.2, light: 0.05, armour: 0 } },
+    // Half as fast, with a wider hit.
+    g30: { damage: 55, interval: 0.1, heatPerShot: 0.0385, splash: 1.4, speed: 800, realSpeed: 800, kick: 2.2, vs: { soldier: 1, soft: 0.2, light: 0.25, armour: 0 } },
+    // fire: burns where it lands. damage: a second, for whoever is in it.
+    r70f: { damage: 50, splash: 6.5, reload: 1.6, kick: 3.5, vs: { soldier: 1, soft: 1, light: 0, armour: 0 }, fire: { radius: 6.5, life: 7, damage: { soldier: 16, soft: 14 }, dare: [2, 4] } }, // dare: seconds a driver waits in front of it
+    // series: loads one rocket at a time, and can fire whatever is in.
+    r57: { damage: 32, splash: 4.5, mag: 7, series: true, reload: 0.5, interval: 0.14, speed: 460, realSpeed: 740, kick: 2, vs: { soldier: 1, soft: 0.7, light: 0.12, armour: 0 }, homing: { radius: 7, rate: 10, vehiclesFirst: true } },
+    // charge: seconds of holding Fire for each further rocket. Letting go fires them together, spread over a ring of `fan` metres.
+    r68: { damage: 52, splash: 7, spread: 1, mag: 5, series: true, reload: 0.9, charge: 0.25, fan: 7.5, kick: 2.5, vs: { soldier: 1, soft: 1, light: 0.4, armour: 0 }, homing: { radius: 4, rate: 8, vehiclesFirst: true } },
+    // A dart: no blast, so it has to hit.
+    r80: { damage: 110, bullets: true, splash: 0.9, spread: 0.4, reload: 0.63, assist: 0.6, speed: 620, realSpeed: 1100, kick: 3.5, vs: { soldier: 1, soft: 1, light: 1.1, armour: 0.85 }, homing: { radius: 3.5, rate: 8, vehiclesFirst: true } },
+    // steer: it chases the crosshair until it lands, this many metres a second along the ground. Slower, so that there is time to move it.
+    m129: { damage: 900, splash: 8.5, speed: 220, realSpeed: 240, steer: 110, homing: { radius: 0, rate: 0 } },
+    // burst: goes off `up` metres above the crosshair, and after `fall` seconds the rounds land over `time` seconds. Damage and splash are for one round.
+    m179: { damage: 34, bullets: true, splash: 1.5, zoom: 1.8, reload: 9, homing: { radius: 0, rate: 0 }, vs: { soldier: 1, soft: 0.5, light: 0.1, armour: 0 }, burst: { up: 38, rounds: 100, radius: 18, fall: 0.12, time: 0.5 } },
   },
   // The director watches the fight and decides when, how many and what to send. Threat is counted in points.
   director: {
