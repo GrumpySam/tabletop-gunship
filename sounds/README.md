@@ -15,6 +15,8 @@ Each of the eleven weapons has its own sound when it fires, and where it matters
 | Bodkin | `dart`, `pierce` going through armour |
 | Piper, Downpour | `laser`, `heavy`, then `airburst` and `hail` |
 
+Motorbikes: `bike` is one engine loop for all of them, louder as the nearest gets closer and higher as it goes faster. `crash` is one going down.
+
 On board, `src/view/cues.js` watches the weapons and `Audio.cue()` plays what the crew would hear:
 
 | When | Sound |

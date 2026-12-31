@@ -2,6 +2,7 @@
 import { makeRng } from './rng.js';
 import { coastAt, makeLevel, toLocal, toWorld, LAND, OBJECTIVE, TRANSPORTS, MAP, PEAK, heightAt, flowField, downhill, canSee, isBlocked, cellOf, cellCentre, footprint, touching, strength, COMPOUND } from './level.js';
 import { Aimer } from './aim.js';
+import { isCar, heads, pack, sendBikes, arrive, ride, crash, knockOver } from './bikes.js';
 
 export const DT = 1 / 60;
 // On the move the squad drifts between these loose shapes: a staggered file, a ragged wedge, two groups of three. [across, ahead] in metres.
@@ -37,6 +38,7 @@ export class Sim {
     this.bound = null; this.aimer = new Aimer(options.aim, tuning);
     this.time = 0; this.phase = 'insert'; this.phaseTime = 0; this.nextId = 1;
     this.enemies = []; this.hulks = []; this.lobs = []; this.smokes = []; this.smokeAt = tuning.mission.insert + 6; this.fragAt = 0; this.pending = []; this.rpgs = []; this.rpgLeft = tuning.squad.rpg.rounds; this.shots = []; this.fires = []; this.events = []; // hulks: cars that have broken down
+    this.convoy = []; this.parked = []; this.spilled = []; this.bikesAt = -99; // motorbikes about to come, ones left standing, and riders just thrown off
     this.taken = this.detonated = false; this.freed = []; this.trail = []; this.slots = []; // the part from the radar, or the prisoners are out; the prisoners; where the squad has walked; places to hold
     this.heading = 0; this.leg = 1; this.progress = 0; this.outcome = null;
     this.nextWave = this.rng.range(...tuning.director.first); this.lastAngle = this.rng.range(0, Math.PI * 2); this.contact = false;
@@ -51,7 +53,7 @@ export class Sim {
     }));
     this.weapons = {};
     for (const k in tuning.weapons) this.weapons[k] = { cool: 0, heat: 0, locked: false, ammo: tuning.weapons[k].mag ?? Infinity, reload: 0, loaded: 0, charge: 0 };
-    this.stats = { shots: { cannon: 0, rockets: 0, atgm: 0 }, hits: { cannon: 0, rockets: 0, atgm: 0 }, kills: { soldier: 0, soft: 0, armour: 0 }, playerKills: 0, mateKills: 0, friendlyHits: 0 };
+    this.stats = { shots: { cannon: 0, rockets: 0, atgm: 0 }, hits: { cannon: 0, rockets: 0, atgm: 0 }, kills: { soldier: 0, soft: 0, armour: 0, bike: 0 }, playerKills: 0, mateKills: 0, friendlyHits: 0 };
   }
   // How many gunships are supporting the squad: 1 or 2. It can change during a mission.
   setCrew(n) { this.crew = n; this.T = n > 1 ? this.both ??= paired(this.plain) : this.plain; }
@@ -89,7 +91,7 @@ export class Sim {
   step(input) {
     if (this.outcome) return;
     const dt = DT;
-    this.time += dt; this.phaseTime += dt;
+    this.time += dt; this.phaseTime += dt; if (this.spilled.length) { this.enemies.push(...this.spilled); this.spilled = []; }
     this.mission(dt);
     this.moveSquad(dt); this.movePrisoners(dt);
     this.navigate();
@@ -113,7 +115,7 @@ export class Sim {
     const c = this.phase === 'insert' ? { x: this.level.route1[0][0], z: this.level.route1[0][1] } : this.center;
     flowField(this.level, c.x, c.z, this.flow); this.toMap = ['soft', 'armour'].filter((type) => this.enemies.some((e) => e.type === type));
     for (const e of this.enemies) e.sees = e.rim ? this.overlooks(e.x, e.z, this.center.x, this.center.z) : canSee(this.level, e.x, e.z, this.center.x, this.center.z);
-    for (const e of this.enemies) if (e.type !== 'soldier' && e.spotAt === undefined && e.sees && this.inView(e.x, e.z)) e.spotAt = this.time;
+    for (const e of this.enemies) if (isCar(e) && e.spotAt === undefined && e.sees && this.inView(e.x, e.z)) e.spotAt = this.time;
   }
   // Where each kind of enemy can go.
   grid(type) { return type === 'soft' ? this.level.car : type === 'armour' ? this.level.tank : this.level.block; }
@@ -369,7 +371,7 @@ export class Sim {
   fireRpg(m) {
     const G = this.T.squad.rpg; let target = null, best = -Infinity; if (this.rpgLeft <= 0) return;
     for (const e of this.enemies) {
-      if (e.type === 'soldier' || !e.sees || !this.inView(e.x, e.z) || !(this.time - e.spotAt >= G.wait)) continue;
+      if (!isCar(e) || !e.sees || !this.inView(e.x, e.z) || !(this.time - e.spotAt >= G.wait)) continue;
       const r = Math.hypot(e.x - m.x, e.z - m.z), claimed = this.rpgs.some((p) => p.target === e);
       if (r > G.range || r < 9 || (claimed && e.type === 'soft')) continue;
       const v = (e.type === 'armour' ? 20 : 0) - r; if (v > best) { best = v; target = e; }
@@ -390,6 +392,7 @@ export class Sim {
   }
   // People on their way out of a doorway or a broken-down car.
   arrivals() {
+    arrive(this);
     if (!this.pending.length) return; for (const p of this.pending) if (p.at <= this.time) this.place('soldier', p.car?.x ?? p.x, p.car?.z ?? p.z, p.car ? 3 : 1.2, p.as);
     this.pending = this.pending.filter((p) => p.at > this.time);
   }
@@ -404,16 +407,16 @@ export class Sim {
     this.lastAlive = alive;
     if (this.mood === 'ease') { if (this.time < this.easeUntil) return; this.mood = 'build'; this.pain = 0; this.builtFrom = this.time - D.rampTime * 0.4; }
     if (this.nextWave > 0) return;
-    const there = this.enemies.filter((e) => !e.guard || e.seen), count = there.length + this.pending.length, threat = there.reduce((n, e) => n + D.cost[e.type], this.pending.length * D.cost.soldier); // guards count once the squad gets to them
+    const there = this.enemies.filter((e) => !e.guard || e.seen), count = heads(there) + this.pending.length + this.convoy.length * 2, threat = there.reduce((n, e) => n + D.cost[e.type], this.pending.length * D.cost.soldier + this.convoy.length * D.cost.bike); // guards count once the squad gets to them
     const ramp = clamp01((this.time - this.builtFrom) / D.rampTime), want = (D.threat[0] + (D.threat[1] - D.threat[0]) * ramp * health) * k, room = want - threat;
     if (room < D.group[0] || count >= D.maxAlive) { this.nextWave = 0.5; return; }
     const R = D.surround; if (health > 0.55 && this.time > R.after && this.time - (this.ringAt ?? -99) > R.gap / mix.surround && room >= R.groups * R.men[0] && count + R.groups * R.men[1] <= D.maxAlive && this.rng.next() < R.chance * mix.surround) { this.ringAt = this.time; this.nextWave = this.rng.range(...D.gap) * 1.6; if (this.surround(R.groups, this.rng.int(...R.men)) > 1) return; }
     // Fill the gap: perhaps a vehicle, then soldiers with what is left.
-    const free = this.enemies.filter((e) => e.type !== 'soldier').length < D.maxVehicles;
+    const free = this.enemies.filter(isCar).length < D.maxVehicles;
     const armour = free && health > D.armourHealth && this.time > D.armourAfter * mix.armourAfter && this.time - this.lastArmour > D.armourGap && this.rng.next() < D.armourChance * mix.armourChance ? 1 : 0;
     const soft = free && !armour && this.rng.next() < D.softChance * mix.softChance ? 1 : 0; if (armour) this.lastArmour = this.time;
     const men = Math.max(armour || soft ? 2 : D.group[0], Math.min(D.group[1], Math.floor(room - armour * D.cost.armour - soft * D.cost.soft), D.maxAlive - count));
-    this.nextWave = this.rng.range(...D.gap); if (LAND.edge && !armour && !soft && this.rng.next() < D.rim.chance && this.manRim(Math.min(men, this.rng.int(...D.rim.men)))) return; this.spawnGroup(men, soft, armour);
+    this.nextWave = this.rng.range(...D.gap); if (LAND.edge && !armour && !soft && this.bikers(Math.min(D.maxAlive - count, room + D.bikes.spare))) return; if (LAND.edge && !armour && !soft && this.rng.next() < D.rim.chance && this.manRim(Math.min(men, this.rng.int(...D.rim.men)))) return; this.spawnGroup(men, soft, armour);
   }
   // What the last stand has in store, drawn afresh each time: which vehicles come when, when the circle closes and when they charge.
   plot(F) {
@@ -425,11 +428,12 @@ export class Sim {
     const D = this.T.director, F = this.T.finale; this.arrivals();
     this.pain *= Math.exp(-dt / D.painFade);
     const f = (this.finale ??= this.plot(F)), t = this.time - f.from;
-    const count = this.enemies.length + this.pending.length, vehicles = this.enemies.filter((e) => e.type !== 'soldier').length;
+    const count = heads(this.enemies) + this.pending.length + this.convoy.length * 2, vehicles = this.enemies.filter(isCar).length;
     if (t >= f.vehicles[0]?.[0]) { const kind = f.vehicles.shift()[1]; if (vehicles < F.maxVehicles) this.spawnGroup(0, kind === 'soft' ? 1 : 0, kind === 'armour' ? 1 : 0); }
     if (t >= f.rings[0]) { f.rings.shift(); f.next = t + F.gap[1]; const g = this.rng.int(...F.ring.groups), men = Math.round(F.ring.men / g), n = Math.min(g, Math.floor((F.maxAlive - count) / men)); if (n > 1) this.surround(n, men); }
     if (t >= f.next) {
       f.next = t + this.rng.range(...F.gap);
+      if (LAND.edge && this.bikers(F.maxAlive - count)) return;
       if (LAND.edge && count < F.maxAlive && this.rng.next() < D.rim.chance && this.manRim(this.rng.int(...D.rim.men))) return;
       if (count < F.maxAlive && this.pain < F.mercy) this.spawnGroup(Math.min(F.maxAlive - count, this.rng.int(...F.group)), 0, 0, null, this.rng.next() < 0.7 ? this.openSide() : null);
     }
@@ -535,7 +539,7 @@ export class Sim {
   }
 
   enemy(e, dt) {
-    const E = this.T.enemies[e.type]; if (e.rim) return this.onRim(e, E, dt);
+    const E = this.T.enemies[e.type]; if (e.type === 'bike') return ride(this, e, E, dt); if (e.dazed > this.time) { e.moving = e.engaged = e.fleeing = false; e.crouch = true; return; } if (e.rim) return this.onRim(e, E, dt);
     const dx = this.center.x - e.x, dz = this.center.z - e.z, d = Math.hypot(dx, dz) || 1;
     if (!e.seen && this.inView(e.x, e.z)) { e.seen = true; e.seenAt = this.time; }
     // Enemies must be visibly inside the play area before they stop and shoot.
@@ -608,7 +612,7 @@ export class Sim {
   // The furthest point down the street that a car can drive straight to.
   lane(e, grid) {
     if (e.lane && this.time < e.laneAt && Math.hypot(e.lane[0] - e.x, e.lane[1] - e.z) > 2) return e.lane; e.laneAt = this.time + 0.2;
-    let at = null, x = e.x, z = e.z; for (let i = 0; i < 4; i++) { const p = downhill(this.level, this.ways.soft, x, z, grid); if (!p) break; const n = Math.ceil(Math.hypot(p[0] - e.x, p[1] - e.z)); let open = true; for (let k = 1; k < n && open; k++) open = !isBlocked(this.level, e.x + (p[0] - e.x) * k / n, e.z + (p[1] - e.z) * k / n, grid); if (!open && at) break; at = p; [x, z] = p; } return e.lane = at;
+    let at = null, x = e.x, z = e.z; for (let i = 0; i < 4; i++) { const p = downhill(this.level, this.ways[e.type] ?? this.flow, x, z, grid); if (!p) break; const n = Math.ceil(Math.hypot(p[0] - e.x, p[1] - e.z)); let open = true; for (let k = 1; k < n && open; k++) open = !isBlocked(this.level, e.x + (p[0] - e.x) * k / n, e.z + (p[1] - e.z) * k / n, grid); if (!open && at) break; at = p; [x, z] = p; } return e.lane = at;
   }
   // Cars turn only while rolling, slow down for corners, and back up when there is no room.
   steer(e, want, speed, dt, grid) {
@@ -637,7 +641,7 @@ export class Sim {
   // who: which gunship fired it, 0 or 1.
   hurtEnemy(e, dmg, weapon, at, who = 0) {
     if (e.hp <= 0) return;
-    e.hp -= dmg;
+    e.hp -= dmg; if (e.type === 'bike') return e.hp <= 0 ? crash(this, e, weapon, at, who) : undefined;
     if (e.hp <= 0 && this.T.enemies[e.type].hulk && (this.T.weapons[weapon]?.bullets || (!weapon && dmg < 40))) return this.breakDown(e, weapon, who); // bullets, not a blast
     if (e.hp <= 0) {
       this.stats.kills[e.type]++; if (this.T.weapons[weapon]) this.stats[who ? 'mateKills' : 'playerKills']++;
@@ -700,6 +704,11 @@ export class Sim {
     if (this.enemies.filter((e) => e.rim).length + n > this.T.director.rim.most) return false; const o = this.lookout(); if (!o) return false; const l = Math.hypot(o.x1 - o.x, o.z1 - o.z) || 1, ux = (o.z1 - o.z) / l, uz = -(o.x1 - o.x) / l, group = this.nextId++;
     for (let i = 0; i < n; i++) { const k = (i - (n - 1) / 2) * this.rng.range(4.5, 7), x = o.x + ux * k, z = o.z + uz * k, fine = LAND.edge(x, z) > 20; this.place('soldier', o.x1 + ux * k * 0.6, o.z1 + uz * k * 0.6, 0); Object.assign(this.enemies.at(-1), { rim: fine ? [x, z] : [o.x + (o.x1 - o.x) / l * i * 2.5, o.z + (o.z1 - o.z) / l * i * 2.5], role: 'base', plan: null, group, blind: 0 }); }
     this.emit('contact', { x: o.x1, z: o.z1, kind: 'soldier', rim: true }); return true;
+  }
+  // Now and then motorbikes come instead of a group on foot. men: how many people there is room for.
+  bikers(men) {
+    const B = this.T.director.bikes; if (men < 2 || this.time - this.bikesAt < B.gap || this.rng.next() >= B.chance) return false; const n = Math.min(pack(this), Math.floor(men / 2)), top = this.rng.next() < B.top;
+    const sent = sendBikes(this, n, top) || sendBikes(this, n, !top); if (sent) this.nextWave += B.rest * sent; return !!sent;
   }
   // Riflemen on the rim walk to a lookout, kneel there and fire down. When the squad has moved on they look for another place, or leave.
   onRim(e, E, dt) {
@@ -846,7 +855,7 @@ export class Sim {
   }
   home(s, W, dt) {
     const e = s.target; if (!e || e.hp <= 0) return;
-    const x = e.x - s.to.x, y = heightAt(e.x, e.z) - s.to.y, z = e.z - s.to.z, d = Math.hypot(x, z), k = Math.min(1, W.homing.rate * dt / (d || 1));
+    const x = e.x - s.to.x, y = heightAt(e.x, e.z) - s.to.y, z = e.z - s.to.z, d = Math.hypot(x, z), k = Math.min(1, (W.homing.rate + (e.type === 'bike' ? e.v * this.T.enemies.bike.follow : 0)) * dt / (d || 1)); // nobody can lead a target that fast on a phone
     s.to.x += x * k; s.to.y += y * k; s.to.z += z * k;
   }
   // Laser guided: it goes for whatever the crosshair is on now, so it can be moved to another target on the way.
@@ -882,6 +891,7 @@ export class Sim {
   strike(p, W, weapon, who) {
     let hit = false, useless = false, metal = false; const f = this.T.scale.figure, ff = this.ownFire;
     for (const h of [...this.hulks]) { const r = Math.max(0, Math.hypot(h.x - p.x, h.z - p.z) - this.T.enemies.soft.radius * f); if (r <= W.splash) { hit = metal = true; this.hurtHulk(h, W.damage * W.vs.soft * (1 - (r / W.splash) * 0.6), weapon, { x: p.x, z: p.z }, who); } }
+    if (this.parked.length && knockOver(this, p, W.splash + this.T.enemies.bike.radius * f, weapon, who)) metal = true;
     for (const e of this.enemies) {
       const r = Math.max(0, Math.hypot(e.x - p.x, e.z - p.z, Math.max(0, p.y - heightAt(e.x, e.z) - 4)) - this.T.enemies[e.type].radius * f);
       if (r > W.splash) continue;
@@ -902,6 +912,7 @@ export class Sim {
       const ax = e.x - p.x, az = e.z - p.z, r = Math.hypot(ax, az);
       if (r < far && this.time > e.panic && this.rng.next() < 0.6) { const a = Math.atan2(ax, az) + this.rng.range(-0.9, 0.9); e.fleeX = Math.sin(a); e.fleeZ = Math.cos(a); e.panic = this.time + this.rng.range(0.8, 1.8); ran = true; }
     }
+    for (const e of this.enemies) if (e.type === 'bike' && Math.hypot(e.x - p.x, e.z - p.z) < far + 4 && this.time > (e.swerve ?? 0) + 0.6) { e.swerve = this.time + 0.7; e.way *= -1; } // riders swerve
     if (ran) this.emit('panic', { x: p.x, z: p.z });
   }
   // ---------- Airburst ----------
@@ -923,7 +934,7 @@ export class Sim {
     if (!this.fires.length) return; this.fires = this.fires.filter((f) => f.until > this.time); const ff = this.ownFire;
     for (const f of this.fires) {
       if (this.time < f.next) continue; f.next += 0.25; const { x, z, hw: r } = f.b, D = f.F.damage;
-      for (const e of [...this.enemies]) { const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz) || 1; if (d > r || !D[e.type] || e.hp <= 0) continue; if (e.type === 'soldier') { e.fleeX = dx / d; e.fleeZ = dz / d; e.panic = this.time + 0.7; } this.hurtEnemy(e, D[e.type] * 0.25, f.weapon, null, f.who); }
+      for (const e of [...this.enemies]) { const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz) || 1, burn = D[e.type] ?? (e.type === 'bike' ? D.soldier : 0); if (d > r || !burn || e.hp <= 0) continue; if (e.type === 'soldier') { e.fleeX = dx / d; e.fleeZ = dz / d; e.panic = this.time + 0.7; } this.hurtEnemy(e, burn * 0.25, f.weapon, null, f.who); }
       if (ff) for (const p of this.freed) if (p.alive && !p.aboard && Math.hypot(p.x - x, p.z - z) < r) this.hurtPrisoner(p, D.soldier * 0.25 * ff);
       if (ff) for (const m of this.squad) if (m.alive && !m.aboard && Math.hypot(m.x - x, m.z - z) < r) { if (!f.burnt.has(m.id)) { f.burnt.add(m.id); this.stats.friendlyHits++; this.emit('friendly', { who: f.who }); } this.hurtSquad(m, D.soldier * 0.25 * ff); }
     }

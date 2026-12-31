@@ -1,24 +1,26 @@
 // The phone that runs the mission. Sends the other phone what is happening and carries out the shots it fires.
 import { Out, In, Sure, Heard, NEWS, ORDERS } from './pack.js';
-export const PHASES = ['insert', 'move1', 'objective', 'move2', 'hold', 'board', 'leave'], TYPES = ['soldier', 'soft', 'armour'], GUNS = ['cannon', 'rockets', 'atgm'];
+export const PHASES = ['insert', 'move1', 'objective', 'move2', 'hold', 'board', 'leave'], TYPES = ['soldier', 'soft', 'armour', 'bike'], GUNS = ['cannon', 'rockets', 'atgm'];
 export const KILLERS = [null, ...GUNS, 'grenade', 'launcher'], LOBS = ['grenade', 'smoke', 'launcher'], PLAIN = ['taken', 'detonate', 'surround', 'rush', 'won', 'lost'];
-export const SHOOTERS = [['squad', 'rifle'], ['squad', 'saw'], ['soldier'], ['soft'], ['armour'], ['door', 'mini']];
-export const SHOT = 1, KILL = 2, CRUSH = 3, DOWN = 4, TRACER = 5, LOB = 6, RPG = 7, INCOMING = 8, CONTACT = 9, WORD = 10, SHELL = 11, BROKE = 12;
+export const SHOOTERS = [['squad', 'rifle'], ['squad', 'saw'], ['soldier'], ['soft'], ['armour'], ['door', 'mini'], ['bike']];
+export const SHOT = 1, KILL = 2, CRUSH = 3, DOWN = 4, TRACER = 5, LOB = 6, RPG = 7, INCOMING = 8, CONTACT = 9, WORD = 10, SHELL = 11, BROKE = 12, PARKED = 13;
 const ROOM = 520, LOOSE = 30, code = (list, x) => Math.max(0, list.indexOf(x)), at = (kind, when) => new Out(40).u8(kind).u16(Math.round(when * 60));
 // A car that broke down, and how it was rolling at that moment.
 const broken = (h, e, when) => at(BROKE, when).u16(h.id).pos(h.x, h.z).turn(h.hull).face(h.yaw).i16(h.v * 100).u8(code(KILLERS, e.weapon)).u8((e.who ?? 0) + (e.crew ? 2 : 0));
+const parked = (b, when) => at(PARKED, when).u16(b.id).pos(b.x, b.z).turn(b.hull); // a motorbike its riders have left
 const word = (w, when) => at(WORD, when).u8(PLAIN.indexOf(w)).done();
 // How each event is written down. Tracers may get lost on the way; the rest are sent until they arrive.
 const WRITE = {
   fire: (e) => e.who ? null : at(SHOT, e.when).u8(code(GUNS, e.weapon)).pos(e.s.to.x, e.s.to.y, e.s.to.z).u16(e.s.target?.id ?? 0),
   kill: (e) => { const o = at(KILL, e.when).u16(e.id).u8(code(TYPES, e.kind)).u8(code(KILLERS, e.weapon)).u8(e.who + (e.at ? 2 : 0) + (e.hulk ? 4 : 0)).pos(e.x, e.z).face(e.yaw); return e.at ? o.near(e.at.x - e.x, e.at.z - e.z) : o; },
   broke: (e) => broken(e.h, e, e.when),
+  parked: (e) => parked(e, e.when),
   down: (e) => at(DOWN, e.when).u8(e.id),
   lob: (e) => at(LOB, e.when).u8(code(LOBS, e.kind)).u8(e.by).pos(e.p.x0, e.p.z0, e.p.x, e.p.z).u8(Math.min(255, Math.round(e.p.time * 32))),
   rpg: (e) => at(RPG, e.when).u8(e.by).pos(e.x, e.z).u16(e.p.target.id).pos(e.p.target.x, e.p.target.z).near(e.p.dx, e.p.dz).u8(e.left),
   impact: (e) => e.weapon === 'shell' ? at(SHELL, e.when).pos(e.x, e.z) : null, // every other blast works itself out on the other phone
   incoming: (e) => at(INCOMING, e.when).pos(e.x, e.z),
-  contact: (e) => at(CONTACT, e.when).pos(e.x, e.z).u8(code(TYPES, e.kind) + (e.rim ? 4 : 0)),
+  contact: (e) => at(CONTACT, e.when).pos(e.x, e.z).u8(code(TYPES, e.kind) + (e.rim ? 4 : 0) + ((e.n ?? 0) << 3)),
 };
 const crushed = (i, yaw, by, when) => at(CRUSH, when).u16(i).face(yaw).u8(code(TYPES, by)).done();
 
@@ -26,7 +28,7 @@ export class Feed {
   // join: which time the other phone has come in. Anything meant for an earlier time is ignored.
   constructor(sim, join) {
     this.sim = sim; this.join = join; this.sure = new Sure(); this.heard = new Heard(); this.loose = []; this.lag = 0.05; this.shots = 0; this.off = false;
-    this.props = new Map(sim.level.props.map((p, i) => [p, i])); sim.level.props.forEach((p, i) => { if (p.down) this.sure.add(crushed(i, 0, 'soft', sim.time)); }); for (const h of sim.hulks) this.sure.add(broken(h, {}, 0).done());
+    this.props = new Map(sim.level.props.map((p, i) => [p, i])); sim.level.props.forEach((p, i) => { if (p.down) this.sure.add(crushed(i, 0, 'soft', sim.time)); }); for (const h of sim.hulks) this.sure.add(broken(h, {}, 0).done()); for (const b of sim.parked) this.sure.add(parked(b, 0).done());
   }
   note(events) {
     for (const e of events) {
@@ -47,7 +49,7 @@ export class Feed {
     if (S.level.rescue) { o.u8(S.freed.length); for (const p of S.freed) { o.bits(p.alive, p.aboard, p.moving, p.hidden, p.crouch, false, false, false); if (!p.aboard) o.pos(p.x, p.z).face(p.yaw); } }
     if (own?.aim) this.sight(o, own);
     o.u8(Math.min(255, S.stats.playerKills)).u8(Math.min(255, S.stats.mateKills)).u8(Math.min(255, S.stats.friendlyHits));
-    const list = S.enemies.slice(0, 80); o.u8(list.length); for (const e of list) { o.u16(e.id).u8(code(TYPES, e.type) + (e.moving ? 4 : 0) + (e.engaged ? 8 : 0) + (e.fleeing ? 16 : 0) + (e.seen ? 32 : 0) + (e.hull !== undefined ? 64 : 0)).pos(e.x, e.z).face(e.yaw); if (e.hull !== undefined) o.turn(e.hull); }
+    const list = S.enemies.slice(0, 80); o.u8(list.length); for (const e of list) { o.u16(e.id).u8(code(TYPES, e.type) + (e.moving ? 4 : 0) + (e.engaged ? 8 : 0) + (e.fleeing ? 16 : 0) + (e.seen ? 32 : 0) + (e.hull !== undefined ? 64 : 0) + (e.dazed > S.time ? 128 : 0)).pos(e.x, e.z).face(e.yaw); if (e.hull !== undefined) o.turn(e.hull); }
     this.sure.write(o, now, ROOM); o.u8(this.loose.length); for (const b of this.loose) o.u8(b.length).raw(b); this.loose = []; return o.done();
   }
   sight(o, { eye, aim, weapon }) { o.pos(eye.x, eye.y, eye.z, aim.x, aim.z).u8(code(GUNS, weapon)); }

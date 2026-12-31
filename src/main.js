@@ -438,6 +438,11 @@ function side(x, z) {
   const ahead = d.dot(f), right = d.x * -f.z + d.z * f.x, l = Math.hypot(ahead, right) || 1;
   return { pan: Math.max(-1, Math.min(1, right / l)) };
 }
+// What the player hears of the motorbikes: all of them together, from where the nearest one is.
+function engines() {
+  let how = 0, best = 0, pan = 0, rev = 1; if (g.mode === 'play' && !g.stopped) for (const e of sim.enemies) if (e.type === 'bike') { const near = Math.max(0, 1 - Math.hypot(e.x - sim.center.x, e.z - sim.center.z) / 150), pace = e.look?.pace ?? 0; how += near * near; if (near > best) { best = near; pan = side(e.x, e.z).pan; rev = 0.72 + 0.4 * Math.min(1, pace / TUNING.enemies.bike.speed); } }
+  audio.engines(Math.min(1, how ** 0.6), pan, rev);
+}
 function events() {
   const buzz = (p) => { if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(p); };
   const list = sim.drain(), me = sim.me ?? 0; feed?.note(list);
@@ -445,7 +450,9 @@ function events() {
     const own = (e.who ?? me) === me; stage.handle(e); const s = e.x !== undefined ? side(e.x, e.z) : e.from ? side(e.from.x, e.from.z) : { pan: 0 };
     if (e.type === 'fire' && !own) { audio.mate(e, side(e.s.to.x, e.s.to.z).pan); continue; }
     audio.event(e, e.type === 'contact' ? 0 : s.pan); // the direction is told in words, and only for vehicles
-    if (e.type === 'contact' && e.kind !== 'soldier') { // only vehicles are called out with a direction; soldiers still have to be spotted
+    if (e.type === 'contact' && e.kind === 'bike') {
+      const i = point(e.x - sim.center.x, e.z - sim.center.z), [key, name] = POINTS[i]; dial.call(i, g.time); audio.bark(e.rim ? 'bikes-rim' : 'bikes', 3, 'from-' + key); say(`${e.n > 1 ? 'Motorbikes' : 'Motorbike'} ${e.rim ? 'on the rim, to' : 'from'} the ${name}`, 4);
+    } else if (e.type === 'contact' && e.kind !== 'soldier') { // only vehicles are called out with a direction; soldiers still have to be spotted
       const i = point(e.x - sim.center.x, e.z - sim.center.z), [key, name] = POINTS[i]; dial.call(i, g.time); audio.bark(e.kind === 'armour' ? 'armour' : 'vehicle', 3, 'from-' + key); say(`${e.kind === 'armour' ? 'Armour' : 'Vehicle'} from the ${name}`, 4);
     }
     if (e.type === 'fire') { sight.jolt(arms()[e.weapon].kick); if (e.weapon !== 'cannon') buzz(e.weapon === 'rockets' ? 22 : 60); else if (g.time > (g.buzzAt ?? 0)) { buzz(12); g.buzzAt = g.time + 0.12; } }
@@ -453,11 +460,12 @@ function events() {
     if (e.type === 'burst') { sight.jolt(5); buzz([30, 40, 90]); }
     if (e.type === 'impact' && (e.weapon === 'rockets' || e.weapon === 'atgm') && own) { sight.jolt(e.weapon === 'atgm' ? 9 : arms().rockets.kick - 0.5); if (e.weapon === 'atgm') buzz(120); }
     if (e.type === 'broke' && e.weapon) { audio.bark(e.crew ? 'broke' : 'hit', 2); say(g.hinted ? 'Vehicle knocked out' : 'Vehicle knocked out. Keep firing to blow it up', g.hinted ? 1.8 : 3); g.hinted = true; }
-    if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') { audio.bark('hit', 2); say(e.kind === 'armour' ? 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8); }
+    if (e.type === 'kill' && e.weapon && e.kind === 'bike') { if (!e.hulk) { audio.bark('hit', 2); say('Motorbike down', 1.8); } }
+    else if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') { audio.bark('hit', 2); say(e.kind === 'armour' ? 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8); }
     if (e.type === 'lob' && e.kind === 'smoke') { audio.bark('smoke', 3); say('Squad is popping smoke', 2.4); }
     if (e.type === 'lob' && e.kind === 'grenade') audio.bark('frag', 2);
     if (e.type === 'down') { const held = sim.freed.some((p) => p.id === e.id); audio.bark(held ? 'lost-one' : 'down', held ? 5 : 4); say(held ? 'We lost one of the prisoners' : 'Man down, man down', 3, true); buzz([80, 60, 80]); }
-    if (e.type === 'contact' && e.rim && g.time > (g.rimAt ?? 0)) { g.rimAt = g.time + 25; audio.bark('rim', 3); say('Shooters on the rim, up high', 3); }
+    if (e.type === 'contact' && e.rim && e.kind === 'soldier' && g.time > (g.rimAt ?? 0)) { g.rimAt = g.time + 25; audio.bark('rim', 3); say('Shooters on the rim, up high', 3); }
     if (e.type === 'friendly' && own) { audio.bark('check', 3) ; say('Check fire! That is us', 2, true); }
     if (e.type === 'ricochet' && own) say('Rounds bouncing off armour', 1.4, true);
     if (e.type === 'overheat') say('Gun overheated', 1.6, true);
@@ -513,7 +521,7 @@ function frame(dt) {
       if (!smooth?.busy && quality.add(tracker.clock?.raw || dt)) { log.note(`level ${quality.level} at ${Math.round(sim.time)} s`); sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
       if (g.what === 'stress') stress();
       ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; between.keep(sim); sim.step({ ...ray, trigger: aiming && (g.trigger || g.tap), weapon: g.weapon, zoom: g.zoom ?? undefined }); g.tap = false; }
-      between.show(sim, g.acc / DT, () => { stage.update(dt); stage.aim(aiming ? stage.toSim(org, fwd) : null, g.weapon, dt, g.close); }); events(); if (sight && sim) g.load = sight.gauge.update(dt, g.weapon, sim.weapons[g.weapon], arms()[g.weapon], { ...(turned.way && !sideways() ? { wide: innerHeight, high: innerWidth } : { wide: innerWidth, high: innerHeight }), way: sideways() }); for (const c of sim ? g.cues.step(sim, g.weapon) : []) audio.cue(c); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
+      between.show(sim, g.acc / DT, () => { stage.update(dt); stage.aim(aiming ? stage.toSim(org, fwd) : null, g.weapon, dt, g.close); }); events(); engines(); if (sight && sim) g.load = sight.gauge.update(dt, g.weapon, sim.weapons[g.weapon], arms()[g.weapon], { ...(turned.way && !sideways() ? { wide: innerHeight, high: innerWidth } : { wide: innerWidth, high: innerHeight }), way: sideways() }); for (const c of sim ? g.cues.step(sim, g.weapon) : []) audio.cue(c); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
     } else between.show(sim, g.acc / DT, () => { stage.update(0); stage.aim(null); }); // paused: nothing moves, but what is in view still changes
     pump(ray);
   }

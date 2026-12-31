@@ -31,7 +31,7 @@ export class Gunner {
     return W.cannon.locked && up('rockets') ? 'rockets' : 'cannon';
   }
   choose(sim, o) {
-    const value = { armour: 3, soft: 2, soldier: 1 };
+    const value = { armour: 3, soft: 2, bike: 1.8, soldier: 1 };
     const cx = sim.center.x, cz = sim.center.z;
     let best = null, score = -Infinity;
     for (const e of sim.enemies) {

@@ -13,6 +13,7 @@ import { Puffs, send } from './puffs.js';
 import { LAMPS, light, paint, OURS, PEAK, SUN } from './paint.js';
 import { Ragdolls } from './ragdoll.js';
 import { noiseTexture } from './noise.js';
+import { bike } from './bike.js';
 export { SUN };
 
 // How warm the scenery is. People and engines have to be the only white things on the ground: see docs/experiments.md.
@@ -224,6 +225,7 @@ export class Stage {
     for (const [k, n] of Object.entries(DYNAMIC)) { const geo = this.model(k), im = this.inst(k, geo, k === 'squad' ? this.ours.people : this.people, n); im.anim = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aAnim', im.anim); im.part = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aPart', im.part); for (let i = 0; i < n; i++) im.setColorAt(i, col.set(0xffffff)); }
     { const from = this.model('hostile'), geo = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'color', 'aRig']) geo.setAttribute(k, from.attributes[k]); geo.index = from.index; const im = this.inst('ragdoll', geo, this.loose, 16); im.anim = new THREE.InstancedBufferAttribute(new Float32Array(64), 4).setUsage(THREE.DynamicDrawUsage); im.part = new THREE.InstancedBufferAttribute(new Float32Array(16), 1); geo.setAttribute('aAnim', im.anim); geo.setAttribute('aPart', im.part); for (let i = 0; i < 16; i++) im.setColorAt(i, col.set(0xffffff)); }
     for (const k of ['soft', 'soft-top', 'armour', 'armour-top']) { const im = this.inst(k, this.model(k), this.unit, 24); for (let i = 0; i < 24; i++) im.setColorAt(i, col.set(0xffffff)); }
+    if (this.sim.level.edge) { const im = this.inst('bike', bike(), this.unit, 24); for (let i = 0; i < 24; i++) im.setColorAt(i, col.set(0xffffff)); }
     { const im = this.inst('scar', new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2), this.paint({ map: soft, clear: true, heat: true }), 60); for (let i = 0; i < 60; i++) im.setColorAt(i, col.set(0xffffff)); }
     // Marks left by a hit: splashes thrown along +z, and single drops. White hot at first, gone once they cool.
     const splash = (seed) => { const c2 = document.createElement('canvas'); c2.width = c2.height = 128; const g = c2.getContext('2d'), r = makeRng(seed), dot = (x, y, w, l, a) => { g.save(); g.translate(x, y); g.rotate(a); g.beginPath(); g.ellipse(0, 0, w, l, 0, 0, 7); g.fill(); g.restore(); }; g.fillStyle = '#fff'; g.shadowColor = '#fff'; g.shadowBlur = 3;
@@ -353,6 +355,7 @@ export class Stage {
       if (p.kind === 'pole') { this.sim.level.wires.forEach((w, i) => { if (w.includes(p)) for (let k = 0; k < 24; k++) this.wire.setY(i * 24 + k, -60); }); this.wire.needsUpdate = true; }
       return;
     }
+    if (ev.type === 'kill' && ev.kind === 'bike') return this.crash(ev);
     if (ev.type === 'kill') {
       const from = ev.at ?? (this.last && this.time - this.last.at < 0.2 && Math.hypot(ev.x - this.last.x, ev.z - this.last.z) < 12 ? this.last : null), W = this.sim.T.weapons[ev.weapon], heavy = from && !W?.bullets, huge = ev.weapon === 'atgm' && !W.bullets;
       let dx = from ? ev.x - from.x : -Math.sin(ev.yaw), dz = from ? ev.z - from.z : -Math.cos(ev.yaw); const gap = Math.hypot(dx, dz); if (gap < 0.2) { const a = Math.random() * 6.3; dx = Math.sin(a); dz = Math.cos(a); } else { dx /= gap; dz /= gap; }
@@ -378,6 +381,13 @@ export class Stage {
       const { x, z } = ev, y = heightAt(x, z); this.lamp(x, y + 9, z, 9, 100, 1.2); P.flash(x, y + 4, z, 34, 0.5); P.sparks(x, y + 3, z, 60, 46, 0.9, 2); P.smoke(x, y, z, 10, 9, 26, 7, 0.6, 0.95); this.scar(x, y, z, 7); this.boom = 1; this.wreckRadar(); for (let i = 0; i < 3; i++) this.fires.push({ x: x + i * 2 - 2, y: y + 1, z: z + i - 1, until: this.time + 60, next: 0 });
       for (let i = 0; i < 12; i++) { const a = Math.random() * 6.3, o = 6 + Math.random() * 13; this.toss(null, x, y + 4, z, Math.cos(a) * o, 10 + Math.random() * 14, Math.sin(a) * o, 0.7 + Math.random() * 1.2); }
     }
+  }
+  // A motorbike goes down: it slides on along its way with sparks and dust, or is thrown over by a blast, and ends up on its side.
+  crash(ev) {
+    const { x, z } = ev, P = this.puffs, y = heightAt(x, z), W = this.sim.T.weapons[ev.weapon], blast = W && !W.bullets, v = ev.hulk ? 0 : ev.body?.look?.pace ?? 0, R = Math.random, side = R() < 0.5 ? -1 : 1; let dx = Math.sin(ev.yaw) * v * 0.55, dz = Math.cos(ev.yaw) * v * 0.55;
+    if (blast && ev.at) { const a = Math.atan2(x - ev.at.x, z - ev.at.z), o = 3 + R() * 3; dx += Math.sin(a) * o; dz += Math.cos(a) * o; }
+    this.corpses.push({ kind: 'bike', x, z, dx, dz, yaw: ev.yaw, spin: side * (0.5 + R() * 1.6), side, up: blast ? 2.5 + R() * 3 : v ? 0.5 : 0, over: blast ? 1 : 0, lean: ev.hulk ? 0.16 : 0, at: this.time, span: blast ? 0.95 : 0.4 + v * 0.045 }); if (this.corpses.length > 36) { const old = this.corpses.shift(); if (old.body) this.ragdolls.drop(old.body); }
+    P.flash(x, y + 1, z, blast ? 5 : 2.4, 0.14); this.lamp(x, y + 3, z, blast ? 3 : 1.4, blast ? 30 : 16, 0.25); P.sparks(x, y + 1, z, 14, 18, 0.28, 0.8); P.smoke(x, y, z, 3, 1.4, 4.4, 1.8, 0.5, 0.8); for (let i = 0; i < 3; i++) { const a = R() * 6.3, o = 3 + R() * 5; this.toss(null, x, y + 1.5, z, Math.cos(a) * o + dx, 5 + R() * 6, Math.sin(a) * o + dz, 0.35 + R() * 0.4); }
   }
   // The truck burns out and slumps, and the antenna comes down beside it. quiet: it had already happened before this phone joined.
   wreckRadar(quiet = false) {
@@ -412,17 +422,17 @@ export class Stage {
     const strobe = (key, period, x, y, z, r, vx = 0, vz = 0) => { const k = Math.floor((this.time + (key * 0.37) % 1) / period); if (this.beats[key] === k) return; this.beats[key] = k; for (const age of [0, -0.17]) this.puffs.add(x - vx * age, y, z - vz * age, { r: [r, r * 0.85], life: 0.09, age, vx, vz, seed: 2 }); }; // seed over 1: blue
     // Picks a clip from what the simulation says a soldier is doing, and keeps the feet in step with the ground.
     const person = (kind, e) => {
-      const A = (e.look ??= { x: e.x, z: e.z, leg: e.yaw, clip: 'aim', was: 0, mix: 1, step: Math.random(), pace: 0, idle: Math.random(), yaw: e.yaw, reload: this.time + 4 + Math.random() * 9, tempo: 0.7 + Math.random() * 0.6, gait: 0.93 + Math.random() * 0.14, react: 0.04 + Math.random() * 0.45 }), dx = e.x - A.x, dz = e.z - A.z, d = Math.hypot(dx, dz); A.x = e.x; A.z = e.z;
+      const A = (e.look ??= { x: e.x, z: e.z, leg: e.yaw, clip: 'aim', was: 0, mix: 1, step: Math.random(), pace: 0, idle: Math.random(), yaw: e.yaw, reload: this.time + 4 + Math.random() * 9, tempo: 0.7 + Math.random() * 0.6, gait: 0.93 + Math.random() * 0.14, react: 0.04 + Math.random() * 0.45, ...(e.seat !== undefined && { clip: e.seat ? 'pillion' : 'ride', now: frameOf(e.seat ? 'pillion' : 'ride', 0), slow: 0.36 }), ...(e.dazed && { clip: 'prone', now: frameOf('prone', 0) }) }), dx = e.x - A.x, dz = e.z - A.z, d = Math.hypot(dx, dz); A.x = e.x; A.z = e.z;
       A.pace += ((dt > 0 ? d / dt : 0) - A.pace) * Math.min(1, dt * 8); const moving = e.moving && A.pace > 0.45, friend = kind === 'squad', fighting = friend ? !!e.target : e.engaged && !e.fleeing;
-      let clip = e.unarmed ? moving ? A.pace > 2.4 ? 'run' : 'walk' : e.crouch ? 'kneel' : 'aim' : this.time - (A.hitAt ?? -9) < 0.3 ? 'hit' : !moving && S.time - (e.throwAt ?? -9) < 0.75 ? 'throw' : e.planting && !moving ? 'plant' : moving ? (A.pace > (friend ? 5 : 4.2) ? (S.contact || !friend && e.seen ? 'dash' : 'run') : fighting ? 'stalk' : friend ? 'walk' : A.pace > 2.6 ? 'run' : 'stalk') : friend && ((S.phase === 'hold' && !e.post && e.id % 3 === 0) || (S.bound && !e.post?.q && e.id !== 3)) ? 'prone' : (friend ? e.post?.by?.big && e.id % 2 : e.id % 3 === 1) ? 'aim' : 'kneel';
+      let clip = e.dazed === true || e.dazed > S.time ? 'prone' : e.unarmed ? moving ? A.pace > 2.4 ? 'run' : 'walk' : e.crouch ? 'kneel' : 'aim' : this.time - (A.hitAt ?? -9) < 0.3 ? 'hit' : !moving && S.time - (e.throwAt ?? -9) < 0.75 ? 'throw' : e.planting && !moving ? 'plant' : moving ? (A.pace > (friend ? 5 : 4.2) ? (S.contact || !friend && e.seen ? 'dash' : 'run') : fighting ? 'stalk' : friend ? 'walk' : A.pace > 2.6 ? 'run' : 'stalk') : friend && ((S.phase === 'hold' && !e.post && e.id % 3 === 0) || (S.bound && !e.post?.q && e.id !== 3)) ? 'prone' : (friend ? e.post?.by?.big && e.id % 2 : e.id % 3 === 1) ? 'aim' : 'kneel';
       if (clip === 'kneel' || A.reloading) { if (!A.reloading && fighting && this.time > A.reload) A.reloading = this.time; if (A.reloading) { if (moving || clip === 'hit' || this.time - A.reloading > CLIPS.reload.once) { A.reloading = 0; A.reload = this.time + 7 + Math.random() * 9; } else clip = 'reload'; } }
       // Nobody changes pose at the same instant as the others.
       if (clip !== A.clip && STILL.has(clip) && STILL.has(A.clip)) { A.since ??= this.time; if (this.time - A.since < A.react) clip = A.clip; } else A.since = undefined;
       const C = CLIPS[clip]; let want = e.yaw, back = 1; if (C.stride) { if (d > 1e-4) want = Math.atan2(dx, dz); if (clip !== 'run' && clip !== 'dash' && Math.abs(wrap(want - e.yaw)) > 1.75) { want += Math.PI; back = -1; } if (d < 1e-4) want = A.leg; }
       A.leg += wrap(want - A.leg) * Math.min(1, dt * 11); A.yaw += wrap(e.yaw - A.yaw) * Math.min(1, dt * 12); if (C.stride) A.step += back * d / (C.stride * f * A.gait); A.idle += dt * 0.35 * A.tempo;
-      if (clip !== A.clip) { A.was = A.now ?? frameOf(A.clip, 0); A.clip = clip; A.mix = 0; } A.mix = Math.min(1, A.mix + dt / (clip === 'prone' ? 0.4 : clip === 'hit' ? 0.06 : 0.16)); const ph = clip === 'hit' ? (this.time - A.hitAt) / C.once : clip === 'throw' ? (S.time - e.throwAt) / C.once : clip === 'reload' ? (this.time - A.reloading) / C.once : C.stride ? A.step : A.idle; A.now = frameOf(clip, ph); A.ph = ph;
+      if (clip !== A.clip) { A.was = A.now ?? frameOf(A.clip, 0); A.clip = clip; A.mix = 0; } A.mix = Math.min(1, A.mix + dt / (A.slow ? A.slow : clip === 'prone' ? 0.4 : clip === 'hit' ? 0.06 : 0.16)); const ph = clip === 'hit' ? (this.time - A.hitAt) / C.once : clip === 'throw' ? (S.time - e.throwAt) / C.once : clip === 'reload' ? (this.time - A.reloading) / C.once : C.stride ? A.step : A.idle; A.now = frameOf(clip, ph); A.ph = ph;
       // Changing pose blends from the old one. After that the blend smooths the steps between stored frames.
-      let fa = A.was, fb = A.now, fm = A.mix * A.mix * (3 - 2 * A.mix); if (A.mix >= 1) [fa, fb, fm] = framesOf(clip, ph);
+      let fa = A.was, fb = A.now, fm = A.mix * A.mix * (3 - 2 * A.mix); if (A.mix >= 1) { A.slow = 0; [fa, fb, fm] = framesOf(clip, ph); }
       // Recoil rocks the shooter back. With nothing to shoot at, the squad keeps looking around.
       const rock = moving ? 0 : 0.2 * Math.max(0, 1 - (this.time - (A.shotAt ?? -9)) / 0.09), scan = friend && !fighting && !moving ? Math.sin(this.time * 0.75 * A.tempo + e.id * 1.9) * 0.45 + Math.sin(this.time * 0.31 + e.id * 4.1) * 0.3 : 0;
       figure(kind, e.x - Math.sin(A.yaw) * rock, heightAt(e.x, e.z), e.z - Math.cos(A.yaw) * rock, A.leg, fa, fb, fm, clip === 'run' || clip === 'dash' || clip === 'reload' || clip === 'prone' || clip === 'plant' ? 0 : clamp(wrap(A.yaw - A.leg) + scan, -1.25, 1.25), 1, 1, e.unarmed ? NO_GUN : 0);
@@ -438,6 +448,20 @@ export class Stage {
       const top = v.set(...T).multiplyScalar(k).applyQuaternion(Q), blown = !!wreck; if (blown) { const h = Math.min(1, wreck.age / 1.3); top.set(Math.sin(wreck.turn) * 8 * h, 1 + 22 * h * (1 - h), Math.cos(wreck.turn) * 8 * h); Q.setFromEuler(this.euler.set(h * 6.6, wreck.turn, 0)); } else { Q.multiply(Q2.setFromAxisAngle(up, gun - hull)); if (slump) Q.multiply(Q2.setFromAxisAngle(s3.set(1, 0, 0), -slump)); }
       P[type + '-top'].setMatrixAt(i, m4.compose(top.add(this.at ??= new THREE.Vector3()).set(top.x + x, top.y + y, top.z + z), Q, s3.setScalar(k))); P[type + '-top'].setColorAt(i, col.setScalar(glow));
     };
+    // A motorbike on the slope of the ground. lean: to its side. lift: nose down. Leaves its place in m6 and Q for the riders.
+    const wheels = (x, y, z, hull, lean, lift, glow = 1) => {
+      const Q = this.q1 ??= new THREE.Quaternion(), Q2 = this.q2 ??= new THREE.Quaternion(), r = 2.2, nx = heightAt(x - r, z) - heightAt(x + r, z), nz = heightAt(x, z - r) - heightAt(x, z + r); Q.setFromUnitVectors(up, v.set(nx, r * 2, nz).normalize()).multiply(Q2.setFromAxisAngle(up, hull)); if (lift) Q.multiply(Q2.setFromAxisAngle(s3.set(1, 0, 0), lift)); if (lean) Q.multiply(Q2.setFromAxisAngle(s3.set(0, 0, 1), -lean));
+      const i = n.bike ?? 0, im = P.bike; if (i >= im.cap || !this.seen(x, y + 2, z, 5 * f)) return false; n.bike = i + 1; im.setMatrixAt(i, m4.compose(v.set(x, y, z), Q, s3.setScalar(f))); im.setColorAt(i, col.setScalar(glow)); return true;
+    };
+    const seated = (clip, back, phase, twist, mask) => { const im = P.hostile, i = n.hostile ?? 0; if (i >= im.cap) return; n.hostile = i + 1; const [a, b, k] = framesOf(clip, phase); im.setMatrixAt(i, (this.m6 ??= new THREE.Matrix4()).makeTranslation(0, 0, back).premultiply(m4)); im.setColorAt(i, col.setScalar(1)); im.anim.setXYZW(i, a, b, k, twist); im.part.setX(i, mask); };
+    const rode = (e) => {
+      const y = heightAt(e.x, e.z), A = (e.look ??= { x: e.x, z: e.z, hull: e.hull ?? e.yaw, pace: 0, dust: 0, turn: 0, nod: 0, lean: 0 }), hull = e.hull ?? e.yaw, d = Math.hypot(e.x - A.x, e.z - A.z), was = A.pace; A.x = e.x; A.z = e.z;
+      if (dt > 0) { A.pace += (Math.min(30, d / dt) - A.pace) * Math.min(1, dt * 8); A.turn += (wrap(hull - A.hull) / dt - A.turn) * Math.min(1, dt * 7); A.nod += ((A.pace - was) / dt * -0.012 - A.nod) * Math.min(1, dt * 6); A.lean += (clamp(A.turn * A.pace * 0.035, -0.62, 0.62) - A.lean) * Math.min(1, dt * 8); } A.hull = hull;
+      const bump = Math.min(1, A.pace / 8) * (Math.sin(this.time * 21 + e.id) + Math.sin(this.time * 13.7 + e.id * 2)); this.tread(e, 1, 0.85, 1.2); add('shadow', e.x, y + 0.2, e.z, 0, f * 0.85);
+      if (wheels(e.x, y + Math.max(0, bump) * 0.09, e.z, hull, A.lean, clamp(A.nod, -0.2, 0.16) + bump * 0.012)) { const t = this.time * 1.6 + e.id * 0.31; seated('ride', 0, t, 0, NO_GUN); seated('pillion', -0.58, t + 0.2, clamp(wrap(e.yaw - hull), -1.25, 1.25), 0); }
+      A.dust += d; if (A.dust > 2.6 && S.inView(e.x, e.z)) { A.dust = 0; this.puffs.smoke(e.x - Math.sin(hull) * 1.8, y, e.z - Math.cos(hull) * 1.8, 1, 0.6, 4, 2, 0.3, 0.62, 0.2); }
+    };
+    for (const b of S.parked) if (S.inView(b.x, b.z)) { add('shadow', b.x, heightAt(b.x, b.z) + 0.2, b.z, 0, f * 0.8); wheels(b.x, heightAt(b.x, b.z), b.z, b.hull, 0.16, 0, 0.8); }
     for (const m of S.squad) {
       if (m.aboard) continue; const y = heightAt(m.x, m.z); this.tread(m, 1.5, 0.5, 1.4);
       if (!m.alive) { m.fellAt ??= this.time; const age = this.time - m.fellAt, c = frameOf('fall', age / CLIPS.fall.once); figure('squad', m.x, y, m.z, m.yaw, c, c, 0, 0, cooled(age - 3, 40)); continue; }
@@ -462,6 +486,7 @@ export class Stage {
       if (h.hp < h.full * 0.7 && Math.random() < dt * 26) this.puffs.add(bx + Math.random() * 1.6 - 0.8, y + 1.6, bz + Math.random() * 1.6 - 0.8, { vy: 4 + Math.random() * 4, r: [0.9 * (1 - h.hp / h.full) + 0.3, 0.2], life: 0.4, alpha: 0.6, shade: [0.93, 0.62] });
     }
     for (const e of S.enemies) {
+      if (e.type === 'bike') { rode(e); continue; }
       const y = heightAt(e.x, e.z), r = S.T.enemies[e.type].radius * f; if (e.type !== 'soldier') this.tread(e, r + 0.3, 0.95, 1.5); else { this.tread(e, 1.5, 0.5, 1.4); person('hostile', e); add('shadow', e.x, y + 0.2, e.z, 0, r * 0.6); continue; }
       const A = (e.look ??= { x: e.x, z: e.z, hull: e.yaw, pace: 0, dust: 0 }), dx = e.x - A.x, dz = e.z - A.z, d = Math.hypot(dx, dz), was = A.pace; A.x = e.x; A.z = e.z; A.pace += ((dt > 0 ? d / dt : 0) - A.pace) * Math.min(1, dt * 5);
       if (e.hull !== undefined) A.hull = e.hull; else if (A.pace > 0.3 && d > 1e-4) { let want = Math.atan2(dx, dz); if (A.pace < 2 && Math.abs(wrap(want - A.hull)) > 1.6) want += Math.PI; A.hull += wrap(want - A.hull) * Math.min(1, dt * (A.pace < 2 ? 0.6 : 3.2)); }
@@ -470,7 +495,9 @@ export class Stage {
       A.dust += d; if (A.dust > 2.2 && S.inView(e.x, e.z)) { A.dust = 0; const q2 = r * 0.9; this.puffs.smoke(e.x - Math.sin(A.hull) * q2, y, e.z - Math.cos(A.hull) * q2, 1, 1, 4.6, 2.2, 0.3, 0.6, 0.2); }
     }
     this.ragdolls.step(dt, heightAt, (x, y, z) => this.wall(x, y, z)); this.corpses = this.corpses.filter((d) => !d.body?.gone);
-    for (const d of this.corpses) { const age = this.time - d.at; if (d.body) { this.limp(d, age, dt, n, cooled(age - 2, 20)); continue; } if (!S.inView(d.x, d.z, 1.1)) continue; if (d.kind === 'soldier') { const c = frameOf(d.clip, age / d.span), t = d.fly ? Math.min(1, age / d.fly) : 1, go = d.up > 1 ? t : 1 - (1 - t) ** 2, x = d.x + d.dx * go, z = d.z + d.dz * go, y = heightAt(x, z);
+    for (const d of this.corpses) { const age = this.time - d.at; if (d.body) { this.limp(d, age, dt, n, cooled(age - 2, 20)); continue; } if (!S.inView(d.x, d.z, 1.1)) continue;
+      if (d.kind === 'bike') { const t = Math.min(1, age / d.span), go = 1 - (1 - t) ** 2, x = d.x + d.dx * go, z = d.z + d.dz * go, y = heightAt(x, z), low = Math.min(1, age / (d.span * 0.6)); wheels(x, y + d.up * 4 * t * (1 - t) + 0.3 * low, z, d.yaw + d.spin * go, d.side * (d.lean + (1.42 - d.lean) * low * low), d.over * Math.PI * 2 * t, cooled(age - 6, 30) + 0.1); add('shadow', x, y + 0.2, z, 0, f * 0.8); if (t < 1 && d.dx * d.dx + d.dz * d.dz > 9 && Math.random() < dt * 40) this.puffs.add(x, y + 0.6, z, { vy: 1, r: [0.6, 2.4], life: 0.9, alpha: 0.35, shade: [0.66, 0.5] }); continue; }
+      if (d.kind === 'soldier') { const c = frameOf(d.clip, age / d.span), t = d.fly ? Math.min(1, age / d.fly) : 1, go = d.up > 1 ? t : 1 - (1 - t) ** 2, x = d.x + d.dx * go, z = d.z + d.dz * go, y = heightAt(x, z);
         if (d.fly && t >= 1 && !d.down) { d.down = true; if (d.up > 1) { this.puffs.smoke(x, y, z, 2, 0.6, 2.2, 0.9, 0.35, 0.62); this.splats.push({ x, z, yaw: d.yaw, r: 1.3, flip: 1, map: 'splat1', at: this.time }); } }
         if (d.up > 1 && t < 1 && Math.random() < dt * 40) this.puffs.add(x, y + 1.5 + d.up * 4 * t * (1 - t), z, { r: [0.3, 0.7], life: 0.35, alpha: 0.5, shade: [0.97, 0.7] });
         figure('hostile', x, y + d.up * 4 * t * (1 - t), z, d.yaw, c, c, 0, 0, cooled(age - 2, 20)); if (t < 1) add('shadow', x, y + 0.2, z, 0, f * 0.5); } else vehicle(d.kind, d.x, d.z, d.hull, d.hull, cooled(age, 45), { wreck: { age, tip: d.tip, turn: d.turn } }); }

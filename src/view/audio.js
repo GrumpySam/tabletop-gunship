@@ -3,7 +3,7 @@ import { POINTS } from '../compass.js';
 // The master table: [takes, or 0 for a single file; how hard it is overdriven; how loud it is at volume 1, in decibels]. Overdrive brings the quiet part of a blast forward and gives deep sounds overtones that
 // a phone's small speaker can play. Last: the weapon it belongs to, if it is only loaded when that one is carried. The loudness makes all takes of a sound match, so a sound's place in the mix is decided here and by the volumes in event(), not by how a file was recorded.
 export const SOUND = { cannon: [3, 2.2, -13], rocket: [3, 5, -12.5], blast: [4, 2.6, -10.5], 'big-blast': [3, 2.8, -5.5], wreck: [4, 2.2, -9], rifle: [2, 2, -12.5], mg: [1, 2.4, -14], tank: [2, 2.6, -12], launch: [2, 3, -11], ric: [3, 1.4, -12.5], dirt: [2, 1.8, -15.5], clang: [3, 1.4, -14.5],
-  missile: [0, 2.4, -9], breakdown: [0, 1.8, -9], shout: [3, 0, -14], mortar: [0, 0, -14], rotor: [0, 0, -17],
+  missile: [0, 2.4, -9], breakdown: [0, 1.8, -9], shout: [3, 0, -14], mortar: [0, 0, -14], rotor: [0, 0, -17], bike: [0, 1.4, -15], crash: [2, 1.8, -11],
   // Weapons that are not the standard ones.
   gun25: [3, 2.2, -13, 'g25'], gun30: [3, 2.6, -11.5, 'g30'], flame: [2, 2.6, -12.5, 'r70f'], napalm: [2, 3.5, -8.5, 'r70f'], burn: [0, 1.3, -17, 'r70f'], pop: [3, 2.4, -13, 'r57'], salvo: [2, 2.6, -10, 'r68'], dart: [2, 1.8, -13, 'r80'], pierce: [3, 1.6, -12, 'r80'],
   laser: [2, 2.4, -9.5, 'm129'], heavy: [0, 2.6, -8.5, 'm179'], airburst: [3, 1.8, -9, 'm179'], hail: [2, 2, -11, 'm179'],
@@ -42,7 +42,7 @@ export function loudness(b, speech = false) {
 }
 // Brings a recording to the wanted loudness.
 export function level(b, want, speech) { const k = 10 ** ((want - loudness(b, speech)) / 20); for (const d of channels(b)) for (let i = 0; i < d.length; i++) d[i] *= k; return b; }
-export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'taken', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound', 'smoke', 'frag', 'broke', 'radar-down', 'cells', 'freed', 'careful-cells', 'lost-one', 'rim', 'brief-why', 'brief-what', 'brief-boat', 'brief-helo', 'rescue-why', 'rescue-what', 'rescue-plan', ...POINTS.map(([k]) => 'from-' + k)];
+export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'taken', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound', 'smoke', 'frag', 'broke', 'radar-down', 'cells', 'freed', 'careful-cells', 'lost-one', 'rim', 'bikes', 'bikes-rim', 'brief-why', 'brief-what', 'brief-boat', 'brief-helo', 'rescue-why', 'rescue-what', 'rescue-plan', ...POINTS.map(([k]) => 'from-' + k)];
 // The last step before the speaker: untouched up to 0.6, then rounded off so that it never passes 0.86.
 export const ceiling = (x) => { const a = Math.abs(x); return a < 0.6 ? x : Math.sign(x) * (0.6 + 0.26 * Math.tanh((a - 0.6) / 0.26)); };
 // Half a second of nothing, as a sound file.
@@ -129,6 +129,13 @@ export class Audio {
     this.rotor();
   }
   rotor() { if (!this.clips?.rotor || this.hum) return; const s = this.ctx.createBufferSource(), g = this.ctx.createGain(); s.buffer = this.clips.rotor; s.loop = true; g.gain.value = this.calm ? 0 : 0.16; s.connect(g).connect(this.sfx); s.start(); this.hum = g; }
+  // The engines of all motorbikes together. how: 0 to 1. rev: pitch. The loop only runs while there are any.
+  engines(how, pan = 0, rev = 1) {
+    let E = this.motor; const b = this.clips?.bike; if (!this.on || !b || (!E && how < 0.02)) return; const c = this.ctx, t = c.currentTime;
+    if (!E) { const s = c.createBufferSource(), g = c.createGain(), p = c.createStereoPanner(); s.buffer = b; s.loop = true; g.gain.value = 0; s.connect(g).connect(p).connect(this.sfx); s.start(); E = this.motor = { s, g, p, at: t }; }
+    if (how >= 0.02) E.at = t; else if (t - E.at > 1.2) return this.park(); E.g.gain.setTargetAtTime(how * 0.36, t, 0.12); E.p.pan.setTargetAtTime(pan, t, 0.15); E.s.playbackRate.setTargetAtTime(rev, t, 0.1);
+  }
+  park() { try { this.motor?.s.stop(); } catch { /* already over */ } this.motor = null; }
   // Five fixed directions shared by every sound, rather than a new one each time.
   at(pan) { const i = Math.round((pan + 1) * 2); this.pans ??= []; if (!this.pans[i]) { const p = this.pans[i] = this.ctx.createStereoPanner(); p.pan.value = i / 2 - 1; p.connect(this.sfx); } return this.pans[i]; }
   // Play a clip, or one of its takes at random. Returns false when it has not loaded.
@@ -183,7 +190,7 @@ export class Audio {
     if (this.queue.length) this.timer = setTimeout(() => this.speak(), Math.max(50, (this.quiet - now) * 1000 + 20));
   }
   // The game stands still: a reload that is under way stops as well. Cues starts it again.
-  still() { for (const { s } of this.parts ?? []) try { s.stop(); } catch { /* already over */ } this.parts = []; }
+  still() { this.park(); for (const { s } of this.parts ?? []) try { s.stop(); } catch { /* already over */ } this.parts = []; }
   // Between missions: whoever is speaking stops too.
   hush() { clearTimeout(this.timer); clearTimeout(this.echo); this.still(); this.queue = []; for (const { s } of this.saying ?? []) try { s.stop(); } catch { /* already over */ } this.saying = []; this.quiet = 0; const u = this.under?.gain; if (u) { u.cancelScheduledValues(0); u.value = 1; } }
   gate(k, ms) { const t = performance.now(); if (t - (this.last[k] ?? -1e9) < ms) return false; this.last[k] = t; return true; }
@@ -226,6 +233,7 @@ export class Audio {
     if (e.type === 'rpg') { this.clip('launch', 0.55, pan); this.clip('rocket', 0.25, pan, 1.1); }
     if (e.type === 'detonate') { this.thump(1, 100, 28, 1); this.clip('big-blast', 1, 0, 0.9); setTimeout(() => this.clip('wreck', 0.9, 0, 0.9), 350); setTimeout(() => this.clip('clang', 0.5, 0, 0.5), 1700); } // the last one is the antenna coming down
     if (e.type === 'incoming' && !this.clip('mortar', 0.4, pan)) { const c = this.ctx; if (c) { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(420, t + 1.4); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.09, t + 1.2); g.gain.linearRampToValueAtTime(0.001, t + 1.45); o.connect(g).connect(this.sfx); o.start(t); o.stop(t + 1.5); } }
+    if (e.type === 'kill' && e.kind === 'bike') { this.clip('crash', e.hulk ? 0.45 : 0.8, pan, 0.95); if (!e.hulk) this.thump(0.35, 140, 50, 0.25); return; }
     if (e.type === 'kill' && e.kind !== 'soldier') setTimeout(() => { this.clip('wreck', 0.9, pan, e.kind === 'armour' ? 0.85 : 1); this.thump(0.7, 120, 34, 0.6); }, e.hulk ? 0 : 160);
     if (e.type === 'panic' && this.gate('shout', 2600)) setTimeout(() => this.clip('shout', 0.28, pan), 250);
     if (e.type === 'dry') { this.beep(190, 0.07, 0.04); if (!this.board('dry', 0.6)) this.tone(180, 0.08, 0.25); }
