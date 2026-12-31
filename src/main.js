@@ -6,6 +6,7 @@ import { picture, ICONS } from './pictures.js';
 import { Sim, DT, halfExtents } from './sim/sim.js';
 import { Stage } from './view/stage.js';
 import { Audio } from './view/audio.js';
+import { Cues } from './view/cues.js';
 import { Dial, POINTS, point, facing } from './compass.js';
 import { Sight, zoomFor } from './view/sight.js';
 import { Quality } from './view/quality.js';
@@ -15,7 +16,7 @@ import { Scan } from './track/scan.js';
 import { shareText } from './share.js';
 import { Pilot, pilotPage, nameLoadout, carried, summary } from './pilot.js';
 import { rookie, finished, pack as packPilot } from './save.js';
-import { equip, tankers } from './arsenal.js';
+import { equip, fitted, tankers } from './arsenal.js';
 import { HangarPage } from './hangar/page.js';
 import { Recorder } from './recorder.js';
 import { FrameLog } from './framelog.js';
@@ -143,7 +144,7 @@ const savedPoses = () => { $('save-record').hidden = !store.get('gunship.poses')
 
 async function begin(what, ar) {
   if (!ar && matchMedia('(pointer: coarse)').matches) await document.documentElement.requestFullscreen?.().catch(() => {});
-  hangar.drop(); g.what = what; g.mode = 'start'; if (audio.on) audio.stop(); audio.start(); show(null); $('ar-note').textContent = '';
+  hangar.drop(); g.what = what; g.mode = 'start'; if (audio.on) audio.stop(); audio.carry(Object.values(fitted(pilot.loadout))); audio.start(); show(null); $('ar-note').textContent = '';
   try { await loadModels(); } catch (e) { goHome('home'); $('ar-note').textContent = `The models could not be loaded (${e.message}). Check the connection and try again.`; return; }
   tracker = ar ? inViewer ? new ViewerTracker(renderer, scene, camera, $('app')) : new WebXRTracker(renderer, scene, camera, $('page')) : new DesktopTracker(renderer, scene, camera, $('look'), () => turned.way);
   try { await tracker.start({ onFrame: frame, onPose: ({ tracked }) => { g.tracked = tracked; }, onEnd: () => goHome() }); }
@@ -276,7 +277,7 @@ function pump(ray) {
 
 function launch() {
   const seed = Number(query.get('seed')) || (g.what === 'stress' ? 1 : 1 + Math.floor(Math.random() * 1e6)), game = guest() ? duo.you?.game : null; if (guest() && !game) return;
-  clear(); feed = null; g.waiting = false; g.began = !host(); g.sentAt = 0; g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.real = 0; g.lost = 0; g.outAt = 0; g.hudAt = 0; g.statsAt = 0; g.up = null; g.zoom = null; g.weapon = 'cannon'; tracker.rest?.();
+  clear(); g.cues = new Cues(); feed = null; g.waiting = false; g.began = !host(); g.sentAt = 0; g.paused = false; g.acc = 0; log.reset(); g.time = 0; g.real = 0; g.lost = 0; g.outAt = 0; g.hudAt = 0; g.statsAt = 0; g.up = null; g.zoom = null; g.weapon = 'cannon'; tracker.rest?.();
   const { size, quaternion, lift } = g.area, position = g.area.position.clone(); position.y += lift;
   if (g.what === 'record') { recorder = new Recorder(posture); recorder.root.position.copy(position); recorder.root.quaternion.copy(quaternion); scene.add(recorder.root); recorder.fit(size); g.mode = 'record'; show('hud'); hudFor(false); return; }
   // Two players and the heavy fight test fly with the standard weapons.
@@ -308,7 +309,7 @@ function pick(k) {
   if (W.tip && g.mode === 'play' && !g.told[W.id]) { g.told[W.id] = true; say(W.tip, 4); } text('s-zoom', `${W.zoom}×`); $('cross').dataset.w = k; wbtn.setAttribute('aria-label', `Weapon: ${W.label}. Tap for ${next.label}`);
   [...wbtn.querySelector('span').children].forEach((el, i) => el.classList.toggle('sel', WKEYS[i] === k));
 }
-const rotate = () => { pick(WKEYS[(WKEYS.indexOf(g.weapon) + 1) % WKEYS.length]); audio.tone(520, 0.05, 0.15); };
+const rotate = () => { pick(WKEYS[(WKEYS.indexOf(g.weapon) + 1) % WKEYS.length]); audio.cue({ cue: 'switch', weapon: g.weapon, held: true }); };
 // Switch on touch-down for speed; the click that follows a touch is ignored, but keyboard clicks count.
 wbtn.addEventListener('pointerdown', (e) => { e.preventDefault(); rotate(); });
 wbtn.addEventListener('click', (e) => { if (e.detail === 0) rotate(); });
@@ -461,7 +462,7 @@ function frame(dt) {
   let ray = null; if (stage) {
     // With two players the mission does not stop when one phone loses tracking; that phone just cannot fire.
     const two = host() || guest(), aiming = g.tracked && $('turn').hidden, other = two && duo.here && duo.you.paused && (guest() || feed && !feed.off); if (host() && !g.began) g.began = !!feed || !duo.here || g.time > 10;
-    const running = g.mode === 'play' && !g.paused && !other && g.began && (aiming || two); g.stopped = g.mode === 'play' && !running;
+    const running = g.mode === 'play' && !g.paused && !other && g.began && (aiming || two); g.stopped = g.mode === 'play' && !running; if (g.stopped !== g.stood) { g.stood = g.stopped; if (g.stopped) audio.still(); else g.cues.again = true; }
     if (two && g.mode === 'play' && !g.paused && g.tracked) { const lost = guest() && sim.silence > 2.5; if (guest() && sim.silence > 20) say('No answer from the other phone. To link again, pause and quit', 0.5, true); else if (other) say('Paused on the other phone', 0.5); else if (!g.began || (guest() && !sim.ready)) say('Waiting for the other phone', 0.5); else if (lost) say('Link lost. Reconnecting', 0.5, true); const on = guest() ? sim.ready && !lost : feed && !feed.off; text('mates', on ? '2 gunships' : guest() ? 'Link lost' : 'On your own'); $('mates').classList.toggle('off', !on); }
     if (g.mode === 'play' && !g.tracked && !g.paused) { g.lost = (g.lost ?? 0) + dt; } if (g.mode === 'play' && !g.tracked) say('Tracking lost. Point at the play area.', 0.5, true);
     if (running) {
@@ -470,7 +471,7 @@ function frame(dt) {
       if (!smooth?.busy && quality.add(tracker.clock?.raw || dt)) { log.note(`level ${quality.level} at ${Math.round(sim.time)} s`); sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
       if (g.what === 'stress') stress();
       ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; between.keep(sim); sim.step({ ...ray, trigger: aiming && (g.trigger || g.tap), weapon: g.weapon, zoom: g.zoom ?? undefined }); g.tap = false; }
-      between.show(sim, g.acc / DT, () => stage.update(dt)); events(); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
+      between.show(sim, g.acc / DT, () => stage.update(dt)); events(); for (const c of sim ? g.cues.step(sim, g.weapon) : []) audio.cue(c); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
     } else between.show(sim, g.acc / DT, () => stage.update(0)); // paused: nothing moves, but what is in view still changes
     pump(ray);
   }

@@ -1,6 +1,6 @@
 # Plan: player save, weapon loadouts and the hangar
 
-Status: steps 1 to 4 are built. The helicopter is the one built in code (`src/hangar/helicopter.js`).
+Status: steps 1 to 4 are built, and the sounds of step 5. The helicopter is the one built in code (`src/hangar/helicopter.js`).
 
 ## What the player sees
 
@@ -58,7 +58,7 @@ Each step goes live by itself and can be played.
 2. **Weapon slots and the simpler weapons.** 25 mm, 30 mm, 57 mm, 80 mm. Picked from a list on the pilot page until the hangar is there. Built.
 3. **Weapons that behave differently.** Fire on the ground, 68 mm loading, laser missile, airburst missile. Built, with first sounds.
 4. **Hangar.** Helicopter in dark blue and black camouflage, mist, cement floor, weapons in a V, loadouts, the recommendation for a first mission. Loaded only when opened, so missions start as fast as now. On an upright phone it lies on its side, as the mission does. Built: 39 draws and 33,000 triangles, 30 pictures a second with a processor 8 times slower.
-5. **Finish.** Sounds, balance runs for every weapon, old-phone speed test, How to play. Two players keep the standard weapons until loadouts are tested there.
+5. **Finish.** Sounds (built: every weapon has its own, with cues for reloading, overheating and being ready), balance runs for every weapon, old-phone speed test, How to play. Two players keep the standard weapons until loadouts are tested there.
 
 ## How the weapons lie in front of the helicopter
 

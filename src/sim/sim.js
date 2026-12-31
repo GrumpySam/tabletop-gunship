@@ -737,8 +737,9 @@ export class Sim {
       w.charge -= dt; if (w.loaded < w.ammo && w.charge <= 0) { w.loaded++; w.charge = W.charge; this.emit('loaded', { n: w.loaded }); } return;
     }
     const n = w.loaded, a = this.aimPoint, r = this.fan(W, n), up = Math.max(0, a.y - heightAt(a.x, a.z)), at = this.rng.range(0, Math.PI * 2); w.loaded = w.charge = 0; if (!n) return;
-    w.ammo -= n; if (w.reload <= 0) w.reload = W.reload; this.stats.shots[key] += n;
+    w.ammo -= n; if (w.reload <= 0) w.reload = W.reload; this.stats.shots[key] += n; this.volley = n;
     for (let i = 0; i < n; i++) { const t = at + i / n * Math.PI * 2, x = a.x + Math.sin(t) * r + this.rng.gauss() * W.spread, z = a.z + Math.cos(t) * r + this.rng.gauss() * W.spread, to = { x, y: heightAt(x, z) + up, z }; this.launch(key, this.muzzle(o, a), to, this.nearAim(to, W)); }
+    this.volley = 1;
   }
   // How far from the crosshair each of n rockets lands.
   fan(W, n) { return n < 2 ? 0 : W.fan * (0.4 + 0.6 * (n - 1) / (W.mag - 1)); }
@@ -747,7 +748,7 @@ export class Sim {
   // Puts a round in the air. who: which gunship fired it.
   launch(weapon, from, to, target, who = 0) {
     const W = this.T.weapons[weapon], s = { id: this.nextId++, weapon, from, pos: { ...from }, to, speed: this.opt.shots === 'real' ? W.realSpeed : W.speed, age: 0, travelled: 0, target, who };
-    this.shots.push(s); this.emit('fire', { weapon, who, s, arm: W.id, every: W.interval }); return s;
+    this.shots.push(s); this.emit('fire', { weapon, who, s, arm: W.id, every: W.interval, of: this.volley ?? 1 }); return s;
   }
   // A round fired on the other phone. late: seconds it has already been flying there.
   order({ weapon, from, to, target, late = 0 }) {
@@ -790,7 +791,7 @@ export class Sim {
     if (W.burst) return this.airburst(s, W);
     this.emit('impact', { x: p.x, y: p.y, z: p.z, weapon: s.weapon, who: s.who, arm: W.id }); this.nearRadar(p, 6, s.weapon !== 'cannon');
     const { hit, useless, metal } = this.strike(p, W, s.weapon, s.who); this.scare(p, W.splash + 8); if (W.fire && p.y < heightAt(p.x, p.z) + 3) this.ignite(p, W.fire, s);
-    if (W.bullets && metal) this.emit('clang', { x: p.x, y: p.y, z: p.z });
+    if (W.bullets && metal) this.emit('clang', { x: p.x, y: p.y, z: p.z, arm: W.id });
     if (s.weapon === 'cannon' && !hit && (useless || Math.abs(p.y - heightAt(p.x, p.z)) < 0.8)) this.glance(s, useless);
     if (hit) { this.stats.hits[s.weapon]++; this.emit('hit', { weapon: s.weapon, who: s.who }); } else if (useless) this.emit('ricochet', { who: s.who });
   }
