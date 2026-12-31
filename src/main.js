@@ -326,7 +326,7 @@ const twice = (on) => { g.twice = on; $('zoom').setAttribute('aria-pressed', on)
 $('zoom').addEventListener('pointerdown', (e) => { e.preventDefault(); twice(!g.twice); });
 $('zoom').addEventListener('click', (e) => { if (e.detail === 0) twice(!g.twice); });
 // A quick tap can start and end between frames, so each press is held until one step has used it.
-const setFire = (on) => { if (on) g.tap = true; g.trigger = on; $('fire').classList.toggle('down', on); };
+const setFire = (on) => { if (on) { g.tap = true; tracker?.seat?.shoot(); } g.trigger = on; $('fire').classList.toggle('down', on); };
 $('fire').addEventListener('pointerdown', (e) => { e.preventDefault(); try { $('fire').setPointerCapture(e.pointerId); } catch { /* not capturable */ } setFire(true); });
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fire').addEventListener(n, () => setFire(false));
 $('app').addEventListener('contextmenu', (e) => e.preventDefault());
@@ -494,7 +494,7 @@ function frame(dt) {
     } else between.show(sim, g.acc / DT, () => { stage.update(0); stage.aim(null); }); // paused: nothing moves, but what is in view still changes
     pump(ray);
   }
-  if (tracker?.kind === 'seat') { tracker.seat.cruise = ran; g.under = ran && tracker.seat.under > 5 ? (g.under ?? 0) + dt : 0; if (g.under > 0.5) say('Lift the phone. The battlefield is out in front of you', 0.4); } const drawing = performance.now(); g.work = drawing - began; if (!ran) smooth?.reset(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
+  if (tracker?.kind === 'seat') { tracker.seat.cruise = ran; if (ran && g.trigger) tracker.seat.shoot(); g.under = ran && tracker.seat.under > 5 ? (g.under ?? 0) + dt : 0; if (g.under > 0.5) say('Lift the phone. The battlefield is out in front of you', 0.4); } const drawing = performance.now(); g.work = drawing - began; if (!ran) smooth?.reset(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
   // When the sight covers the screen there is no need to draw the battlefield behind it as well.
   scene.matrixWorldAutoUpdate = true; if (stage) { stage.root.visible = true; const full = sight.draw(camera, [tracker?.room]); drawCost = performance.now() - drawing; stage.root.visible = !full; if (tracker?.room) tracker.room.visible = !full && options.look !== 'full'; scene.matrixWorldAutoUpdate = !full; } // the picture hides everything else, so nothing else needs working out
   if ($('debug').checked && g.time >= (g.statsAt ?? 0)) { g.statsAt = g.time + 0.25; $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}${sight ? `\npicture ${sight.target.width}x${sight.target.height}, level ${quality.level}${quality.auto ? ' auto' : ''}, ${Math.round((sight.drawn?.tris ?? 0) / 1000)}k triangles` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }

@@ -116,7 +116,7 @@ Playing from a chair, the near edge of the battlefield felt as if it was in the 
 | Looking down at the middle | 48° | 39°, from 33° to 44° |
 | Movement of the crosshair with the phone held still | 0 | under 1 mm |
 
-The way round is a square with rounded corners that also comes nearer and higher at times. One lap took just under two minutes, two and a half laps in a mission, which was too strong in a playtest. It is now a quarter of that, 0.8 degrees a second, about two thirds of a lap in a mission. It goes on in the direction last flown with the arrows, and stops while the game is paused.
+The way round is a square with rounded corners that also comes nearer and higher at times. One lap took just under two minutes, two and a half laps in a mission, which was too strong in a playtest. A quarter of that still made people miss, so it is now 0.5 degrees a second, less than half a lap in a mission, and the helicopter hovers while Fire is held and for 2.5 seconds after. A simulated player with a shaking hand kept the crosshair within 1.5 m of a standing enemy 33% of the time before, 39% with the hover, and 41% with a helicopter that never moves. It goes on in the direction last flown with the arrows, and stops while the game is paused.
 
 ### Why it still came down into the lap
 
@@ -136,4 +136,4 @@ Now it has a fixed place, with its middle at most 30 degrees below level. Whatev
 | Middle to one side, at the worst | 90 | 12 |
 | Time with the near edge more than 60 down | 79% | 0% |
 
-The price: held dead still on the near edge, the crosshair slowly gives way while the helicopter flies on, by at most 6 battlefield metres a second. Near the middle it stays exactly where it is.
+The price: held dead still on the near edge, the crosshair slowly gives way while the helicopter flies on, by at most 4 battlefield metres a second. Near the middle it stays exactly where it is.
