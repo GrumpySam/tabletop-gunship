@@ -1,6 +1,6 @@
 # Plan: player save, weapon loadouts and the hangar
 
-Status: steps 1 to 3 are built: the save and all eleven weapons, chosen on the pilot page. The hangar itself is still a plan.
+Status: steps 1 to 4 are built. The helicopter in the hangar is still the one drawn in code.
 
 ## What the player sees
 
@@ -48,7 +48,7 @@ What the trials showed:
 - Doubling the heat per shot makes the 25 mm overheat after 2.7 s, not 8, because cooling runs all the time. The heat per shot goes up by a fifth instead.
 - The 20 mm needs two hits on a soldier. A 25 mm that is only a little stronger also needs two, so it has to stop a soldier with one to feel different.
 - Airburst: 40 rounds over 36 m stop only 4 in 10 soldiers, 70 stop 7 in 10, 100 stop 8 in 10. Over 52 m even 100 stop only 5 to 6 in 10. So about 100 rounds over 36 m. Enemies usually keep about 58 m from the squad, which leaves room to use it, but not close to our own men. The rounds are worked out one by one and drawn as one effect, to stay fast on older phones.
-- The simulated gunner won 16 of 16 missions with every loadout that can stop a tank. Loadouts that cannot won 75 to 94 in 100 and lost more of the squad, so the pilot page says so (`tools/loadouts.mjs`). It aims better than people do.
+- The simulated gunner won 16 of 16 missions with every loadout that can stop a tank. Loadouts that cannot won 75 to 94 in 100 and lost more of the squad, so the hangar says so (`tools/loadouts.mjs`). It aims better than people do.
 
 ## Build order
 
@@ -57,7 +57,7 @@ Each step goes live by itself and can be played.
 1. **Save.** Call sign, finished missions, three loadouts, backup link, iPhone check. Built.
 2. **Weapon slots and the simpler weapons.** 25 mm, 30 mm, 57 mm, 80 mm. Picked from a list on the pilot page until the hangar is there. Built.
 3. **Weapons that behave differently.** Fire on the ground, 68 mm loading, laser missile, airburst missile. Built, with first sounds.
-4. **Hangar.** Helicopter in dark blue and black camouflage, mist, cement floor, weapons in a V, loadouts, the recommendation for a first mission. Loaded only when opened, so missions start as fast as now. On an upright phone it lies on its side, as the mission does.
+4. **Hangar.** Helicopter in dark blue and black camouflage, mist, cement floor, weapons in a V, loadouts, the recommendation for a first mission. Loaded only when opened, so missions start as fast as now. On an upright phone it lies on its side, as the mission does. Built: 39 draws and 33,000 triangles, 30 pictures a second with a processor 8 times slower. Still to come: the helicopter model made with Meshy.
 5. **Finish.** Sounds, balance runs for every weapon, old-phone speed test, How to play. Two players keep the standard weapons until loadouts are tested there.
 
 ## How the weapons lie in front of the helicopter

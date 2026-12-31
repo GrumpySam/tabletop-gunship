@@ -82,13 +82,19 @@ Enemies come out of buildings and in from the edges of the map, sometimes from s
 
 Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
 
-## Pilot and loadouts
+## Hangar and loadouts
 
-**Pilot and loadouts** on the start page, or the button at the top of the mission page, has the call sign, the missions finished and three loadouts to name. Everything is open from the first game. Each loadout holds a gun, a rocket and a missile, and the one left selected is the one that flies. Until the first mission is finished, the game recommends the standard weapons, with one button back to them. The page also says when nothing in a loadout can stop a tank. Two players always fly with the standard weapons. The hangar, where the weapons will be picked from the floor in front of the helicopter, is planned in [docs/plan-hangar.md](docs/plan-hangar.md).
+**Play** opens the hangar: the helicopter in the mist, with all eleven weapons on the floor in front of it. Tap a weapon to walk up to it and see what it is good against, then **Fit this one**. The weapons that fly have an amber outline. There are three loadouts at the top, each with a gun, a rocket and a missile, and the pencil names the one that is chosen. **Choose mission** goes on.
+
+Everything is open from the first game. Until the first mission is finished, the game recommends the standard weapons, with one button back to them. It also says when nothing in a loadout can stop a tank. Two players always fly with the standard weapons.
+
+The hangar is held sideways, like the mission. It is loaded when it opens and thrown away when a mission starts (`src/hangar/`), so it takes nothing from the game. A phone that cannot keep up gets a coarser picture and no mist, and one that cannot draw it at all gets the weapons as a list. The plan behind it is in [docs/plan-hangar.md](docs/plan-hangar.md).
 
 `node tools/loadouts.mjs 40` flies whole missions with twelve different loadouts and compares the results.
 
-It is saved on the phone, without an account. Quitting a mission halfway does not count as finishing it. Clearing the browser's data deletes the save. On iPhone it is kept inside the AR viewer, and Apple deletes that after a while without use.
+## Pilot
+
+**Pilot** on the start page has the call sign, the missions finished and the backup link. The save, loadouts included, is kept on the phone, without an account. Quitting a mission halfway does not count as finishing it. Clearing the browser's data deletes the save. On iPhone it is kept inside the AR viewer, and Apple deletes that after a while without use.
 
 **Get the backup link** puts the whole save in a link. Opening it brings the pilot back, on the same phone or another one. If there is already a pilot on that phone, the game asks before replacing it. Anyone who has the link gets a copy of the pilot. The save sits after the `#` in the link, so opening it does not send the save to the web server. On iPhone it is then handed to the viewer as part of the page's address, which Variant and the web server do see.
 

@@ -18,8 +18,9 @@ These need a real phone or real people. Nothing on this page has been done yet.
 7. **Sound.** Pass: voices are understandable over the guns on the phone's speaker.
 8. **Comparisons.** Play a minute of each choice under "Compare design choices" and note your preference.
 9. **The save.** Finish a mission, choose a call sign, then close the browser (on iPhone: the viewer) completely and open the game again. Pass: the call sign is at the top of the mission page. On iPhone, try it again after a few days.
-10. **Weapons.** Under Pilot and loadouts, fly one mission with Redline, Cinder and Downpour, and one with Sledge, Fistful and Piper. Pass: each feels clearly different from the standard one, holding Fire to load Fistful is understood from the button, and Piper can be steered onto a moving vehicle. Note whether tanks are a problem without a missile that stops them.
-11. **Backup link.** Send the backup link to another phone and open it there. Pass: the same call sign, missions and loadout names.
+10. **Weapons.** In the hangar, fit and fly one mission with Redline, Cinder and Downpour, and one with Sledge, Fistful and Piper. Pass: each feels clearly different from the standard one, holding Fire to load Fistful is understood from the button, and Piper can be steered onto a moving vehicle. Note whether tanks are a problem without a missile that stops them.
+11. **The hangar.** Hold the phone both ways, and once with screen rotation locked. Pass: it always reads upright when the phone is held sideways, every weapon opens on the first tap, the mist moves smoothly, and Back from a weapon returns to the whole floor.
+12. **Backup link.** Send the backup link to another phone and open it there. Pass: the same call sign, missions and loadout names.
 
 Also look for:
 

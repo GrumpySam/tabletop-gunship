@@ -2,7 +2,7 @@
 import { OPTIONS } from './options.js';
 import { picture, ICONS } from './pictures.js';
 const $ = (id) => document.getElementById(id);
-const PARENT = { home: 'home', viewer: 'home', missions: 'home', area: 'missions', settings: 'home', guide: 'home', pilot: 'home', gate: 'home', dev: 'home' };
+const PARENT = { home: 'home', viewer: 'home', hangar: 'home', missions: 'hangar', area: 'missions', settings: 'home', guide: 'home', pilot: 'home', gate: 'home', dev: 'home' };
 export const PAGES = Object.keys(PARENT);
 // Keeps players out of the unfinished parts. It is no secret: anyone who reads this file can see it.
 export const CODE = '3579';
@@ -50,10 +50,11 @@ export class Pages {
     Object.assign(this, { show, busy, arrive, still, now: 'home' }); if (!still) history.replaceState(null, '');
     addEventListener('popstate', (e) => { if (!this.busy()) this.open(e.state?.page ?? 'home', ''); });
     for (const b of document.querySelectorAll('[data-page]')) b.onclick = () => this.open(b.dataset.page);
-    for (const b of document.querySelectorAll('.back')) b.onclick = () => !this.still && history.state?.page ? history.back() : this.open(PARENT[this.now], '');
+    for (const b of document.querySelectorAll('.back')) b.onclick = () => this.back();
     for (const e of document.querySelectorAll('[data-picture]')) e.innerHTML = picture(e.dataset.picture);
     this.keypad();
   }
+  back() { if (!this.still && history.state?.page) history.back(); else this.open(PARENT[this.now], ''); }
   // how: what happens to the browser's own back button: a new step, the same step, or nothing.
   open(id, how = 'push') {
     if (id === 'pilot' && this.now !== id) PARENT.pilot = this.now === 'missions' ? 'missions' : 'home'; // it can be reached from both

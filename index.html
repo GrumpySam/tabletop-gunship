@@ -6,19 +6,23 @@
 <meta name="theme-color" content="#15191c">
 <title>Tabletop Gunship</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2315191c'/><path d='M16 5v7M16 20v7M5 16h7M20 16h7' stroke='%23ffc23d' stroke-width='3'/></svg>">
-<link rel="stylesheet" href="src/style.css?v=54e37de3">
+<link rel="stylesheet" href="src/style.css?v=ce90d351">
 <!-- versions -->
-<meta name="version" content="66e579">
+<meta name="version" content="5bbd7b">
 <script type="importmap">
 {
  "imports": {
-  "./src/arsenal.js": "./src/arsenal.js?v=331a0ff1",
+  "./src/arsenal.js": "./src/arsenal.js?v=596d69a0",
   "./src/check.js": "./src/check.js?v=2f200f1e",
   "./src/compass.js": "./src/compass.js?v=6665b1b5",
   "./src/framelog.js": "./src/framelog.js?v=a7eb7707",
+  "./src/hangar/arms3d.js": "./src/hangar/arms3d.js?v=0085bb1b",
+  "./src/hangar/helicopter.js": "./src/hangar/helicopter.js?v=4ac21e9d",
+  "./src/hangar/page.js": "./src/hangar/page.js?v=4a35f67e",
+  "./src/hangar/scene.js": "./src/hangar/scene.js?v=2973db1f",
   "./src/launch.js": "./src/launch.js?v=d8b2ec13",
-  "./src/main.js": "./src/main.js?v=5dbc7fcc",
-  "./src/menu.js": "./src/menu.js?v=7e7f7551",
+  "./src/main.js": "./src/main.js?v=a1344943",
+  "./src/menu.js": "./src/menu.js?v=7da3edab",
   "./src/net/feed.js": "./src/net/feed.js?v=36ef3bcc",
   "./src/net/link.js": "./src/net/link.js?v=9b785569",
   "./src/net/mirror.js": "./src/net/mirror.js?v=a3caa011",
@@ -28,7 +32,7 @@
   "./src/net/session.js": "./src/net/session.js?v=ac43fa5c",
   "./src/options.js": "./src/options.js?v=a45aaf33",
   "./src/pictures.js": "./src/pictures.js?v=67ce724b",
-  "./src/pilot.js": "./src/pilot.js?v=86c2f428",
+  "./src/pilot.js": "./src/pilot.js?v=f8098f9b",
   "./src/placement.js": "./src/placement.js?v=46910aa3",
   "./src/recorder-path.js": "./src/recorder-path.js?v=4c5f2f15",
   "./src/recorder.js": "./src/recorder.js?v=48c01172",
@@ -79,7 +83,7 @@
       <h1>Tabletop Gunship</h1>
       <p id="hello" class="lede">Your phone is the attack helicopter. Keep the squad alive while they cross your table.</p>
       <button id="play" class="primary">Play</button>
-      <button id="go-pilot" data-page="pilot">Pilot and loadouts</button>
+      <button id="go-pilot" data-page="pilot">Pilot</button>
       <div class="row"><button data-page="settings">Settings</button><button data-page="guide">How to play</button></div>
       <p id="ar-note" class="note" role="status"></p>
     </div>
@@ -97,8 +101,19 @@
     <div class="go"><p id="viewer-note" class="note" role="status"></p><button id="go-viewer" class="primary" disabled>Getting ready</button></div>
   </section>
 
+  <section id="hangar" class="screen" hidden>
+    <canvas id="hangar-view" aria-hidden="true"></canvas>
+    <p id="hangar-wait" class="note" role="status">Opening the hangar</p>
+    <div class="screen pass">
+      <header><button class="back">Back</button><h1 id="hangar-title">Hangar</h1><div id="hangar-tabs"></div><button id="hangar-name" class="small" aria-label="Rename this loadout"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-5L16 4l4 4L9 19zM14 6l4 4"/></svg></button></header>
+      <div id="hangar-list" hidden></div>
+      <div id="hangar-side"></div>
+      <div id="hangar-go"></div>
+    </div>
+  </section>
+
   <section id="missions" class="screen page" hidden>
-    <header><button class="back">Back</button><h1>Choose a mission</h1><button id="who" class="small" data-page="pilot"></button></header>
+    <header><button class="back">Back</button><h1>Choose a mission</h1><button id="who" class="small" data-page="hangar"></button></header>
     <div class="cards">
       <button class="card" data-mission="boatIn"><img src="img/boat.webp" alt=""><b>Shore landing</b><span>In by boat, out by helicopter</span></button>
       <button class="card" data-mission="heloIn"><img src="img/helicopter.webp" alt=""><b>Air assault</b><span>In by helicopter, out by boat</span></button>
@@ -130,7 +145,7 @@
     <ol class="tiles four">
       <li><div data-picture="square"></div><b>Mark the play area</b><span>On the floor or on a table.</span></li>
       <li><div data-picture="look"></div><b>Look around</b><span>Move the phone to aim. The squad stays in the middle.</span></li>
-      <li><div data-picture="weapon"></div><b>Change weapon</b><span>The gun for soldiers, rockets for cars, the missile for tanks. Choose others on the pilot page.</span></li>
+      <li><div data-picture="weapon"></div><b>Change weapon</b><span>The gun for soldiers, rockets for cars, the missile for tanks. Choose others in the hangar.</span></li>
       <li><div data-picture="fire"></div><b>Fire</b><span>Cover the squad while they take a part from the enemy radar, until they are picked up.</span></li>
     </ol>
   </section>
@@ -204,6 +219,6 @@
   <div id="turn" class="screen shade" hidden><div class="sheet"><h1>Turn your phone sideways</h1><p class="note">The game is laid out for landscape. If the screen stays upright, turn on auto-rotate.</p><button id="turn-skip">Play upright anyway</button></div></div>
   <pre id="stats" hidden></pre>
 </div>
-<script type="module" src="src/main.js?v=5dbc7fcc"></script>
+<script type="module" src="src/main.js?v=a1344943"></script>
 </body>
 </html>

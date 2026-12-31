@@ -13,9 +13,10 @@ import { loadModels } from './view/models.js';
 import { Placement, HEIGHTS, LIMIT } from './placement.js';
 import { Scan } from './track/scan.js';
 import { shareText } from './share.js';
-import { Pilot, pilotPage, carried, summary } from './pilot.js';
+import { Pilot, pilotPage, nameLoadout, carried, summary } from './pilot.js';
 import { rookie, finished, pack as packPilot } from './save.js';
 import { equip, tankers } from './arsenal.js';
+import { HangarPage } from './hangar/page.js';
 import { Recorder } from './recorder.js';
 import { FrameLog } from './framelog.js';
 import { DesktopTracker } from './track/desktop.js';
@@ -61,8 +62,16 @@ const vol = volumes(query.has('volume') ? unpack(query.get('volume')) : store.ge
 const sounds = () => soundPanel(vol, (now, k) => { store.set('gunship.volume', now); mix(); if (g.mode === 'home') audio.start(true); audio.sample(k); });
 let posture = 'standing', called = /^\d{4}$/.test(query.get('code') ?? '') ? query.get('code') : null; // called: came in by a link from the other phone
 const fill = (id, group) => $(id).replaceChildren(...Object.keys(OPTIONS).filter((k) => OPTIONS[k].group === group && !(iPhone && k === 'smooth')).map((k) => setting(k, options, save)));
-const pages = new Pages({ busy: () => g.mode !== 'home', still: inViewer, show: (id) => { if (audio.on) audio.stop(); show(id); }, arrive: {
-  home: () => greet(), pilot: () => { $('pilot-title').textContent = g.earned ? 'Choose your call sign' : 'Pilot'; g.earned = false; pilotPage($('pilot-body'), pilot, { share: (b) => shareText(b, 'Gunship backup link', pilot.link(HERE), phone), other, swap: () => replace(other) }); },
+// From the hangar on the game is held sideways. A phone that keeps its screen upright gets these pages on their side, as in the mission.
+const FLAT = ['hangar', 'missions', 'area'], lie = (id) => { const on = inViewer || (phone && !iPhone && FLAT.includes(id)); if (turned.on !== on) turned.use(on); };
+if (phone && !iPhone) addEventListener('devicemotion', (e) => { const a = e.accelerationIncludingGravity; if (g.mode === 'home' && turned.way && a?.x != null) turned.update(Math.min(0.1, (e.interval || 16) / 1000), a.x / 9.8, a.y / 9.8); }); // which way round the phone is held
+const hangar = new HangarPage(pilot, {
+  closer: () => { if (!inViewer) history.pushState({ page: 'hangar' }, ''); }, farther: () => inViewer ? hangar.open() : history.back(), next: () => pages.open('missions'),
+  rename: () => modal('Name this loadout', [nameLoadout(pilot)], [['Done', () => { $('modal').hidden = true; hangar.draw(); }, true]]),
+});
+const pages = new Pages({ busy: () => g.mode !== 'home', still: inViewer, show: (id) => { if (audio.on) audio.stop(); if (id !== 'hangar') hangar.leave(); lie(id); show(id); }, arrive: {
+  hangar: () => hangar.open(),
+  home: () => greet(), pilot: () => { $('pilot-title').textContent = g.earned ? 'Choose your call sign' : 'Pilot'; g.earned = false; pilotPage($('pilot-body'), pilot, { hangar: () => pages.open('hangar'), share: (b) => shareText(b, 'Gunship backup link', pilot.link(HERE), phone), other, swap: () => replace(other) }); },
   missions: () => { $('who').replaceChildren(make('small', { textContent: pilot.data.call || 'Pilot' }), pilot.loadout.name); for (const b of document.querySelectorAll('[data-mission]')) b.setAttribute('aria-current', options.mission === b.dataset.mission); },
   area: () => markArea(),
   settings: () => { $('set-sound').replaceChildren(sounds()); fill('set-rules', 'rules'); fill('set-view', 'view'); },
@@ -102,20 +111,20 @@ $('dev-standard').onclick = () => { const std = defaults(); for (const k in OPTI
 $('dev-lock').onclick = () => { lock(); pages.open('home', 'replace'); };
 
 let arReady = false, away = false; // away: an iPhone outside the viewer, where the game first has to be opened in it
-$('play').onclick = () => pages.open(iPhone && !inViewer && !arReady ? 'viewer' : 'missions');
+$('play').onclick = () => pages.open(iPhone && !inViewer && !arReady ? 'viewer' : 'hangar');
 (iPhone ? ready() : Promise.resolve('here')).then(async (state) => {
   const ok = await WebXRTracker.supported(), b = $('go-ar'); arReady = ok; if (iPhone && pages.now === 'home') greet(); away = !ok && state === 'open'; b.disabled = !ok; b.textContent = ok ? 'Start' : 'AR is not available here'; if (pages.now === 'dev') lobby();
   if (away) {
     const why = elsewhere(); if (why?.sure) { away = 'link'; $('viewer-why').textContent = `${why.text} There the game can open in a small free viewer that shows AR, which iPhone browsers cannot do by themselves.`; $('viewer-steps').hidden = true; } else if (why) $('viewer-note').textContent = why.text;
     $('go-viewer').disabled = false; $('go-viewer').textContent = away === 'link' ? 'Copy the link' : 'Open the viewer'; return;
   }
-  if (ok) { if (pages.now === 'viewer') pages.open('missions', 'replace'); return; }
+  if (ok) { if (pages.now === 'viewer') pages.open('hangar', 'replace'); return; }
   const text = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : iPhone ? WHY[state] ?? WHY.silent : phone ? 'This phone or browser has no AR. The game needs Chrome on an Android phone that supports Google Play Services for AR.' : 'This game is played in AR. Open this page on your phone: Chrome on Android, or Safari on an iPhone.';
   $('ar-note').textContent = $('viewer-note').textContent = $('start-note').textContent = text; $('go-viewer').textContent = 'The viewer is not available'; if (!iPhone) $('play').disabled = true;
 });
 async function copyLink() { const u = bring ? `${HERE}#pilot=${packPilot(bring)}` : HERE; try { await navigator.clipboard.writeText(u); $('go-viewer').textContent = 'Copied. Paste it in Safari'; } catch { $('viewer-note').textContent = `Open this address in Safari: ${u}`; } }
-// The viewer starts at the missions, with the choices made here.
-$('go-viewer').onclick = () => away === 'link' ? copyLink() : open({ ...options, ...Object.fromEntries(query), page: 'missions', volume: pack(vol), ...(unlocked() ? { dev: CODE } : {}), ...(bring ? { pilot: packPilot(bring) } : {}) });
+// The viewer starts in the hangar, with the choices made here.
+$('go-viewer').onclick = () => away === 'link' ? copyLink() : open({ ...options, ...Object.fromEntries(query), page: 'hangar', volume: pack(vol), ...(unlocked() ? { dev: CODE } : {}), ...(bring ? { pilot: packPilot(bring) } : {}) });
 $('go-ar').onclick = $('duo-start').onclick = () => begin('mission', true);
 $('go-stress').onclick = () => begin('stress', arReady); $('go-record').onclick = () => begin('record', arReady);
 
@@ -134,7 +143,7 @@ const savedPoses = () => { $('save-record').hidden = !store.get('gunship.poses')
 
 async function begin(what, ar) {
   if (!ar && matchMedia('(pointer: coarse)').matches) await document.documentElement.requestFullscreen?.().catch(() => {});
-  g.what = what; g.mode = 'start'; if (audio.on) audio.stop(); audio.start(); show(null); $('ar-note').textContent = '';
+  hangar.drop(); g.what = what; g.mode = 'start'; if (audio.on) audio.stop(); audio.start(); show(null); $('ar-note').textContent = '';
   try { await loadModels(); } catch (e) { goHome('home'); $('ar-note').textContent = `The models could not be loaded (${e.message}). Check the connection and try again.`; return; }
   tracker = ar ? inViewer ? new ViewerTracker(renderer, scene, camera, $('app')) : new WebXRTracker(renderer, scene, camera, $('page')) : new DesktopTracker(renderer, scene, camera, $('look'), () => turned.way);
   try { await tracker.start({ onFrame: frame, onPose: ({ tracked }) => { g.tracked = tracked; }, onEnd: () => goHome() }); }
@@ -476,6 +485,7 @@ function stress() {
   g.trigger = true; if (Math.floor(g.time) % 3 === 0) pick('rockets'); else pick('cannon');
   if (g.time > 45) { sim.finish('done'); }
 }
-if (query.has('debug')) window.game = { pilot, turned, duo: () => duo, feed: () => feed, g, audio, sight: () => sight, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
+if (query.has('debug')) window.game = { pilot, hangar, turned, duo: () => duo, feed: () => feed, g, audio, sight: () => sight, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
 loadModels().catch(() => {}); // start early; begin() waits for it and reports any failure
+$('hangar').querySelector('.back').onclick = () => hangar.seen ? hangar.on.farther() : pages.back();
 { const to = query.get('page') ?? (called ? 'dev' : null); if (PAGES.includes(to) && to !== 'home') pages.open(to, ''); else greet(); arrived(); }
