@@ -33,7 +33,7 @@ Tap **Start** and hold the phone sideways. A short room scan comes first, which 
 
 ## Sitting down
 
-**Play sitting down** needs no AR, no camera and no marking, so it also works in Safari on an iPhone without the extra viewer, and on phones without AR. Hold the phone the way that is comfortable, in a chair, on a sofa or lying down, and tap **Start**: the squad is where the phone points at that moment. Turn the phone to aim. The helicopter slowly flies its own way round the battlefield, nearly two minutes a lap; hold one of the two **Fly round** arrows to go faster or the other way. The crosshair stays on the same spot on the ground meanwhile. The aim cannot leave the battlefield, and turning the phone further than that moves its resting place along. **Centre the view** is in the pause menu.
+**Play sitting down** needs no AR, no camera and no marking, so it also works in Safari on an iPhone without the extra viewer, and on phones without AR. Hold the phone up in front of you, in a chair, on a sofa or lying down, and tap **Start**: the squad is where the phone points at that moment. The battlefield stays there, out in front of you. It is never lower than 30 degrees below level, so it cannot end up in your lap; if the phone points under it, the game says to lift it. Turn the phone to aim. The helicopter slowly flies its own way round the battlefield, nearly two minutes a lap; hold one of the two **Fly round** arrows to go faster or the other way. The crosshair stays on the same spot on the ground meanwhile. Turning the phone further to the side than the battlefield reaches takes it along. **Centre the view** is in the pause menu.
 
 On an iPhone, answer **Allow** when it asks about motion. The game in Safari and the game in the viewer each keep their own pilot; the one from Safari is offered to the viewer when it opens. The phone needs a gyroscope. Two players only works standing. The numbers are in `src/track/seat.js`.
 
@@ -45,23 +45,24 @@ On an iPhone, answer **Allow** when it asks about motion. The game in Safari and
 | Go round the battlefield | Walk. Sitting down: hold a **Fly round** arrow |
 | Change weapon | Tap the bottom-left button |
 | Fire | Hold the bottom-right button |
+| Look closer | Tap **2×** above Fire, and again to go back. Every weapon has the same zoom, wide enough to follow the whole fight |
 | Sound, restart, move the play area | The pause button, top right |
 
 **Settings** on the start page has the sound, the mission rules, and the view and aiming. All sound, the voices, and the guns and effects each have their own level and mute button, also in the pause menu.
 
-| Weapon | Zoom | Use it on | Cost |
-|---|---|---|---|
-| Gun: **Drumfire**, 20 mm | 3.6× | Soldiers and cars | 20 rounds a second, overheats after 16 seconds. Does nothing to tanks |
-| Redline, 25 mm | 3.6× | Soldiers | As fast, one hit stops a soldier, overheats twice as quickly |
-| Sledge, 30 mm | 3.6× | Soldiers and cars | Half as fast, heavier rounds with a wider hit, overheats quickly |
-| Rockets: **Brawler**, 70 mm | 2.8× | Vehicles and groups | One rocket, then a 1.25 second reload |
-| Cinder, 70 mm fire | 2.8× | Closing off a way in | The ground burns for 7 seconds. Soldiers go round it, drivers stop and wait |
-| Wolfpack, 57 mm | 2.8× | Several small targets | Hold for up to seven in a row. They reload one by one |
-| Fistful, 68 mm | 2.8× | Groups | Hold to load up to five, let go to fire them together over 3 to 4 times the area |
-| Bodkin, 80 mm sabot | 2.8× | Single vehicles, tanks | No blast, so it has to hit. Seven stop a tank. Reloads twice as fast |
-| Missile: **Huntsman**, 114 mm | 2× | Tanks | One shot, 5.5 second reload. Fire and forget: it flies to where you aimed |
-| Piper, 129 mm laser | 2× | Moving tanks | Follows the crosshair until it lands. Wider blast |
-| Downpour, 179 mm airburst | 1.8× | Everything but tanks | Bursts high up and throws 240 tungsten rounds down at once, over a circle 52 metres across. 9 second reload |
+| Weapon | Use it on | Cost |
+|---|---|---|
+| Gun: **Drumfire**, 20 mm | Soldiers and cars | 20 rounds a second, overheats after 16 seconds. Does nothing to tanks |
+| Redline, 25 mm | Soldiers | As fast, one hit stops a soldier, overheats twice as quickly |
+| Sledge, 30 mm | Soldiers and cars | Half as fast, heavier rounds with a wider hit, overheats quickly |
+| Rockets: **Brawler**, 70 mm | Vehicles and groups | One rocket, then a 1.25 second reload |
+| Cinder, 70 mm fire | Closing off a way in | The ground burns for 7 seconds. Soldiers go round it, drivers stop and wait |
+| Wolfpack, 57 mm | Several small targets | Hold for up to seven in a row. They reload one by one |
+| Fistful, 68 mm | Groups | Hold to load up to five, let go to fire them together over 3 to 4 times the area |
+| Bodkin, 80 mm sabot | Single vehicles, tanks | No blast, so it has to hit. Seven stop a tank. Reloads twice as fast |
+| Missile: **Huntsman**, 114 mm | Tanks | One shot, 5.5 second reload. Fire and forget: it flies to where you aimed |
+| Piper, 129 mm laser | Moving tanks | Follows the crosshair until it lands. Wider blast |
+| Downpour, 179 mm airburst | Everything but tanks | Bursts high up and throws 240 tungsten rounds down at once, over a circle 52 metres across. 9 second reload |
 
 You carry one of each kind. The ones in bold are the standard weapons. The numbers are in `src/tuning.js`, the names in `src/arsenal.js`.
 

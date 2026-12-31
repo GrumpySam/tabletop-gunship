@@ -38,16 +38,16 @@ export const TUNING = {
   // bullets: no blast, so a car breaks down before it blows up. kick: how hard it shakes the view.
   weapons: {
     // Hold to fire. Overheats.
-    cannon:  { id: 'g20', label: 'Drumfire', bullets: true, kick: 0.9, zoom: 3.6, interval: 0.05, damage: 17, splash: 0.7, spread: 0.8, assist: 0.35, speed: 880, realSpeed: 880,
+    cannon:  { id: 'g20', label: 'Drumfire', bullets: true, kick: 0.9, interval: 0.05, damage: 17, splash: 0.7, spread: 0.8, assist: 0.35, speed: 880, realSpeed: 880,
                heatPerShot: 0.015, cool: 0.24, unlock: 0.25, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, soft: 0.2, light: 0, armour: 0 },
                // Rounds glance off open ground at a shallow angle: never above `from` degrees, up to `chance` of them at `to` and below.
                ricochet: { from: 50, to: 25, chance: 0.8, speed: [90, 180] } },
     // homing: rounds drift towards an enemy within `radius` metres of where they were aimed, at `rate` metres a second.
     // One rocket, then a reload.
-    rockets: { id: 'r70', label: 'Brawler', kick: 4, zoom: 2.8, interval: 0.13, damage: 62, splash: 7.5, spread: 3, speed: 420, realSpeed: 700,
+    rockets: { id: 'r70', label: 'Brawler', kick: 4, interval: 0.13, damage: 62, splash: 7.5, spread: 3, speed: 420, realSpeed: 700,
                mag: 1, reload: 1.25, motor: 0.8, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, soft: 1, light: 0.65, armour: 0.2 } },
     // Fire and forget: it flies to where the crosshair was. One per press.
-    atgm:    { id: 'm114', label: 'Huntsman', kick: 7, zoom: 2, interval: 0.5, damage: 800, splash: 7, spread: 0, speed: 340, realSpeed: 445,
+    atgm:    { id: 'm114', label: 'Huntsman', kick: 7, interval: 0.5, damage: 800, splash: 7, spread: 0, speed: 340, realSpeed: 445,
                mag: 1, reload: 5.5, motor: 0.6, single: true, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, soft: 1, light: 1, armour: 1 } },
   },
   arms: {
@@ -66,7 +66,7 @@ export const TUNING = {
     // steer: it chases the crosshair until it lands, this many metres a second along the ground. Slower, so that there is time to move it.
     m129: { damage: 900, splash: 8.5, speed: 220, realSpeed: 240, steer: 110, homing: { radius: 0, rate: 0 } },
     // burst: goes off `up` metres above the crosshair and throws all its rounds down at the same moment. Damage and splash are for one round.
-    m179: { damage: 34, bullets: true, splash: 1.5, zoom: 1.8, reload: 9, homing: { radius: 0, rate: 0 }, vs: { soldier: 1, soft: 0.5, light: 0.1, armour: 0 }, burst: { up: 44, rounds: 240, radius: 26 } },
+    m179: { damage: 34, bullets: true, splash: 1.5, reload: 9, homing: { radius: 0, rate: 0 }, vs: { soldier: 1, soft: 0.5, light: 0.1, armour: 0 }, burst: { up: 44, rounds: 240, radius: 26 } },
   },
   // The director watches the fight and decides when, how many and what to send. Threat is counted in points.
   director: {
@@ -122,10 +122,11 @@ export const TUNING = {
   },
   // insert: long enough for the squad to say why they are here. take: getting the part out of the radar. detonate: from then until it blows up.
   mission: { insert: 20, take: 38, detonate: 8, hold: 46, transportLead: 11, board: 7, leave: 11 },
-  // Weapon zooms were set with the play area on the floor: the phone about 1.4 m above an area 0.9 m long, which is 435 m up in the battlefield.
+  // Every weapon has the same zoom, wide enough to follow the fight, and a button that doubles it.
+  // zoom: with the play area on the floor, the phone about 1.4 m above an area 0.9 m long, which is 435 m up in the battlefield.
   // Nearer than that (a raised or larger area) the sight zooms out. ease: 1 would show exactly as much ground as on the floor, 0 would change nothing.
-  // least: below this the camera picture would show through. Closer weapons stop a little sooner, so they never all look alike.
-  view: { height: 435, ease: 0.6, least: 1.5, settle: 8 },
+  // least: below this the camera picture would show through. seated: sitting down, where the distance is always about the same.
+  view: { zoom: 2, twice: 2, seated: 2.15, height: 435, ease: 0.6, least: 1.5, settle: 8 },
   aim: { steadyTau: 0.045, quickDeg: 0.35, // seconds of steadying per step of zoom; it lets go as the phone turns further than quickDeg from the view
     assistDeg: 1.2, smoothTau: 0.12 },
 };

@@ -29,8 +29,8 @@ const FINISH = `precision mediump float; uniform sampler2D tMap, tGlow, tWide, t
     gl_FragColor.rgb += grain * (0.13 * (1.0 - gl_FragColor.g * 0.65) + 0.02);
   }`;
 const BLUE = [0.19, 0.54, 1.25]; // red, green and blue of your own side, as shares of how bright it is
-// The zoom to use for a weapon. height: how far the phone is above the battlefield, in battlefield metres. taste: the player's own setting.
-export function zoomFor(zoom, height, view, taste = 1) { return Math.max(view.least + Math.max(0, zoom - 2) * 0.3, zoom * taste * Math.min(1, Math.max(0.2, height / view.height) ** view.ease)); }
+// The zoom to use. height: how far the phone is above the battlefield, in battlefield metres, or null sitting down. taste: the player's own setting. twice: the 2× button.
+export function zoomFor(height, view, taste = 1, twice = false) { return Math.max(view.least, taste * (height === null ? view.seated : view.zoom * Math.min(1, Math.max(0.2, height / view.height) ** view.ease))) * (twice ? view.twice : 1); }
 export class Sight {
   // now: { px, samples }, the picture's longest side and its edge smoothing.
   constructor(renderer, scene, now) {

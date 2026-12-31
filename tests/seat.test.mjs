@@ -3,28 +3,43 @@ import { Seat, Sense, SEAT, pointing, pageAngle } from '../src/track/seat.js'; i
 const RAD = Math.PI / 180, V = (x, y, z) => new THREE.Vector3(x, y, z), held = (yaw, pitch, roll = 0) => new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch * RAD, yaw * RAD, roll * RAD, 'YXZ'));
 const looks = (s) => V(0, 0, -1).applyQuaternion(s.view), spot = (s) => s.ground(V(0, 0, 0)).clone(), run = (s, secs, fly = 0) => { for (let i = 0; i < secs * 60; i++) s.step(1 / 60, fly); }, lean = (s) => { const f = looks(s), r = f.clone().cross(V(0, 1, 0)).normalize(); return Math.asin(V(0, 1, 0).applyQuaternion(s.view).dot(r)) / RAD; };
 
-test('sitting down, the squad is where the phone pointed at the start, however it was held', () => {
-  for (const q of [held(0, 0), held(130, -50), held(-70, 75), held(20, -20, 90), held(200, -88, 30)]) {
+// Where the middle of the battlefield and its nearest edge are in the player's own surroundings, in degrees below level.
+const below = (s, p) => -Math.asin(s.room(p.clone().sub(s.eye).normalize()).y) / RAD, middle = (s) => below(s, V(0, 0, 0)), edge = (s) => below(s, V(Math.max(-s.half, Math.min(s.half, s.eye.x)), 0, Math.max(-s.half, Math.min(s.half, s.eye.z))));
+
+test('sitting down, the squad is where the phone pointed at the start, but never down at the lap', () => {
+  for (const q of [held(0, 0), held(130, -25), held(-70, 75), held(20, -20, 90)]) {
     const s = new Seat(); s.hold(q); run(s, 0.1); assert.ok(spot(s).length() < 0.01, `${spot(s).toArray()}`); assert.ok(Math.abs(lean(s)) < 1, 'level');
-    // The player's own right is right in the view, degree for degree.
+    // The player's own right is right in the view, about degree for degree.
     s.hold(q.clone().multiply(held(-6, 0))); s.step(1 / 60); const mid = V(0, 0, 0).sub(s.eye).normalize(); assert.ok(Math.abs(looks(s).angleTo(mid) / RAD - 6) < 0.2); assert.ok(spot(s).x > 0.05, 'to the right');
     s.hold(q.clone().multiply(held(0, 6))); s.step(1 / 60); assert.ok(spot(s).z < -0.05, 'further away');
   }
+  // Held like a book, or flat in the lap, and turned any way: straight ahead, 30 degrees below level.
+  for (const [yaw, pitch, roll] of [[0, -50, 0], [130, -60, 8], [200, -88, 0], [-40, -89.9, 0]]) { const s = new Seat(); s.hold(held(yaw, pitch, roll)); run(s, 1); assert.ok(Math.abs(middle(s) - SEAT.low) < 0.5, `${pitch}: ${middle(s)}`); assert.ok(s.under > 1, 'the phone points below it'); for (let p = pitch; p <= -30; p += 0.5) { s.hold(held(yaw, p)); s.step(1 / 60); } assert.ok(spot(s).length() < 0.15, `lifted, there is the squad: ${spot(s).toArray()}`); assert.equal(s.under, 0); }
 });
-test('sitting down, the aim cannot leave the battlefield, and turning too far moves the resting place along', () => {
-  const s = new Seat(), q = held(0, -30); s.hold(q); for (let a = 0; a <= 170; a += 0.5) { s.hold(held(-a, -30)); s.step(1 / 60); const p = spot(s); assert.ok(Math.abs(p.x) < s.half + SEAT.margin + 0.005 && Math.abs(p.z) < s.half + SEAT.margin + 0.005, `${a}: ${p.toArray()}`); }
-  assert.ok(Math.abs(lean(s)) < 12, 'still about level'); const edge = looks(s); s.hold(held(-150, -30)); s.step(1 / 60); assert.ok(looks(s).angleTo(edge) / RAD > 14, 'turning back is followed at once');
-  for (let a = -30; a <= 89; a += 1) { s.hold(held(-150, a)); s.step(1 / 60); } assert.ok(Math.abs(spot(s).z) <= s.half + SEAT.margin + 0.01, 'also when pointed at the ceiling');
+test('sitting down, the battlefield comes along when the phone turns past it, but not down', () => {
+  const s = new Seat(), q = held(0, -30); s.hold(q); for (let a = 0; a <= 170; a += 0.5) { s.hold(held(-a, -30)); s.step(1 / 60); const p = spot(s); assert.ok(Math.abs(p.x) < s.half + 0.2 && Math.abs(p.z) < s.half + 0.2, `${a}: ${p.toArray()}`); }
+  assert.ok(Math.abs(lean(s)) < 12, 'still about level'); const at = looks(s); s.hold(held(-150, -30)); s.step(1 / 60); assert.ok(looks(s).angleTo(at) / RAD > 14, 'turning back is followed at once');
+  for (let a = -30; a <= 89; a += 1) { s.hold(held(-150, a)); s.step(1 / 60); } assert.ok(middle(s) < -60, 'up to the ceiling, for somebody who lies down'); for (let a = 89; a >= -90; a -= 1) { s.hold(held(-150, a)); s.step(1 / 60); } run(s, 5); assert.ok(middle(s) < SEAT.low + 1, `${middle(s)}`); assert.ok(s.under > 30);
+});
+test('sitting down, five minutes of play never bring the battlefield into the lap', () => {
+  let q = 7; const R = () => (q = q * 16807 % 2147483647) / 2147483647; for (let game = 0; game < 4; game++) {
+    const s = new Seat(), h = s.half; let yaw = 0, pitch = -55, to = V(0, 0, 0), until = 0, lap = 0, worst = 0, aside = 0; s.hold(held(yaw, pitch)); s.cruise = true; const az = (v) => Math.atan2(-v.x, -v.z) / RAD, el = (v) => Math.asin(v.y) / RAD;
+    for (let i = 0; i < 300 * 60; i++) { const t = i / 60; if (t > until) { to = V((R() - 0.5) * h * 1.8, 0, (R() - 0.5) * h * 1.8); until = t + 2 + R() * 5; if (R() < 0.08) { lap = t + 1.5; until = t + 5; } }
+      if (t < lap) pitch += (-85 - pitch) * 0.08; else { const f = looks(s), g = to.clone().sub(s.eye).normalize(), lim = (v) => Math.max(-1.2, Math.min(1.2, v * 0.12)), dy = az(g) - az(f); yaw += lim(dy - Math.round(dy / 360) * 360); pitch = Math.max(-89, Math.min(60, pitch + lim(el(g) - el(f)))); }
+      s.hold(held(yaw, pitch)); s.step(1 / 60, i % 2400 < 200 ? 1 : 0); worst = Math.max(worst, edge(s)); const m = s.middle(V(0, 0, 0)); aside = Math.max(aside, m.angleTo(s.front) / RAD); }
+    assert.ok(worst < 56, `the near edge, at its lowest ${worst}`); assert.ok(aside < 26, `away from its place, ${aside}`); }
 });
 test('flying round keeps the crosshair on the same spot and shows it from the other side', () => {
   const s = new Seat(); s.hold(held(0, -40)); s.hold(held(-9, -36)); run(s, 0.2); const p = spot(s), from = s.eye.clone(); run(s, 4, 1); run(s, 2); assert.ok(spot(s).distanceTo(p) < 0.004, `${spot(s).distanceTo(p)}`);
   const turned = Math.atan2(s.eye.x, s.eye.z) / RAD; assert.ok(turned > 85 && turned < 105, `to the right, ${turned}`); assert.ok(Math.abs(s.eye.length() / from.length() - 1) < 0.12 && Math.abs(s.eye.y - from.y) < 1e-6); assert.equal(s.speed, 0, 'and it comes to a stop'); run(s, 6); assert.ok(Math.abs(lean(s)) < 2, 'level again');
 });
 test('sitting down, the helicopter flies its own way round, never over the player\'s lap, and the crosshair stays put', () => {
-  const s = new Seat(); s.hold(held(0, -40)); s.hold(held(-9, -36)); run(s, 0.2); const p = spot(s), paused = s.round; run(s, 5); assert.equal(s.round, paused, 'not while paused'); s.cruise = true; let off = 0, near = 9, fast = 0;
+  const s = new Seat(); s.hold(held(0, -30)); s.hold(held(-5, -29)); run(s, 0.2); const p = spot(s), paused = s.round; run(s, 5); assert.equal(s.round, paused, 'not while paused'); s.cruise = true; let off = 0, near = 9, fast = 0;
   for (let i = 0; i < 150 * 60; i++) { const was = s.eye.clone(); s.step(1 / 60); off = Math.max(off, spot(s).distanceTo(p)); fast = Math.max(fast, was.distanceTo(s.eye) * 60); near = Math.min(near, Math.hypot(Math.max(0, Math.abs(s.eye.x) - s.half), Math.max(0, Math.abs(s.eye.z) - s.half))); }
-  assert.ok(s.round / RAD > 400, `all the way round, ${s.round / RAD}`); assert.ok(off < 0.001, `${off}`); assert.ok(near > 0.3, `the near edge, ${near}`); assert.ok(fast < 0.12, `slowly, ${fast}`);
+  assert.ok(s.round / RAD > 400, `all the way round, ${s.round / RAD}`); assert.ok(off < 0.001, `${off}`); assert.ok(near > 0.75, `the near edge, ${near}`); assert.ok(fast < 0.17, `slowly, ${fast}`);
   const at = s.round; run(s, 2, -1); assert.ok((at - s.round) / RAD > 35, 'an arrow is much faster'); const then = s.round; run(s, 5); assert.ok(s.round < then - 5 * RAD, 'and the helicopter goes on that way'); assert.ok(spot(s).distanceTo(p) < 0.001);
+  // Aimed at the very edge for half a lap, the spot gives way, slowly, so that the battlefield does not come down over the player.
+  const e = new Seat(); e.hold(held(0, -30)); for (let a = 0; a < 11; a += 0.1) { e.hold(held(0, -30 - a)); e.step(1 / 60); } e.cruise = true; let rate = 0, low = 0; for (let i = 0; i < 120 * 60; i++) { const was = spot(e); e.step(1 / 60); rate = Math.max(rate, spot(e).distanceTo(was) * 60); low = Math.max(low, middle(e)); } assert.ok(low < SEAT.low + SEAT.sink[1] + 0.1, `${low}`); assert.ok(rate < 0.055, `${rate}`);
 });
 test('the phone turned the other way round is put right at once, and a tilted hand slowly, without moving the aim', () => {
   const s = new Seat(); s.hold(held(0, -40)); run(s, 0.1); s.hold(held(0, -40, 180)); s.step(1 / 60); s.step(1 / 60); assert.ok(Math.abs(lean(s)) < 2); s.hold(held(0, -40, 195)); s.step(1 / 60); const p = spot(s); assert.ok(Math.abs(lean(s)) > 8); run(s, 12); assert.ok(Math.abs(lean(s)) < 1); assert.ok(spot(s).distanceTo(p) < 0.005);

@@ -314,19 +314,23 @@ wbtn.querySelector('span').replaceChildren(...WKEYS.map(() => document.createEle
 function pick(k) {
   g.weapon = k; const W = arms()[k], next = arms()[WKEYS[(WKEYS.indexOf(k) + 1) % WKEYS.length]];
   text('w-kind', W.kind ?? ''); text('w-name', W.label); wbtn.style.setProperty('--rounds', W.series ? W.mag : 1); text('f-note', W.charge ? 'Hold to load' : '');
-  if (W.tip && g.mode === 'play' && !g.told[W.id]) { g.told[W.id] = true; say(W.tip, 4); } text('s-zoom', `${W.zoom}×`); $('cross').innerHTML = drawing(W.id); wbtn.setAttribute('aria-label', `Weapon: ${W.label}. Tap for ${next.label}`);
+  if (W.tip && g.mode === 'play' && !g.told[W.id]) { g.told[W.id] = true; say(W.tip, 4); } $('cross').innerHTML = drawing(W.id); wbtn.setAttribute('aria-label', `Weapon: ${W.label}. Tap for ${next.label}`);
   [...wbtn.querySelector('span').children].forEach((el, i) => el.classList.toggle('sel', WKEYS[i] === k));
 }
 const rotate = () => { pick(WKEYS[(WKEYS.indexOf(g.weapon) + 1) % WKEYS.length]); audio.cue({ cue: 'switch', weapon: g.weapon, held: true }); };
 // Switch on touch-down for speed; the click that follows a touch is ignored, but keyboard clicks count.
 wbtn.addEventListener('pointerdown', (e) => { e.preventDefault(); rotate(); });
 wbtn.addEventListener('click', (e) => { if (e.detail === 0) rotate(); });
+// Twice as close, for every weapon, until it is tapped again. It works while Fire is held with the other thumb.
+const twice = (on) => { g.twice = on; $('zoom').setAttribute('aria-pressed', on); };
+$('zoom').addEventListener('pointerdown', (e) => { e.preventDefault(); twice(!g.twice); });
+$('zoom').addEventListener('click', (e) => { if (e.detail === 0) twice(!g.twice); });
 // A quick tap can start and end between frames, so each press is held until one step has used it.
 const setFire = (on) => { if (on) g.tap = true; g.trigger = on; $('fire').classList.toggle('down', on); };
 $('fire').addEventListener('pointerdown', (e) => { e.preventDefault(); try { $('fire').setPointerCapture(e.pointerId); } catch { /* not capturable */ } setFire(true); });
 for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) $('fire').addEventListener(n, () => setFire(false));
 $('app').addEventListener('contextmenu', (e) => e.preventDefault());
-addEventListener('keydown', (e) => { if (g.mode !== 'play' || e.repeat) return; if (e.code === 'Space') { e.preventDefault(); setFire(true); } const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (i >= 0) pick(WKEYS[i]); if (e.code === 'Escape') g.paused ? resume() : pause(); });
+addEventListener('keydown', (e) => { if (g.mode !== 'play' || e.repeat) return; if (e.code === 'Space') { e.preventDefault(); setFire(true); } const i = ['Digit1', 'Digit2', 'Digit3'].indexOf(e.code); if (i >= 0) pick(WKEYS[i]); if (e.code === 'KeyZ') twice(!g.twice); if (e.code === 'Escape') g.paused ? resume() : pause(); });
 addEventListener('keyup', (e) => { if (e.code === 'Space') setFire(false); });
 addEventListener('blur', () => setFire(false));
 // iPhones silence the page after a phone call or a permission question, and only let it start again as a finger lifts.
@@ -377,7 +381,7 @@ const sideways = () => tracker?.kind === 'ar' || tracker?.kind === 'seat' ? turn
 const top = (v) => sideways() ? v.set(turned.way, 0, 0) : v.set(0, 1, 0); // the way the player sees as up in the picture
 function turnDial() { inv.copy(stage.root.quaternion).invert().multiply(sight.quat); dial.update(facing(ahead.set(0, 0, -1).applyQuaternion(inv), top(above).applyQuaternion(inv)), g.time); }
 function say(text, secs = 2.6, bad = false) { const c = $('callout'); if (c.textContent !== text || g.time > sayUntil) audio.radio(); c.textContent = text; c.className = bad ? 'on bad' : 'on'; sayUntil = g.time + secs; }
-function hudFor(play) { wbtn.hidden = $('fire').hidden = $('pips').hidden = $('dial').hidden = !play; $('orbit').hidden = !play || tracker?.kind !== 'seat'; text('load', ''); dial.clear(); audio.hush(); $('bar').hidden = true; $('mates').hidden = !play || !(host() || guest()); pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
+function hudFor(play) { twice(false); wbtn.hidden = $('fire').hidden = $('zoom').hidden = $('pips').hidden = $('dial').hidden = !play; $('orbit').hidden = !play || tracker?.kind !== 'seat'; text('load', ''); dial.clear(); audio.hush(); $('bar').hidden = true; $('mates').hidden = !play || !(host() || guest()); pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
 const shown = new WeakMap(), css = (el, k, v) => { let was = shown.get(el); if (!was) shown.set(el, was = {}); if (was[k] !== v) { was[k] = v; el.style.setProperty(k, v); } }; // only touch the page when something changed
 const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Reach the enemy radar', null], objective: ['Taking the radar\'s processor', 'Hold them off'], move2: ['Get the part out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
@@ -457,7 +461,7 @@ const TASTE = { normal: 1, wide: 0.82, close: 1.2 };
 // Follows the phone's height above the battlefield slowly, so leaning in still brings you closer.
 function weaponZoom(dt) {
   const up = Math.max(0, camera.matrixWorld.elements[13] - stage.root.position.y) * stage.k; g.up = g.up === null ? up : g.up + (up - g.up) * (1 - Math.exp(-dt / TUNING.view.settle));
-  return g.zoom = zoomFor(arms()[g.weapon].zoom, g.up, TUNING.view, TASTE[options.zoom]);
+  return g.zoom = zoomFor(tracker.kind === 'seat' ? null : g.up, TUNING.view, TASTE[options.zoom], g.twice);
 }
 function frame(dt) {
   const began = performance.now(); let ran = false;
@@ -490,7 +494,7 @@ function frame(dt) {
     } else between.show(sim, g.acc / DT, () => { stage.update(0); stage.aim(null); }); // paused: nothing moves, but what is in view still changes
     pump(ray);
   }
-  if (tracker?.kind === 'seat') tracker.seat.cruise = ran; const drawing = performance.now(); g.work = drawing - began; if (!ran) smooth?.reset(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
+  if (tracker?.kind === 'seat') { tracker.seat.cruise = ran; g.under = ran && tracker.seat.under > 5 ? (g.under ?? 0) + dt : 0; if (g.under > 0.5) say('Lift the phone. The battlefield is out in front of you', 0.4); } const drawing = performance.now(); g.work = drawing - began; if (!ran) smooth?.reset(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
   // When the sight covers the screen there is no need to draw the battlefield behind it as well.
   scene.matrixWorldAutoUpdate = true; if (stage) { stage.root.visible = true; const full = sight.draw(camera, [tracker?.room]); drawCost = performance.now() - drawing; stage.root.visible = !full; if (tracker?.room) tracker.room.visible = !full && options.look !== 'full'; scene.matrixWorldAutoUpdate = !full; } // the picture hides everything else, so nothing else needs working out
   if ($('debug').checked && g.time >= (g.statsAt ?? 0)) { g.statsAt = g.time + 0.25; $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}${sight ? `\npicture ${sight.target.width}x${sight.target.height}, level ${quality.level}${quality.auto ? ' auto' : ''}, ${Math.round((sight.drawn?.tris ?? 0) / 1000)}k triangles` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }

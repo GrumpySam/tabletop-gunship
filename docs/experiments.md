@@ -16,7 +16,7 @@ The figures in the table predate the faster rounds, homing and the director. [ba
 | Fences and trees | Trees were 74% of the village's triangles, fences 8%. Fences became thin solid boards and pines three cones; other foliage was simplified and faces pointing at the ground were dropped. On the old-phone test: triangles 95,000 to 66,000, draws 39 to 30 (48 before larger map tiles). Script time did not measurably change. | Simple shapes. See-through billboards were not tried | Edit `panel` in `src/view/models.js` |
 | Plants from scratch, and crops | Trees, bushes and crops were redesigned as 21 to 64 triangle shapes, with leaf detail from one texture lookup. On the old-phone test, two runs each: 58,000 triangles against 66,000, and no measurable change in script or graphics time. Success in 16 simulated missions per weapon stayed within its margin of error. | Kept | Shapes in `src/view/plants.js`, rows in `src/sim/crops.js`, cover in `squad.crops` in `src/tuning.js` |
 | How far out to zoom | A 1 m area first showed 60 m of battlefield, then 100 m, 160 m, and now 280 m. | 280 m | Your choice. Change `span` in `src/tuning.js` |
-| Zoom per weapon | In the reference video each gun has its own zoom, the fastest-firing gun being closest. A phone's AR camera cannot zoom, so the battlefield is drawn again as a full-screen gunsight, steadied against hand shake. First tried at 4×, 2× and 1×: on a phone, rockets and ATGM felt too far out. | Autocannon 3.6×, rockets 2.8×, ATGM 2× | Your choice. Comfort needs a phone |
+| Zoom per weapon | In the reference video each gun has its own zoom, the fastest-firing gun being closest. A phone's AR camera cannot zoom, so the battlefield is drawn again as a full-screen gunsight, steadied against hand shake. First tried at 4×, 2× and 1×: on a phone, rockets and ATGM felt too far out. Those zooms were then 3.6×, 2.8× and 2×. In a playtest the guns showed too little of the battlefield, so all weapons got the missile's, and a button doubles it. | 2× for every weapon, 4× with the button | Settled by a playtest |
 | Engagement distance | Soldiers used to open fire at 25 to 50 m. In the video, fights cross fields and tree lines, roughly 50 to 100 m by the size of the houses. Soldiers now appear 85 to 125 m out, hold where they open fire, and fall back if the squad closes within 58 m. | 50 to 100 m | A rough estimate by eye from one video |
 | When enemies arrive | A fixed random timer either overwhelmed the player or, with fewer enemies, let the squad win 70% of missions with no support. A director now sets the pace from the squad's health, recent damage and the enemies already out. Each enemy counts for more: squad accuracy is lower, enemy accuracy higher. | Director | Needs a person. The simulated gunner aims better than a hand-held phone |
 | The last stand | The pickup used to be paced like the rest of the mission. It now has its own schedule: up to 20 enemies, vehicles on a timetable, mortars and a final charge. In simulation, aim decides the result: with all three weapons the squad wins 100% of missions with sharp aim, 98% with clumsy aim and 52% with poor aim (48 missions each). | Keep, then tune from play | Needs a person |
@@ -36,7 +36,7 @@ The figures in the table predate the faster rounds, homing and the director. [ba
 
 Spread and blast sizes were tuned for play. No published figures were found: the Army gunnery manual page that might hold them refused access. Real gun-camera footage was not studied. The look, zoom steps, movement and effects follow [a video of Call of Duty 4's gunship mission](https://www.youtube.com/watch?v=1eXVxxqIk7Y), watched frame by frame; nothing was copied from it. Enemies running from near misses is an inference from its captions.
 
-The simulated gunner's hand shake is reduced by the square root of the zoom. That is an assumption, not a measurement.
+The simulated gunner's hand shake is reduced by the square root of the zoom, and it is taken to use the 2× button. Those are assumptions, not measurements.
 
 AR behaviour follows the [WebXR hit test](https://immersive-web.github.io/hit-test/) and [DOM overlay](https://immersive-web.github.io/dom-overlays/) specifications and [Google's WebXR requirements](https://developers.google.com/ar/develop/webxr/requirements).
 
@@ -117,3 +117,23 @@ Playing from a chair, the near edge of the battlefield felt as if it was in the 
 | Movement of the crosshair with the phone held still | 0 | under 1 mm |
 
 The way round is a square with rounded corners that also comes nearer and higher at times. One lap takes just under two minutes. It goes on in the direction last flown with the arrows, and stops while the game is paused.
+
+### Why it still came down into the lap
+
+A simulated player sat for an hour in all: aiming at random places, and now and then letting the phone sink. Moving the battlefield back had not been enough, because its place in the room wandered. Three things moved it:
+
+- It began wherever the phone pointed, which for somebody holding a phone like a book is 50 to 60 degrees down.
+- Pointing the phone below its near edge pulled it down, and it stayed there.
+- Flying round holds the crosshair on one spot. With a spot at the near edge, half a lap later the rest of the battlefield lay nearer than that spot.
+
+Now it has a fixed place, with its middle at most 30 degrees below level. Whatever shifts it is made up again as part of the phone's own movements, by up to a third of them, so it is not seen to move. It is also twice as far away, 1.05 m instead of 0.55 m from the near edge. The zoom makes up for that, so it does not look smaller than in the missile's view before.
+
+| Degrees below level in the room | Before | Now |
+|---|---|---|
+| Near edge, half the time | 68 | 44 |
+| Near edge, at the worst | 89 | 51 |
+| Middle, at the worst | 74 | 36 |
+| Middle to one side, at the worst | 90 | 12 |
+| Time with the near edge more than 60 down | 79% | 0% |
+
+The price: held dead still on the near edge, the crosshair slowly gives way while the helicopter flies on, by at most 14 battlefield metres a second. Near the middle it stays exactly where it is.

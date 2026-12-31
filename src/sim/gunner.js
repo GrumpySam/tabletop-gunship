@@ -61,11 +61,11 @@ export class Gunner {
         const S = sim.weapons[this.weapon]; if (sim.T.weapons[this.weapon].charge && S.loaded >= Math.min(3, S.ammo)) trigger = false; // three loaded: let go
       }
     }
-    // Assumption: seeing the error magnified lets a person correct more of it.
-    const calm = 1 / Math.sqrt(sim.T.weapons[this.weapon].zoom);
+    // Assumption: seeing the error magnified lets a person correct more of it, and they zoom in to shoot.
+    const V = sim.T.view, zoom = V.zoom * (this.k.twice === false ? 1 : V.twice), calm = 1 / Math.sqrt(zoom);
     const yaw = this.yaw + calm * (this.nx + this.rng.gauss() * this.k.tremorDeg * 0.4) * Math.PI / 180;
     const pitch = this.pitch + calm * (this.ny + this.rng.gauss() * this.k.tremorDeg * 0.4) * Math.PI / 180;
     const c = Math.cos(pitch);
-    return { origin: o, dir: { x: Math.sin(yaw) * c, y: Math.sin(pitch), z: Math.cos(yaw) * c }, trigger, weapon: this.weapon };
+    return { origin: o, dir: { x: Math.sin(yaw) * c, y: Math.sin(pitch), z: Math.cos(yaw) * c }, trigger, weapon: this.weapon, zoom };
   }
 }

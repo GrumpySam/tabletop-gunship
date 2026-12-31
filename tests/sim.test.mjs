@@ -71,12 +71,11 @@ test('voice lines wait their turn and are never cut off', async () => {
     a.bark('brief-why', 6, ['brief-what', 'brief-boat']); a.bark('landed', 4); run(40); assert.deepEqual(said.slice(5).map((s) => s[0]), ['brief-why', 'brief-what', 'brief-boat', 'landed'], 'the briefing is spoken in one piece');
   } finally { globalThis.setTimeout = real; }
 });
-test('the gunsight zooms out when the battlefield is raised or larger, and always covers the screen', async () => {
-  const { zoomFor } = await import('../src/view/sight.js'), W = TUNING.weapons, V = TUNING.view, up = (lift, side) => (1.4 - lift) * TUNING.scale.span / side, all = (h, t) => ['cannon', 'rockets', 'atgm'].map((k) => zoomFor(W[k].zoom, h, V, t));
-  assert.ok(Math.abs(all(up(0, 0.9))[0] - W.cannon.zoom) < 0.02, 'unchanged on the floor'); const table = all(up(0.45, 1)); console.log('zoom at 45 cm', table, 'at 75 cm', all(up(0.75, 1))); assert.ok(table[0] < W.cannon.zoom * 0.8 && table[0] > W.cannon.zoom * 0.65);
-  for (const h of [50, 150, 266, 435, 900]) for (const t of [0.82, 1, 1.2]) { const [a, b, c] = all(h, t); assert.ok(a > b && b > c && c >= 1.5, `${h} ${t}: ${a} ${b} ${c}`); }
+test('every weapon has the same zoom, it zooms out when the battlefield is raised or larger, always covers the screen, and the button doubles it', async () => {
+  const { zoomFor } = await import('../src/view/sight.js'), V = TUNING.view, up = (lift, side) => (1.4 - lift) * TUNING.scale.span / side; for (const W of [...Object.values(TUNING.weapons), ...Object.values(TUNING.arms)]) assert.equal(W.zoom, undefined);
+  assert.ok(Math.abs(zoomFor(up(0, 0.9), V) - V.zoom) < 0.02, 'on the floor'); assert.ok(zoomFor(up(0.45, 1), V) < V.zoom * 0.8, 'on a table'); assert.equal(zoomFor(null, V), V.seated);
+  for (const h of [null, 50, 150, 266, 435, 900]) for (const t of [0.82, 1, 1.2]) { const z = zoomFor(h, V, t); assert.ok(z >= 1.5 && z < 2.7, `${h} ${t}: ${z}`); assert.equal(zoomFor(h, V, t, true), z * 2); }
 });
-test('the faster a weapon fires, the closer it zooms', () => { const { cannon, rockets, atgm } = TUNING.weapons; assert.ok(cannon.zoom > rockets.zoom && rockets.zoom > atgm.zoom); assert.ok(atgm.zoom > 1); });
 test('one direct rocket destroys a car, the cannon needs about a second; armour is unchanged', () => { const { soft, armour } = TUNING.enemies, { cannon, rockets } = TUNING.weapons; assert.ok(soft.hp <= rockets.damage * rockets.vs.soft); { const secs = soft.hp / (cannon.damage * cannon.vs.soft) * cannon.interval; assert.ok(secs > 0.6 && secs < 1.5, `${secs} s`); } assert.equal(armour.hp, 600); });
 test('squad launchers hit vehicles, reload slowly and do not kill armour in one hit', () => {
   const G = TUNING.squad.rpg; assert.ok(G.cooldown >= 12 && G.damage < TUNING.enemies.armour.hp);

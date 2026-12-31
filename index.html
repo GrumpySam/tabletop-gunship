@@ -6,9 +6,9 @@
 <meta name="theme-color" content="#15191c">
 <title>Tabletop Gunship</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2315191c'/><path d='M16 5v7M16 20v7M5 16h7M20 16h7' stroke='%23ffc23d' stroke-width='3'/></svg>">
-<link rel="stylesheet" href="src/style.css?v=d629f83d">
+<link rel="stylesheet" href="src/style.css?v=0783135b">
 <!-- versions -->
-<meta name="version" content="c425a3">
+<meta name="version" content="74eb6e">
 <script type="importmap">
 {
  "imports": {
@@ -21,7 +21,7 @@
   "./src/hangar/page.js": "./src/hangar/page.js?v=4a35f67e",
   "./src/hangar/scene.js": "./src/hangar/scene.js?v=2973db1f",
   "./src/launch.js": "./src/launch.js?v=d8b2ec13",
-  "./src/main.js": "./src/main.js?v=bc73dfb9",
+  "./src/main.js": "./src/main.js?v=0eb05d4c",
   "./src/menu.js": "./src/menu.js?v=e002c469",
   "./src/net/feed.js": "./src/net/feed.js?v=36ef3bcc",
   "./src/net/link.js": "./src/net/link.js?v=9b785569",
@@ -40,20 +40,20 @@
   "./src/share.js": "./src/share.js?v=8d05996d",
   "./src/sim/aim.js": "./src/sim/aim.js?v=ca542614",
   "./src/sim/crops.js": "./src/sim/crops.js?v=b83d96dd",
-  "./src/sim/gunner.js": "./src/sim/gunner.js?v=dc15a85e",
+  "./src/sim/gunner.js": "./src/sim/gunner.js?v=0a8f5017",
   "./src/sim/level.js": "./src/sim/level.js?v=1108f952",
   "./src/sim/rng.js": "./src/sim/rng.js?v=6ded578d",
-  "./src/sim/sim.js": "./src/sim/sim.js?v=1da229e4",
+  "./src/sim/sim.js": "./src/sim/sim.js?v=4d2de8ad",
   "./src/track/clock.js": "./src/track/clock.js?v=bb596b65",
   "./src/track/desktop.js": "./src/track/desktop.js?v=a3d8ffde",
   "./src/track/glide.js": "./src/track/glide.js?v=12e59f33",
   "./src/track/hold.js": "./src/track/hold.js?v=d376841d",
   "./src/track/scan.js": "./src/track/scan.js?v=9b8b67d3",
-  "./src/track/seat.js": "./src/track/seat.js?v=cacd61c8",
+  "./src/track/seat.js": "./src/track/seat.js?v=e47ad3c9",
   "./src/track/smooth.js": "./src/track/smooth.js?v=521dae21",
   "./src/track/viewer.js": "./src/track/viewer.js?v=9f5dd2d7",
   "./src/track/webxr.js": "./src/track/webxr.js?v=edbd66d4",
-  "./src/tuning.js": "./src/tuning.js?v=2822b6a5",
+  "./src/tuning.js": "./src/tuning.js?v=2ce17f22",
   "./src/turned.js": "./src/turned.js?v=49652be6",
   "./src/view/audio.js": "./src/view/audio.js?v=2550e78b",
   "./src/view/between.js": "./src/view/between.js?v=3fb50f58",
@@ -67,7 +67,7 @@
   "./src/view/ragdoll.js": "./src/view/ragdoll.js?v=bae8e2b9",
   "./src/view/reticle.js": "./src/view/reticle.js?v=a12fe060",
   "./src/view/rig.js": "./src/view/rig.js?v=730a78bc",
-  "./src/view/sight.js": "./src/view/sight.js?v=d15f8f3b",
+  "./src/view/sight.js": "./src/view/sight.js?v=ff691a63",
   "./src/view/stage.js": "./src/view/stage.js?v=d78092c9",
   "./vendor/three.core.js": "./vendor/three.core.js?v=d1b39908",
   "./vendor/three.module.js": "./vendor/three.module.js?v=39285d39",
@@ -135,7 +135,7 @@
   <section id="sit" class="screen page" hidden>
     <header><button class="back">Back</button><h1>Playing sitting down</h1></header>
     <ol class="tiles">
-      <li><div data-picture="chair"></div><b>1. Get comfortable</b><span>In a chair, on a sofa or lying down.</span></li>
+      <li><div data-picture="chair"></div><b>1. Get comfortable</b><span>Hold the phone up in front of you, not down at your lap.</span></li>
       <li><div data-picture="turnaim"></div><b>2. Turn the phone to aim</b><span>There is nothing to mark, and no camera.</span></li>
       <li><div data-picture="fly"></div><b>3. Fly round the battlefield</b><span>The helicopter circles slowly by itself. Hold an arrow to fly faster, or the other way.</span></li>
     </ol>
@@ -158,7 +158,7 @@
     <ol class="tiles four">
       <li><div data-picture="square"></div><b>Mark the play area</b><span>On the floor or on a table. Sitting down, there is nothing to mark.</span></li>
       <li><div data-picture="look"></div><b>Look around</b><span>Move the phone to aim. Your squad is blue and stays in the middle.</span></li>
-      <li><div data-picture="weapon"></div><b>Change weapon</b><span>The gun for soldiers, rockets for cars, the missile for tanks. Choose others in the hangar.</span></li>
+      <li><div data-picture="weapon"></div><b>Change weapon</b><span>The gun for soldiers, rockets for cars, the missile for tanks. The 2× button looks closer.</span></li>
       <li><div data-picture="fire"></div><b>Fire</b><span>Cover the squad while they take a part from the enemy radar, until they are picked up.</span></li>
     </ol>
   </section>
@@ -227,6 +227,7 @@
     <div id="warn"></div>
     <div id="orbit" hidden><button aria-label="Fly round to the left"></button><small>Fly round</small><button aria-label="Fly round to the right"></button></div>
     <button id="weapon" class="pad left"><small id="w-kind"></small><b id="w-name"></b><small>Tap to change</small><span></span><u></u></button>
+    <button id="zoom" class="pad right" aria-label="Zoom in two times" aria-pressed="false"><small>Zoom</small><b>2×</b></button>
     <button id="fire" class="pad right"><b>Fire</b><small id="f-note"></small></button>
   </div>
 
@@ -234,6 +235,6 @@
   <div id="turn" class="screen shade" hidden><div class="sheet"><h1>Turn your phone sideways</h1><p class="note">The game is laid out for landscape. If the screen stays upright, turn on auto-rotate.</p><button id="turn-skip">Play upright anyway</button></div></div>
   <pre id="stats" hidden></pre>
 </div>
-<script type="module" src="src/main.js?v=bc73dfb9"></script>
+<script type="module" src="src/main.js?v=0eb05d4c"></script>
 </body>
 </html>

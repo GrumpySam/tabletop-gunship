@@ -713,7 +713,7 @@ export class Sim {
     }
     this.aimPoint = null;
     if (!input?.dir) return;
-    const o = input.origin, dir = this.aimer.process(o, input.dir, dt, this.aimTargets(), input.zoom ?? this.T.weapons[input.weapon].zoom, this.T.weapons[input.weapon].assist);
+    const o = input.origin, dir = this.aimer.process(o, input.dir, dt, this.aimTargets(), input.zoom ?? this.T.view.zoom, this.T.weapons[input.weapon].assist);
     this.aimPoint = this.raycast(o, dir);
     const key = input.weapon, W = this.T.weapons[key], w = this.weapons[key];
     if (W.charge) return this.salvo(!!input.trigger, key, o, dt);

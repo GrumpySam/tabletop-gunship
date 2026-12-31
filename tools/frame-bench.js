@@ -11,7 +11,7 @@ export async function bench(game, { width = 2340, height = 1080, frames = 90, le
   const draw = () => { const e = game.camera.projectionMatrix.elements; st.look?.(sight.pos, sight.quat, Math.hypot(1 / e[0], 1 / e[5]) / sight.zoom, sight.target.height); st.root.visible = true; const full = sight.draw(game.camera, [game.tracker()?.room]); st.root.visible = !full; R.info.autoReset = true; R.render(game.scene, game.camera); };
   const d = new V(0, 0.03, 0).applyQuaternion(st.root.quaternion).add(st.root.position).sub(game.camera.position).normalize(), yaw = Math.atan2(-d.x, -d.z), pitch = Math.asin(d.y);
   const T = game.tracker(); T.yaw = yaw; T.pitch = pitch; game.camera.rotation.set(pitch, yaw, 0, 'YXZ'); game.camera.updateMatrixWorld();
-  for (const [name, zoom] of [['cannon', 3.6], ['atgm', 2]]) {
+  for (const [name, zoom] of [['close', 4], ['wide', 2]]) {
     const js = [], all = []; let tris = 0, calls = 0; for (let i = 0; i < frames + 20; i++) {
       if (i % 25 === 5) { const a = i; s.emit('impact', { x: s.center.x + Math.sin(a) * 14, y: 9, z: s.center.z + Math.cos(a) * 14, weapon: i % 50 === 5 ? 'atgm' : 'rockets' }); }
       for (const m of s.squad) m.hp = 100; const t = performance.now(); s.step(null); st.update(1 / 60); for (const e of s.drain()) st.handle(e); for (let k = 0; k < 40; k++) sight.track(1, game.camera, zoom, { steadyTau: 0, quickDeg: 1 }); draw(); const c = performance.now(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px); const e = performance.now();
