@@ -5,10 +5,11 @@ import { Footprint, loading } from './reticle.js';
 import { COLOR, build, coarse, topside, panel, geometry, heat } from './models.js';
 import { PLANTS, crops } from './plants.js';
 import { CLIPS, framesOf, bones, frameOf, rigTexture } from './rig.js';
-import { coastAt, COMPOUND, OBJECTIVE, heightAt, noise, ROAD, ROADS, FIELDS, MAP, STEP, footprint, toWorld } from '../sim/level.js';
+import { coastAt, COMPOUND, OBJECTIVE, heightAt, noise, ROAD, ROADS, FIELDS, MAP, STEP, footprint, toLocal, toWorld } from '../sim/level.js';
 import { makeRng } from '../sim/rng.js';
 import { Puffs, send } from './puffs.js';
-import { LAMPS, light, paint, PEAK, SUN } from './paint.js';
+import { LAMPS, light, paint, OURS, PEAK, SUN } from './paint.js';
+import { Ragdolls } from './ragdoll.js';
 import { noiseTexture } from './noise.js';
 export { SUN };
 
@@ -27,6 +28,7 @@ const DYNAMIC = { squad: 14, hostile: 110 };
 const PIECES = [{ keep: [1, 3, 4], at: [0.03, 1.28, 0], bone: 1 }, { keep: [2], at: [0, 1.68, 0], bone: 2 }, { keep: [5, 6], at: [-0.2, 1.17, 0], bone: 5 }, { keep: [8, 9, 10], at: [0.1, 0.5, 0], bone: 8 }, { keep: [0, 11, 12, 13], at: [-0.06, 0.62, 0], bone: 11 }, { keep: [7], at: [0, 0, 0.1], bone: 7 }].map((p) => ({ ...p, mask: p.keep.reduce((m, b) => m + 2 ** b, 0) })); // most soldiers drawn at once, fallen ones included
 // Weapons whose hits look bigger or smaller than the standard one's in their slot, and how often a direct hit breaks a body apart.
 const SIZE = { g25: 1.25, g30: 1.9, r57: 0.62, r68: 0.92, r70f: 0.75, r80: 0.7, m129: 1.15 }, TEAR = { g25: 0.2, g30: 0.36, r80: 0.6, m179: 0.2, r57: 0.32 };
+const LIMP = 0.7; // how often a soldier killed by a blast goes limp and is thrown. The others fall in one of the prepared ways
 const STILL = new Set(['aim', 'kneel', 'prone', 'plant']), NO_GUN = 2 ** 14 - 1 - 2 ** 7, SEATS = [1.95, 1.75, 0.85, 0.65, -1.95, -2.15]; // the rifle is bone 7; places along the boat
 export class Stage {
   constructor(sim, { sizeX, sizeZ, metresPerMetre, options }) {
@@ -39,11 +41,13 @@ export class Stage {
     const warm = { rim: true }; this.clip.uRig = { value: rigTexture() };
     // Scenery is lit in advance. Most of it is nowhere near the edge and needs no cutting. What is cut is double sided, so it shows its inside.
     this.matIn = this.paint({ baked: true, inside: true }); this.matCut = this.paint({ baked: true, double: true }); this.prop = this.paint({ vcol: true, lit: true, double: true });
-    this.unit = this.paint({ vcol: true, ...warm }); this.people = this.paint({ vcol: true, people: true, ...warm });
+    this.unit = this.paint({ vcol: true, ...warm }); this.people = this.paint({ vcol: true, people: true, ...warm }); this.ours = { unit: this.paint({ vcol: true, color: OURS, ...warm }), people: this.paint({ vcol: true, people: true, color: OURS, ...warm }) };
+    this.ragdolls = new Ragdolls(); this.loose = this.paint({ vcol: true, people: true, ...warm }); this.loose.uniforms = { ...this.loose.uniforms, uRig: { value: this.ragdolls.texture } }; // thrown bodies: the same shader, reading other poses
     this.eye = null; this.lods = []; this.wide = 9;
     this.fxMat = new THREE.MeshBasicMaterial({ color: 0xffffff }); this.models = {};
     this.pool = {}; this.fallen = {}; this.stillAt = null; this.corpses = []; this.tracers = []; this.skips = []; this.darts = []; this.spin = 0.9; this.fell = 0; this.fires = []; this.scars = []; this.boom = 0; this.euler = new THREE.Euler(0, 0, 0, 'YXZ');
     // skips: rounds that bounced off, and sparks. darts: metal thrown down by an airburst. spin, fell: the radar's antenna.
+    this.looseFrame = frameOf('tumble', 0.3); this.looseBones = bones(CLIPS.tumble, 0.3); // the pose that loose pieces are taken from
     this.terrain(); this.units(); this.effects(); this.frame();
   }
   model(name) {
@@ -211,7 +215,8 @@ export class Stage {
   units() {
     // A ragged soft-edged spot, for shadows and scorch marks.
     const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const g = cv.getContext('2d'), r = makeRng(8); for (let i = 0; i < 26; i++) { const a = r.next() * 6.3, d = r.next() * 11, x = 32 + Math.cos(a) * d, y = 32 + Math.sin(a) * d, w = 9 + r.next() * 9, h = g.createRadialGradient(x, y, 0, x, y, w); h.addColorStop(0, 'rgba(255,255,255,.34)'); h.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = h; g.fillRect(0, 0, 64, 64); } } const soft = new THREE.CanvasTexture(cv);
-    for (const [k, n] of Object.entries(DYNAMIC)) { const geo = this.model(k), im = this.inst(k, geo, this.people, n); im.anim = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aAnim', im.anim); im.part = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aPart', im.part); for (let i = 0; i < n; i++) im.setColorAt(i, col.set(0xffffff)); }
+    for (const [k, n] of Object.entries(DYNAMIC)) { const geo = this.model(k), im = this.inst(k, geo, k === 'squad' ? this.ours.people : this.people, n); im.anim = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aAnim', im.anim); im.part = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aPart', im.part); for (let i = 0; i < n; i++) im.setColorAt(i, col.set(0xffffff)); }
+    { const from = this.model('hostile'), geo = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'color', 'aRig']) geo.setAttribute(k, from.attributes[k]); geo.index = from.index; const im = this.inst('ragdoll', geo, this.loose, 16); im.anim = new THREE.InstancedBufferAttribute(new Float32Array(64), 4).setUsage(THREE.DynamicDrawUsage); im.part = new THREE.InstancedBufferAttribute(new Float32Array(16), 1); geo.setAttribute('aAnim', im.anim); geo.setAttribute('aPart', im.part); for (let i = 0; i < 16; i++) im.setColorAt(i, col.set(0xffffff)); }
     for (const k of ['soft', 'soft-top', 'armour', 'armour-top']) { const im = this.inst(k, this.model(k), this.unit, 24); for (let i = 0; i < 24; i++) im.setColorAt(i, col.set(0xffffff)); }
     { const im = this.inst('scar', new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2), this.paint({ map: soft, clear: true, heat: true }), 60); for (let i = 0; i < 60; i++) im.setColorAt(i, col.set(0xffffff)); }
     // Marks left by a hit: splashes thrown along +z, and single drops. White hot at first, gone once they cool.
@@ -225,11 +230,11 @@ export class Stage {
     { const im = this.inst('part', build([[0.44, 0.56, 0.24, 0, 0, 0, 0xffffff], [0.3, 0.1, 0.26, 0, 0.1, 0, 0x9a9a9a]]), this.unit, 1); im.setColorAt(0, col.set(0xffffff)); } // what the squad took out of the radar
     this.inst('mate', new THREE.RingGeometry(0.88, 1, 6, 1, -0.35, 0.7).rotateX(-Math.PI / 2), this.paint({ color: 0xe8e8e8}), 4); // four short arcs where the other gunship is aiming
     this.craft = {};
-    const part = (name, x = 0, y = 0, z = 0) => { const p = new THREE.Mesh(this.model(name), this.unit); p.frustumCulled = false; p.position.set(x, y, z); return p; };
+    const part = (name, x = 0, y = 0, z = 0) => { const p = new THREE.Mesh(this.model(name), this.ours.unit); p.frustumCulled = false; p.position.set(x, y, z); return p; };
     for (const k of ['boat', 'helicopter']) { const g = new THREE.Group(); g.rotation.order = 'YXZ'; g.add(part(k)); if (k === 'helicopter') g.add(this.rotor = part('rotor', 0, 3.75, 0.3), this.tail = part('tail-rotor', 0.24, 3.95, -9.05)); g.visible = false; this.world.add(g); this.craft[k] = g; g.lean = 0; g.dip = 0; }
     // The pickup's guns. Each turns on its own mount.
     const steel = 0x8c8c8c, hot = 0xffffff, gun = build([[0.14, 0.6, 0.14, 0, -0.35, 0, steel], [0.24, 0.26, 0.6, 0, 0, 0.05, steel], [0.26, 0.26, 0.34, 0.28, -0.04, 0, steel], [0.06, 0.06, 1.15, 0.05, 0.05, 0.9, hot], [0.06, 0.06, 1.15, -0.05, 0.05, 0.9, hot], [0.06, 0.06, 1.15, 0, -0.04, 0.9, hot]]);
-    for (const [k, n] of [['boat', 1], ['helicopter', 2]]) this.craft[k].guns = Array.from({ length: n }, () => { const m = new THREE.Mesh(gun, this.unit); m.frustumCulled = false; m.visible = false; this.craft[k].add(m); return m; });
+    for (const [k, n] of [['boat', 1], ['helicopter', 2]]) this.craft[k].guns = Array.from({ length: n }, () => { const m = new THREE.Mesh(gun, this.ours.unit); m.frustumCulled = false; m.visible = false; this.craft[k].add(m); return m; });
   }
   effects() {
     const box = new THREE.BoxGeometry(1, 1, 1), puffs = this.puffs = new Puffs(this.clip, this.k); puffs.floor = heightAt; this.mark = new Footprint((o) => this.paint(o)); this.world.add(puffs.mesh, this.mark.mesh);
@@ -258,8 +263,20 @@ export class Stage {
   // Loose pieces fly, bounce, roll to a stop and cool. m: which body piece, or none for torn metal.
   toss(piece, x, y, z, vx, vy, vz, size, cold = false) { this.bits.push({ cold, piece, x, y, z, vx, vy, vz, size, at: this.time, q: new THREE.Quaternion().setFromEuler(this.euler.set(Math.random() * 6, Math.random() * 6, 0)), spin: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), rate: 5 + Math.random() * 9, flat: Math.random() * 6.3, hops: 0 }); if (this.bits.length > 54) this.bits.shift(); }
   burst(x, z, dx, dz, power) {
-    const f = this.sim.T.scale.figure, y = heightAt(x, z); this.looseFrame ??= frameOf('tumble', 0.3); this.looseBones ??= bones(CLIPS.tumble, 0.3);
+    const f = this.sim.T.scale.figure, y = heightAt(x, z);
     for (const piece of PIECES) { const a = Math.random() * 6.3, out = 2 + Math.random() * 3.5; this.toss(piece, x, y + piece.at[1] * f, z, dx * power * (0.5 + Math.random() * 0.8) + Math.cos(a) * out, 5 + Math.random() * power * 0.8, dz * power * (0.5 + Math.random() * 0.8) + Math.sin(a) * out, f); }
+  }
+  // A body that has gone limp: see ragdoll.js. It trails heat in the air, and leaves a mark where it lands.
+  limp(d, age, dt, n, glow) {
+    const b = d.body, m = b.mid, im = this.pool.ragdoll, i = n.ragdoll ?? 0, y = heightAt(m.x, m.z); if (!this.sim.inView(m.x, m.z, 1.05)) return; const high = m.y - y;
+    if (b.landed && !d.down) { d.down = true; if (b.landed > 3) { this.puffs.smoke(m.x, y, m.z, 2, 0.6, 2.2, 0.9, 0.35, 0.62); this.splats.push({ x: m.x, z: m.z, yaw: Math.random() * 6.3, r: 1.3, flip: 1, map: 'splat1', at: this.time }); } }
+    if (!b.landed && age > 0.1 && Math.random() < dt * 40) this.puffs.add(m.x, m.y, m.z, { r: [0.3, 0.7], life: 0.35, alpha: 0.5, shade: [0.97, 0.7] });
+    if (high > 0.8 && !b.asleep) { const k = n.shadow ?? 0; if (k < this.pool.shadow.cap) { n.shadow = k + 1; this.put(this.pool.shadow, k, m.x, y + 0.2, m.z, 0, b.size * 0.5); } }
+    if (i >= im.cap || !this.seen(m.x, m.y, m.z, 2.4 * b.size)) return; n.ragdoll = i + 1; this.put(im, i, m.x, m.y, m.z, 0, b.size); im.anim.setXYZW(i, b.slot, b.slot, 0, 0); im.part.setX(i, NO_GUN); im.setColorAt(i, col.setScalar(glow));
+  }
+  // Buildings and walls stop a flying body. The way out of the one at x, z, or null. y: metres above the ground.
+  wall(x, y, z) {
+    const o = y < 7 ? this.sim.inside(x, z, 0.5) : null; if (!o?.b || (y > 2.4 && !o.big)) return null; const b = o.b, [u, w] = toLocal(b, x, z), a = b.hw + 0.5 - Math.abs(u), c = b.hd + 0.5 - Math.abs(w), [ox, oz] = toWorld({ x: 0, z: 0, c: b.c, s: b.s }, a < c ? Math.sign(u) || 1 : 0, a < c ? 0 : Math.sign(w) || 1); return [ox, oz];
   }
   fling(dt, n) {
     const P = this.pool, S = this.sim, Q = this.q4 ??= new THREE.Quaternion(), c = this.at2 ??= new THREE.Vector3(), life = 18; this.bits = this.bits.filter((b) => this.time - b.at < life);
@@ -334,17 +351,20 @@ export class Stage {
       let dx = from ? ev.x - from.x : -Math.sin(ev.yaw), dz = from ? ev.z - from.z : -Math.cos(ev.yaw); const gap = Math.hypot(dx, dz); if (gap < 0.2) { const a = Math.random() * 6.3; dx = Math.sin(a); dz = Math.cos(a); } else { dx /= gap; dz /= gap; }
       const c = { kind: ev.kind, x: ev.x, z: ev.z, dx: 0, dz: 0, up: 0, fly: 0, at: this.time, ...(ev.kind !== 'soldier' && { hull: ev.hulk ? ev.yaw : ev.body?.look?.hull ?? ev.yaw }), tip: (Math.random() - 0.5) * 0.3, turn: Math.random() * 6, yaw: ev.yaw + (Math.random() - 0.5) };
       if (ev.kind === 'soldier') {
-        const near = Math.max(0.35, 1 - gap / 9);
-        if (heavy) { // thrown clear, turning over in the air, and left where they land
+        const near = Math.max(0.35, 1 - gap / 9), R = Math.random, body = heavy && R() < LIMP && this.sim.inView(ev.x, ev.z) ? this.ragdolls.add({ look: ev.body?.look, x: ev.x, y: heightAt(ev.x, ev.z), z: ev.z, yaw: ev.body?.look?.leg ?? ev.yaw, size: this.sim.T.scale.figure }) : null;
+        if (body) { // goes limp and is thrown by the blast, to land however it lands
+          body.push(dx, dz, (huge ? 18 : 13.5) * near * (0.75 + R() * 0.5), (huge ? 14 : 11.5) * Math.sqrt(near) * (0.7 + R() * 0.5), (R() < 0.7 ? -1 : 1) * (1.5 + R() * 5) * Math.sqrt(near), (R() - 0.5) * 7); c.body = body; c.span = 1;
+        } else if (heavy) { // thrown clear, turning over in the air, and left where they land
           const go = (huge ? 13 : 6.5) * near * (0.7 + Math.random() * 0.6), back = Math.random() < 0.6; Object.assign(c, { clip: back ? 'tumble' : 'flung', dx: dx * go, dz: dz * go, up: (huge ? 7 : 3.4) * near * (0.7 + Math.random() * 0.6) }); c.fly = 0.5 + Math.sqrt(c.up) * 0.28; c.span = c.fly * 1.28; c.yaw = Math.atan2(back ? -dx : dx, back ? -dz : dz) + (Math.random() - 0.5) * 0.7;
         } else if (from) { // the autocannon knocks them off their feet
           const go = 1.2 + Math.random() * 1.6; c.clip = ['jolt', 'spin', 'drop', 'tumble'][Math.floor(Math.random() * 3.35)]; Object.assign(c, { dx: dx * go, dz: dz * go, up: c.clip === 'tumble' ? 1.3 : 0.25, fly: 0.45 }); c.span = c.clip === 'tumble' ? 0.8 : CLIPS[c.clip].once; if (c.clip === 'tumble') c.fly = 0.62; c.yaw = Math.atan2(-dx, -dz) + (Math.random() - 0.5) * 0.9;
         } else c.clip = ['fall', 'drop', 'spin'][Math.floor(Math.random() * 3)];
-        c.span ??= CLIPS[c.clip].once; this.splash(ev.x, ev.z, dx, dz, from ? (heavy ? 2.6 : 2) : 0.9, from ? (heavy ? 16 : 13) : 4);
+        c.span ??= CLIPS[c.clip].once; if (body) c.kind = 'body'; this.splash(ev.x, ev.z, dx, dz, from ? (body ? 1.5 : heavy ? 2.6 : 2) : 0.9, from ? (body ? 7 : heavy ? 16 : 13) : 4);
       }
       // Direct hits sometimes break the body apart: often from the big weapons, now and then from the autocannon.
-      const broken = c.kind === 'soldier' && ev.weapon && from && Math.random() < (TEAR[W?.id] ?? { atgm: 0.8, rockets: 0.45, cannon: 0.14 }[ev.weapon] ?? 0) * (gap < 2 ? 1.25 : gap < 5 ? 1 : 0.4);
-      if (broken) this.burst(ev.x, ev.z, dx, dz, huge ? 13 : heavy ? 8 : 5); else this.corpses.push(c); if (this.corpses.length > 36) this.corpses.shift();
+      const broken = ev.kind === 'soldier' && ev.weapon && from && Math.random() < (TEAR[W?.id] ?? { atgm: 0.8, rockets: 0.45, cannon: 0.14 }[ev.weapon] ?? 0) * (gap < 2 ? 1.25 : gap < 5 ? 1 : 0.4);
+      if (broken) { this.burst(ev.x, ev.z, dx, dz, huge ? 13 : heavy ? 8 : 5); if (c.body) this.ragdolls.drop(c.body); } else { this.corpses.push(c); if (c.body) { const y = heightAt(ev.x, ev.z), o = 5 + Math.random() * 6; this.toss(PIECES[5], ev.x, y + 2.6, ev.z, dx * o + Math.random() * 6 - 3, 6 + Math.random() * 6, dz * o + Math.random() * 6 - 3, this.sim.T.scale.figure); } } // the rifle flies off on its own
+      if (this.corpses.length > 36) { const old = this.corpses.shift(); if (old.body) this.ragdolls.drop(old.body); }
       if (ev.kind !== 'soldier') { const y = heightAt(ev.x, ev.z); for (let i = 0; i < 9; i++) { const a = Math.random() * 6.3, o = 4 + Math.random() * 9; this.toss(null, ev.x, y + 2.5, ev.z, Math.cos(a) * o, 8 + Math.random() * 12, Math.sin(a) * o, 0.7 + Math.random() * 1.1); } P.flash(ev.x, y + 1, ev.z, 9, 0.3); this.lamp(ev.x, y + 4, ev.z, 4.5, 45, 0.55); P.sparks(ev.x, y + 1, ev.z, 22, 24, 0.5, 1.1); P.smoke(ev.x, y, ev.z, 4, 3, 8, 3.5, 0.55, 0.95); this.fires.push({ x: ev.x, y, z: ev.z, until: this.time + 14, next: 0 }); }
     }
     if (ev.type === 'detonate') {
@@ -382,7 +402,7 @@ export class Stage {
     // One soldier: matrix, tint, and which frames of the skeleton to show.
     const figure = (kind, x, y, z, yaw, a, b, mix, twist, glow = 1, size = 1, mask = 0) => { const i = n[kind] ?? 0, im = P[kind]; if (i >= im.cap || !this.seen(x, y + 2, z, 4 * f)) return; n[kind] = i + 1; this.put(im, i, x, y, z, yaw, f * size); im.setColorAt(i, col.setScalar(glow)); im.anim.setXYZW(i, a, b, mix, twist); im.part.setX(i, mask); };
     // Friendly strobe: a crisp double blink on a steady beat, unlike anything that burns.
-    const strobe = (key, period, x, y, z, r, vx = 0, vz = 0) => { const k = Math.floor((this.time + (key * 0.37) % 1) / period); if (this.beats[key] === k) return; this.beats[key] = k; for (const age of [0, -0.17]) this.puffs.add(x - vx * age, y, z - vz * age, { r: [r, r * 0.85], life: 0.09, age, vx, vz }); };
+    const strobe = (key, period, x, y, z, r, vx = 0, vz = 0) => { const k = Math.floor((this.time + (key * 0.37) % 1) / period); if (this.beats[key] === k) return; this.beats[key] = k; for (const age of [0, -0.17]) this.puffs.add(x - vx * age, y, z - vz * age, { r: [r, r * 0.85], life: 0.09, age, vx, vz, seed: 2 }); }; // seed over 1: blue
     // Picks a clip from what the simulation says a soldier is doing, and keeps the feet in step with the ground.
     const person = (kind, e) => {
       const A = (e.look ??= { x: e.x, z: e.z, leg: e.yaw, clip: 'aim', was: 0, mix: 1, step: Math.random(), pace: 0, idle: Math.random(), yaw: e.yaw, reload: this.time + 4 + Math.random() * 9, tempo: 0.7 + Math.random() * 0.6, gait: 0.93 + Math.random() * 0.14, react: 0.04 + Math.random() * 0.45 }), dx = e.x - A.x, dz = e.z - A.z, d = Math.hypot(dx, dz); A.x = e.x; A.z = e.z;
@@ -393,7 +413,7 @@ export class Stage {
       if (clip !== A.clip && STILL.has(clip) && STILL.has(A.clip)) { A.since ??= this.time; if (this.time - A.since < A.react) clip = A.clip; } else A.since = undefined;
       const C = CLIPS[clip]; let want = e.yaw, back = 1; if (C.stride) { if (d > 1e-4) want = Math.atan2(dx, dz); if (clip !== 'run' && clip !== 'dash' && Math.abs(wrap(want - e.yaw)) > 1.75) { want += Math.PI; back = -1; } if (d < 1e-4) want = A.leg; }
       A.leg += wrap(want - A.leg) * Math.min(1, dt * 11); A.yaw += wrap(e.yaw - A.yaw) * Math.min(1, dt * 12); if (C.stride) A.step += back * d / (C.stride * f * A.gait); A.idle += dt * 0.35 * A.tempo;
-      if (clip !== A.clip) { A.was = A.now ?? frameOf(A.clip, 0); A.clip = clip; A.mix = 0; } A.mix = Math.min(1, A.mix + dt / (clip === 'prone' ? 0.4 : clip === 'hit' ? 0.06 : 0.16)); const ph = clip === 'hit' ? (this.time - A.hitAt) / C.once : clip === 'throw' ? (S.time - e.throwAt) / C.once : clip === 'reload' ? (this.time - A.reloading) / C.once : C.stride ? A.step : A.idle; A.now = frameOf(clip, ph);
+      if (clip !== A.clip) { A.was = A.now ?? frameOf(A.clip, 0); A.clip = clip; A.mix = 0; } A.mix = Math.min(1, A.mix + dt / (clip === 'prone' ? 0.4 : clip === 'hit' ? 0.06 : 0.16)); const ph = clip === 'hit' ? (this.time - A.hitAt) / C.once : clip === 'throw' ? (S.time - e.throwAt) / C.once : clip === 'reload' ? (this.time - A.reloading) / C.once : C.stride ? A.step : A.idle; A.now = frameOf(clip, ph); A.ph = ph;
       // Changing pose blends from the old one. After that the blend smooths the steps between stored frames.
       let fa = A.was, fb = A.now, fm = A.mix * A.mix * (3 - 2 * A.mix); if (A.mix >= 1) [fa, fb, fm] = framesOf(clip, ph);
       // Recoil rocks the shooter back. With nothing to shoot at, the squad keeps looking around.
@@ -436,7 +456,8 @@ export class Stage {
       vehicle(e.type, e.x, e.z, A.hull, gun, 1, { lift: clamp(A.nod, -0.09, 0.09) + shake }); add('shadow', e.x, y + 0.25, e.z, 0, r * 1.05);
       A.dust += d; if (A.dust > 2.2 && S.inView(e.x, e.z)) { A.dust = 0; const q2 = r * 0.9; this.puffs.smoke(e.x - Math.sin(A.hull) * q2, y, e.z - Math.cos(A.hull) * q2, 1, 1, 4.6, 2.2, 0.3, 0.6, 0.2); }
     }
-    for (const d of this.corpses) { if (!S.inView(d.x, d.z, 1.1)) continue; const age = this.time - d.at; if (d.kind === 'soldier') { const c = frameOf(d.clip, age / d.span), t = d.fly ? Math.min(1, age / d.fly) : 1, go = d.up > 1 ? t : 1 - (1 - t) ** 2, x = d.x + d.dx * go, z = d.z + d.dz * go, y = heightAt(x, z);
+    this.ragdolls.step(dt, heightAt, (x, y, z) => this.wall(x, y, z)); this.corpses = this.corpses.filter((d) => !d.body?.gone);
+    for (const d of this.corpses) { const age = this.time - d.at; if (d.body) { this.limp(d, age, dt, n, cooled(age - 2, 20)); continue; } if (!S.inView(d.x, d.z, 1.1)) continue; if (d.kind === 'soldier') { const c = frameOf(d.clip, age / d.span), t = d.fly ? Math.min(1, age / d.fly) : 1, go = d.up > 1 ? t : 1 - (1 - t) ** 2, x = d.x + d.dx * go, z = d.z + d.dz * go, y = heightAt(x, z);
         if (d.fly && t >= 1 && !d.down) { d.down = true; if (d.up > 1) { this.puffs.smoke(x, y, z, 2, 0.6, 2.2, 0.9, 0.35, 0.62); this.splats.push({ x, z, yaw: d.yaw, r: 1.3, flip: 1, map: 'splat1', at: this.time }); } }
         if (d.up > 1 && t < 1 && Math.random() < dt * 40) this.puffs.add(x, y + 1.5 + d.up * 4 * t * (1 - t), z, { r: [0.3, 0.7], life: 0.35, alpha: 0.5, shade: [0.97, 0.7] });
         figure('hostile', x, y + d.up * 4 * t * (1 - t), z, d.yaw, c, c, 0, 0, cooled(age - 2, 20)); if (t < 1) add('shadow', x, y + 0.2, z, 0, f * 0.5); } else vehicle(d.kind, d.x, d.z, d.hull, d.hull, cooled(age, 45), { wreck: { age, tip: d.tip, turn: d.turn } }); }
@@ -507,7 +528,7 @@ export class Stage {
       A[w++] = x; A[w++] = y; A[w++] = z; A[w++] = x; A[w++] = -LIFT * this.k * 0.6; A[w++] = z;
     }
     E.needsUpdate = true; }
-    n.tracer = i; n.missile = mi;
+    n.tracer = i; n.missile = mi; P.ragdoll.geometry.index = P.hostile.geometry.index;
     for (const k in P) { const im = P[k], c = n[k] ?? 0; im.count = c; im.visible = c > 0; if (!c) continue; send(im.instanceMatrix, c); if (im.instanceColor) send(im.instanceColor, c); if (im.anim) { send(im.anim, c); send(im.part, c); } }
   }
   // Converts a real-world ray into battlefield space.

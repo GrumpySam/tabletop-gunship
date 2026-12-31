@@ -20,7 +20,7 @@ The figures in the table predate the faster rounds, homing and the director. [ba
 | Engagement distance | Soldiers used to open fire at 25 to 50 m. In the video, fights cross fields and tree lines, roughly 50 to 100 m by the size of the houses. Soldiers now appear 85 to 125 m out, hold where they open fire, and fall back if the squad closes within 58 m. | 50 to 100 m | A rough estimate by eye from one video |
 | When enemies arrive | A fixed random timer either overwhelmed the player or, with fewer enemies, let the squad win 70% of missions with no support. A director now sets the pace from the squad's health, recent damage and the enemies already out. Each enemy counts for more: squad accuracy is lower, enemy accuracy higher. | Director | Needs a person. The simulated gunner aims better than a hand-held phone |
 | The last stand | The pickup used to be paced like the rest of the mission. It now has its own schedule: up to 20 enemies, vehicles on a timetable, mortars and a final charge. In simulation, aim decides the result: with all three weapons the squad wins 100% of missions with sharp aim, 98% with clumsy aim and 52% with poor aim (48 missions each). | Keep, then tune from play | Needs a person |
-| Thermal view | Not in the original question list. White targets stand out strongly, but friend and enemy share a colour, so the squad has strobes. | Thermal on the play area only | Unsettled. Needs people |
+| Thermal view | Not in the original question list. White targets stand out strongly, but friend and enemy shared a colour. Strobes were not enough: people new to this kind of game could not tell them apart. Your own side is now blue. | Thermal, with your own side in blue | Settled by a playtest |
 
 ## Sources and departures from reality
 
@@ -104,3 +104,16 @@ Chrome rounds the direction of the phone to 0.1°, several pixels in the gunsigh
 | The turning speed, pulled back by the direction (used) | 0.045 | 0.14° |
 
 Not measured on a real phone: how far the direction drifts in a mission, and whether the view feels steady.
+
+### Further away, and flying its own way
+
+Playing from a chair, the near edge of the battlefield felt as if it was in the player's lap. It was 17 cm away over the ground, 77° down, and a corner passed right underneath. The view was moved back, and the helicopter now flies slowly round by itself, which was asked for.
+
+| | Before | Now, over three minutes |
+|---|---|---|
+| Near edge, over the ground | 0.17 m, corners underneath | 0.50 m, at least 0.33 m |
+| Looking down at the near edge | 77° | 61°, at most 71° |
+| Looking down at the middle | 48° | 39°, from 33° to 44° |
+| Movement of the crosshair with the phone held still | 0 | under 1 mm |
+
+The way round is a square with rounded corners that also comes nearer and higher at times. One lap takes just under two minutes. It goes on in the direction last flown with the arrows, and stops while the game is paused.

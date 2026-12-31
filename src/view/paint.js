@@ -7,6 +7,9 @@ const f = (n) => n.toFixed(4);
 // How bright a surface facing n is. The same sum is used in the shaders and for lighting baked in advance.
 export const light = (nx, ny, nz) => { const [sun, sky] = [2.5, 1.05]; return (sun * Math.max(0, nx * SUN.x + ny * SUN.y + nz * SUN.z) + sky * (0.63 + 0.37 * ny)) / Math.PI; };
 export const PEAK = 1.4; // baked colours are stored as the square root of a share of this
+// Your own side is told apart by blue. Everything else on the battlefield is grey, so twice as much blue as green is a mark that survives until the gunsight's
+// last step, which turns it into a colour. It costs nothing more to draw, and brightness, which is read from the green, stays the same.
+export const OURS = new THREE.Color(1, 1, 2);
 // o: baked (colour and light already in the corners), ground, people, lit, rim, vcol, map, wave, color, opacity, clear, heat, inside, double
 export function paint(clip, o) {
   const [sun, sky] = [2.5, 1.05], normals = o.lit || o.rim, uniforms = { ...clip, uTint: { value: new THREE.Color(o.color ?? 0xffffff) } }; if (o.map) { uniforms.uMap = { value: o.map }; if (o.wave) uniforms.uWave = { value: o.map.offset }; }

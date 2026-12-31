@@ -19,14 +19,14 @@ export class Puffs {
           float d = 1.0 - dot(vP, vP); if (d < 0.0) discard;
           float lump = 0.15 + 0.85 * texture2D(uNoise, vP * 0.022 + vLook.z).r;
           float a = d * d * d * mix(lump, 1.0, step(0.93, vLook.y)) * vLook.x; float s = vLook.y;
-          vec3 c = vec3(s * s * (1.0 + 3.2 * smoothstep(0.9, 1.0, s)));
+          vec3 c = vec3(s * s * (1.0 + 3.2 * smoothstep(0.9, 1.0, s))); c.b *= 1.0 + step(1.5, vLook.z); // blue: see OURS in paint.js
           gl_FragColor = vec4(c, min(1.0, a * 1.7));
           #include <colorspace_fragment>
         }`,
     });
     this.mesh = new THREE.Mesh(g, mat); this.mesh.frustumCulled = false; this.mesh.renderOrder = 5;
   }
-  // r: [start, end] radius. shade: [start, end], 1 is white hot. fall: metres per second squared.
+  // seed: 2 for the blue of your own side. r: [start, end] radius. shade: [start, end], 1 is white hot. fall: metres per second squared.
   add(x, y, z, o) { if (this.frozen) return; if (this.list.length >= this.max) this.list.shift(); this.list.push({ x, y, z, vx: 0, vy: 0, vz: 0, r: [1, 1], shade: [1, 1], alpha: 1, life: 0.3, age: 0, fall: 0, drag: 0, seed: R(), ...o }); }
   flash(x, y, z, r, life) { this.add(x, y + r * 0.3, z, { r: [r * 0.6, r], life, shade: [1, 0.95] }); }
   sparks(x, y, z, n, speed, r, life) {

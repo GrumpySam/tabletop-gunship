@@ -18,7 +18,13 @@ test('sitting down, the aim cannot leave the battlefield, and turning too far mo
 });
 test('flying round keeps the crosshair on the same spot and shows it from the other side', () => {
   const s = new Seat(); s.hold(held(0, -40)); s.hold(held(-9, -36)); run(s, 0.2); const p = spot(s), from = s.eye.clone(); run(s, 4, 1); run(s, 2); assert.ok(spot(s).distanceTo(p) < 0.004, `${spot(s).distanceTo(p)}`);
-  const turned = Math.atan2(s.eye.x, s.eye.z) / RAD; assert.ok(turned > 85 && turned < 105, `to the right, ${turned}`); assert.ok(Math.abs(s.eye.length() - from.length()) < 1e-6 && Math.abs(s.eye.y - from.y) < 1e-6); assert.equal(s.speed, 0, 'and it comes to a stop'); run(s, 6); assert.ok(Math.abs(lean(s)) < 2, 'level again');
+  const turned = Math.atan2(s.eye.x, s.eye.z) / RAD; assert.ok(turned > 85 && turned < 105, `to the right, ${turned}`); assert.ok(Math.abs(s.eye.length() / from.length() - 1) < 0.12 && Math.abs(s.eye.y - from.y) < 1e-6); assert.equal(s.speed, 0, 'and it comes to a stop'); run(s, 6); assert.ok(Math.abs(lean(s)) < 2, 'level again');
+});
+test('sitting down, the helicopter flies its own way round, never over the player\'s lap, and the crosshair stays put', () => {
+  const s = new Seat(); s.hold(held(0, -40)); s.hold(held(-9, -36)); run(s, 0.2); const p = spot(s), paused = s.round; run(s, 5); assert.equal(s.round, paused, 'not while paused'); s.cruise = true; let off = 0, near = 9, fast = 0;
+  for (let i = 0; i < 150 * 60; i++) { const was = s.eye.clone(); s.step(1 / 60); off = Math.max(off, spot(s).distanceTo(p)); fast = Math.max(fast, was.distanceTo(s.eye) * 60); near = Math.min(near, Math.hypot(Math.max(0, Math.abs(s.eye.x) - s.half), Math.max(0, Math.abs(s.eye.z) - s.half))); }
+  assert.ok(s.round / RAD > 400, `all the way round, ${s.round / RAD}`); assert.ok(off < 0.001, `${off}`); assert.ok(near > 0.3, `the near edge, ${near}`); assert.ok(fast < 0.12, `slowly, ${fast}`);
+  const at = s.round; run(s, 2, -1); assert.ok((at - s.round) / RAD > 35, 'an arrow is much faster'); const then = s.round; run(s, 5); assert.ok(s.round < then - 5 * RAD, 'and the helicopter goes on that way'); assert.ok(spot(s).distanceTo(p) < 0.001);
 });
 test('the phone turned the other way round is put right at once, and a tilted hand slowly, without moving the aim', () => {
   const s = new Seat(); s.hold(held(0, -40)); run(s, 0.1); s.hold(held(0, -40, 180)); s.step(1 / 60); s.step(1 / 60); assert.ok(Math.abs(lean(s)) < 2); s.hold(held(0, -40, 195)); s.step(1 / 60); const p = spot(s); assert.ok(Math.abs(lean(s)) > 8); run(s, 12); assert.ok(Math.abs(lean(s)) < 1); assert.ok(spot(s).distanceTo(p) < 0.005);

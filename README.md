@@ -33,7 +33,7 @@ Tap **Start** and hold the phone sideways. A short room scan comes first, which 
 
 ## Sitting down
 
-**Play sitting down** needs no AR, no camera and no marking, so it also works in Safari on an iPhone without the extra viewer, and on phones without AR. Hold the phone the way that is comfortable, in a chair, on a sofa or lying down, and tap **Start**: the squad is where the phone points at that moment. Turn the phone to aim. Hold one of the two **Fly round** arrows to circle the battlefield, instead of walking round it; the crosshair stays on the same spot on the ground meanwhile. The aim cannot leave the battlefield, and turning the phone further than that moves its resting place along. **Centre the view** is in the pause menu.
+**Play sitting down** needs no AR, no camera and no marking, so it also works in Safari on an iPhone without the extra viewer, and on phones without AR. Hold the phone the way that is comfortable, in a chair, on a sofa or lying down, and tap **Start**: the squad is where the phone points at that moment. Turn the phone to aim. The helicopter slowly flies its own way round the battlefield, nearly two minutes a lap; hold one of the two **Fly round** arrows to go faster or the other way. The crosshair stays on the same spot on the ground meanwhile. The aim cannot leave the battlefield, and turning the phone further than that moves its resting place along. **Centre the view** is in the pause menu.
 
 On an iPhone, answer **Allow** when it asks about motion. The game in Safari and the game in the viewer each keep their own pilot; the one from Safari is offered to the viewer when it opens. The phone needs a gyroscope. Two players only works standing. The numbers are in `src/track/seat.js`.
 
@@ -79,7 +79,7 @@ Rockets and missiles lean slightly towards an enemy close to where you aimed, to
 
 On the way in the squad leader explains why they are there and how the mission will go. The radar has to stay whole until they have the part, so there is a warning if you fire at it. After that their charge destroys it, or you can do it yourself.
 
-Your squad is marked by flashing strobes. Two of them carry rocket launchers, with six rockets between them. They leave each vehicle to you for 14 seconds before firing on it, and call out when the rockets are gone. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy. Every mission also draws its own opening, directions, vehicles and last stand, so no two play out alike.
+Everything on your side is blue: the squad, their boat and helicopters, and their flashing strobes. Enemies are white. Two of them carry rocket launchers, with six rockets between them. They leave each vehicle to you for 14 seconds before firing on it, and call out when the rockets are gone. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy. Every mission also draws its own opening, directions, vehicles and last stand, so no two play out alike.
 
 The pickup is a last stand: groups close in from all sides with vehicles and mortars, then charge. The director does not hold back there, apart from skipping a group when the squad is taking very heavy damage. The pickup's machine guns fire short bursts as it lands, waits and leaves; they are mostly for show.
 
