@@ -1,6 +1,6 @@
 # Plan: player save, weapon loadouts and the hangar
 
-Status: steps 1 to 4 are built. The helicopter in the hangar is still the one drawn in code.
+Status: steps 1 to 4 are built. The helicopter is the one built in code (`src/hangar/helicopter.js`).
 
 ## What the player sees
 
@@ -57,7 +57,7 @@ Each step goes live by itself and can be played.
 1. **Save.** Call sign, finished missions, three loadouts, backup link, iPhone check. Built.
 2. **Weapon slots and the simpler weapons.** 25 mm, 30 mm, 57 mm, 80 mm. Picked from a list on the pilot page until the hangar is there. Built.
 3. **Weapons that behave differently.** Fire on the ground, 68 mm loading, laser missile, airburst missile. Built, with first sounds.
-4. **Hangar.** Helicopter in dark blue and black camouflage, mist, cement floor, weapons in a V, loadouts, the recommendation for a first mission. Loaded only when opened, so missions start as fast as now. On an upright phone it lies on its side, as the mission does. Built: 39 draws and 33,000 triangles, 30 pictures a second with a processor 8 times slower. Still to come: the helicopter model made with Meshy.
+4. **Hangar.** Helicopter in dark blue and black camouflage, mist, cement floor, weapons in a V, loadouts, the recommendation for a first mission. Loaded only when opened, so missions start as fast as now. On an upright phone it lies on its side, as the mission does. Built: 39 draws and 33,000 triangles, 30 pictures a second with a processor 8 times slower.
 5. **Finish.** Sounds, balance runs for every weapon, old-phone speed test, How to play. Two players keep the standard weapons until loadouts are tested there.
 
 ## How the weapons lie in front of the helicopter
@@ -77,4 +77,4 @@ A modern Apache, landed, but more angular and beefier than the real one: flat ha
 - Also: stepped canopy of flat panes, a rocket pod and four missiles under each wing, radar dome on the mast, four blades.
 - Nothing may cover the nose: labels and buttons stay along the top and bottom.
 
-Made with Meshy from a picture drawn for this game, then cleaned up in Blender. About 30 credits a try, 494 available. If the nose does not come out sharp enough, it is built by hand in Blender. The weapons are simple shapes and are built in Blender.
+Built from flat panels in code. A model made with Meshy was tried in the hangar on 31 December 2026 and turned down by the owner: not good enough in quality. The weapons are simple shapes, also built in code.
