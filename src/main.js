@@ -13,6 +13,8 @@ import { loadModels } from './view/models.js';
 import { Placement, HEIGHTS, LIMIT } from './placement.js';
 import { Scan } from './track/scan.js';
 import { shareText } from './share.js';
+import { Pilot, pilotPage, carried, summary } from './pilot.js';
+import { rookie, finished, pack as packPilot } from './save.js';
 import { Recorder } from './recorder.js';
 import { FrameLog } from './framelog.js';
 import { DesktopTracker } from './track/desktop.js';
@@ -42,6 +44,7 @@ const audio = new Audio(iPhone), turned = new Turned(inViewer), log = new FrameL
 // In AR on Android the browser shows one element of the page, and never lets that one be turned. So #app with the controls gets a parent, and the
 // picture moves out beside it. Not in the iPhone viewer: it takes the picture out by itself, and hides everything around #app.
 if (!inViewer) { const page = document.createElement('div'); page.id = 'page'; $('app').before(page); page.append($('view'), $('app')); }
+const pilot = new Pilot(store);
 const g = { mode: 'home', what: 'mission', weapon: 'cannon', trigger: false, acc: 0, paused: false, tracked: true };
 let tracker, stage, sight, sim, placement, recorder;
 let duo = null, feed = null; // two players: the link to the other phone, and what the host sends it
@@ -58,11 +61,38 @@ const sounds = () => soundPanel(vol, (now, k) => { store.set('gunship.volume', n
 let posture = 'standing', called = /^\d{4}$/.test(query.get('code') ?? '') ? query.get('code') : null; // called: came in by a link from the other phone
 const fill = (id, group) => $(id).replaceChildren(...Object.keys(OPTIONS).filter((k) => OPTIONS[k].group === group && !(iPhone && k === 'smooth')).map((k) => setting(k, options, save)));
 const pages = new Pages({ busy: () => g.mode !== 'home', still: inViewer, show: (id) => { if (audio.on) audio.stop(); show(id); }, arrive: {
-  missions: () => { for (const b of document.querySelectorAll('[data-mission]')) b.setAttribute('aria-current', options.mission === b.dataset.mission); },
+  home: () => greet(), pilot: () => { $('pilot-title').textContent = g.earned ? 'Choose your call sign' : 'Pilot'; g.earned = false; pilotPage($('pilot-body'), pilot, { share: (b) => shareText(b, 'Gunship backup link', pilot.link(HERE), phone), other, swap: () => replace(other) }); },
+  missions: () => { $('who').replaceChildren(make('small', { textContent: pilot.data.call || 'Pilot' }), pilot.loadout.name); for (const b of document.querySelectorAll('[data-mission]')) b.setAttribute('aria-current', options.mission === b.dataset.mission); },
   area: () => markArea(),
   settings: () => { $('set-sound').replaceChildren(sounds()); fill('set-rules', 'rules'); fill('set-view', 'view'); },
   dev: () => { fill('set-dev', 'dev'); $('posture').replaceChildren(choice('Position', { standing: 'Standing', seated: 'Seated' }, posture, (v) => { posture = v; })); savedPoses(); lobby(); if (iPhone) $('dev-note').textContent = 'Two players does not work on iPhone yet.'; else if (called) { $('duo-code').value = called; pair('guest', called); } called = null; },
 } });
+// ---------- Pilot ----------
+const HERE = location.origin + location.pathname;
+let other = null; // iPhone viewer: a pilot from a link that was turned down before
+let bring = null; // iPhone, outside the viewer: a save that came by link, to hand over to the viewer, where the game keeps it
+function greet() {
+  const s = pilot.data; $('go-pilot').hidden = iPhone && !inViewer && !arReady; // there the pilot lives in the viewer
+  $('hello').textContent = bring ? `${summary(bring)}. This pilot comes along when you open the viewer.` : s.call ? `Welcome back, ${s.call}. The squad is waiting for you.` : 'Your phone is the attack helicopter. Keep the squad alive while they cross your table.';
+}
+// A backup link was opened, or the iPhone viewer was opened from one.
+async function arrived() {
+  const came = carried(location.hash, query); if (!came || g.mode !== 'home') return;
+  if (iPhone && !inViewer && await ready() !== 'here') { bring = came.save; if (!bring) $('ar-note').textContent = BROKEN; return greet(); }
+  if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
+  const s = came.save, done = () => { $('modal').hidden = true; pages.open('pilot', 'replace'); }, close = () => { $('modal').hidden = true; };
+  if (!s) return inViewer ? undefined : modal('This backup link does not work', [para(BROKEN)], [['Close', close, true]]);
+  const what = pilot.meet(s); if (what === 'keep') { if (s.id !== pilot.data.id) { other = s; if (pages.now === 'pilot') pages.open('pilot', ''); } if (!inViewer) modal('Nothing to bring back', [para('This phone already has this pilot, with the same or newer progress.')], [['Close', close, true]]); return; }
+  if (what === 'take') { pilot.take(s); return modal(s.call ? `Welcome back, ${s.call}` : 'Your save is back', [para(`${summary(s)}.`)], [['See the pilot page', done], ['Continue', () => { close(); if (pages.now === 'home') greet(); }, true]]); }
+  replace(s);
+}
+function replace(s) {
+  const close = () => { $('modal').hidden = true; }; // turned down: an iPhone brings the same link along every time, so there it is remembered
+  modal('Replace the pilot on this phone?', [table([['On this phone', summary(pilot.data)], ['In the link', summary(s)]]), para('Only one pilot fits on a phone. The other one is gone unless you have its backup link.')], [['Keep the one on this phone', () => { if (inViewer) { pilot.refuse(s); other = s; } close(); }, true], ['Use the one in the link', () => { pilot.take(s); other = null; close(); pages.open('pilot', 'replace'); }]]);
+}
+const BROKEN = 'It is incomplete or damaged. Copy the whole link and open it again.';
+addEventListener('hashchange', arrived);
+
 // Two phones can only line up by shared corners, so with two players the square is not offered.
 function markArea() { for (const b of document.querySelectorAll('[data-area]')) { b.hidden = !!duo && b.dataset.area === 'square'; b.setAttribute('aria-checked', b.dataset.area === (duo ? 'corners' : options.area)); } }
 for (const b of document.querySelectorAll('[data-mission]')) b.onclick = () => { options.mission = b.dataset.mission; save(); pages.open('area'); };
@@ -73,7 +103,7 @@ $('dev-lock').onclick = () => { lock(); pages.open('home', 'replace'); };
 let arReady = false, away = false; // away: an iPhone outside the viewer, where the game first has to be opened in it
 $('play').onclick = () => pages.open(iPhone && !inViewer && !arReady ? 'viewer' : 'missions');
 (iPhone ? ready() : Promise.resolve('here')).then(async (state) => {
-  const ok = await WebXRTracker.supported(), b = $('go-ar'); arReady = ok; away = !ok && state === 'open'; b.disabled = !ok; b.textContent = ok ? 'Start' : 'AR is not available here'; if (pages.now === 'dev') lobby();
+  const ok = await WebXRTracker.supported(), b = $('go-ar'); arReady = ok; if (iPhone && pages.now === 'home') greet(); away = !ok && state === 'open'; b.disabled = !ok; b.textContent = ok ? 'Start' : 'AR is not available here'; if (pages.now === 'dev') lobby();
   if (away) {
     const why = elsewhere(); if (why?.sure) { away = 'link'; $('viewer-why').textContent = `${why.text} There the game can open in a small free viewer that shows AR, which iPhone browsers cannot do by themselves.`; $('viewer-steps').hidden = true; } else if (why) $('viewer-note').textContent = why.text;
     $('go-viewer').disabled = false; $('go-viewer').textContent = away === 'link' ? 'Copy the link' : 'Open the viewer'; return;
@@ -82,9 +112,9 @@ $('play').onclick = () => pages.open(iPhone && !inViewer && !arReady ? 'viewer' 
   const text = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : iPhone ? WHY[state] ?? WHY.silent : phone ? 'This phone or browser has no AR. The game needs Chrome on an Android phone that supports Google Play Services for AR.' : 'This game is played in AR. Open this page on your phone: Chrome on Android, or Safari on an iPhone.';
   $('ar-note').textContent = $('viewer-note').textContent = $('start-note').textContent = text; $('go-viewer').textContent = 'The viewer is not available'; if (!iPhone) $('play').disabled = true;
 });
-async function copyLink() { const u = location.origin + location.pathname; try { await navigator.clipboard.writeText(u); $('go-viewer').textContent = 'Copied. Paste it in Safari'; } catch { $('viewer-note').textContent = `Open this address in Safari: ${u}`; } }
+async function copyLink() { const u = bring ? `${HERE}#pilot=${packPilot(bring)}` : HERE; try { await navigator.clipboard.writeText(u); $('go-viewer').textContent = 'Copied. Paste it in Safari'; } catch { $('viewer-note').textContent = `Open this address in Safari: ${u}`; } }
 // The viewer starts at the missions, with the choices made here.
-$('go-viewer').onclick = () => away === 'link' ? copyLink() : open({ ...options, ...Object.fromEntries(query), page: 'missions', volume: pack(vol), ...(unlocked() ? { dev: CODE } : {}) });
+$('go-viewer').onclick = () => away === 'link' ? copyLink() : open({ ...options, ...Object.fromEntries(query), page: 'missions', volume: pack(vol), ...(unlocked() ? { dev: CODE } : {}), ...(bring ? { pilot: packPilot(bring) } : {}) });
 $('go-ar').onclick = $('duo-start').onclick = () => begin('mission', true);
 $('go-stress').onclick = () => begin('stress', arReady); $('go-record').onclick = () => begin('record', arReady);
 
@@ -121,7 +151,8 @@ function show(id) { for (const s of [...PAGES, 'place', 'hud', 'modal']) $(s).hi
 let smooth = null; // how the picture reaches the screen in AR
 function applySmooth() { tracker?.setDirect?.(!!smooth?.direct); }
 function clear() { smooth = null; if (tracker) { tracker.smooth = null; applySmooth(); } stage?.dispose(); stage = null; sight?.dispose(); sight = null; if (tracker) tracker.gain = 1; sim = null; recorder?.dispose(); recorder = null; placement?.dispose(); placement = null; }
-function goHome(to = g.what === 'mission' && !duo ? 'home' : 'dev') { clear(); feed = null; g.waiting = false; duo?.set({ stage: 'lobby', area: null, game: null, fits: 0, paused: false }); audio.stop(); turned.use(inViewer); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); pages.open(to, 'replace'); }
+// After the first finished mission a player without a call sign is taken to the pilot page to choose one.
+function goHome(to = g.what !== 'mission' || duo ? 'dev' : g.earned ? 'pilot' : 'home') { clear(); feed = null; g.waiting = false; duo?.set({ stage: 'lobby', area: null, game: null, fits: 0, paused: false }); audio.stop(); turned.use(inViewer); g.mode = 'home'; g.paused = false; $('stats').hidden = $('turn').hidden = true; tracker = null; if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); pages.open(to, 'replace'); }
 async function quit() { const t = tracker; if (!t) return goHome(); await t.stop(); if (tracker) goHome(); }
 
 // ---------- Placing the play area ----------
@@ -287,7 +318,7 @@ const para = (t) => { const p = document.createElement('p'); p.textContent = t; 
 // The report stays on this device until the player copies it.
 function perfReport() {
   const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info'), chip = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER), model = navigator.userAgent.match(/\(([^)]*)\)/)?.[1] ?? 'unknown', chrome = navigator.userAgent.match(/Chrome\/([\d.]+)/)?.[1] ?? '?';
-  const report = log.report([['Version', version], ['Mode', tracker?.kind === 'ar' ? tracker.viewer ? `AR in the iPhone viewer (tracking: ${tracker.status || 'nothing reported'})` : 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(host() || guest() ? [['Two players', pairReport()]] : []), ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', inViewer ? 'Variant Launch viewer' : iPhone ? 'iPhone browser' : `Chrome ${chrome}`], ['Graphics', chip], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ...(tracker?.kind === 'ar' ? [['Held', turned.report()]] : []), ...(tracker?.viewer ? [['Sound', `${audio.report()}, sound test: ${store.get('gunship.sound')?.test ?? 'not done'}`]] : []), ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m, raised ${Math.round((g.area?.lift ?? 0) * 100)} cm`], ['Zoom', `${Object.values(TUNING.weapons).map((w) => zoomFor(w.zoom, g.up ?? TUNING.view.height, TUNING.view, TASTE[options.zoom]).toFixed(1)).join(' / ')} (${options.zoom}), phone about ${Math.round((g.up ?? 0) / stage.k * 100)} cm above the battlefield`], ...(tracker?.hold ? [['Steadiness', `${g.anchored ? 'pinned to the room' : 'NOT pinned'}, room scan ${tracker.scanned ? 'finished' : 'skipped'}, largest jump smoothed ${Math.round(tracker.hold.worst * 100)} cm`]] : [])]);
+  const report = log.report([['Version', version], ['Mode', tracker?.kind === 'ar' ? tracker.viewer ? `AR in the iPhone viewer (tracking: ${tracker.status || 'nothing reported'})` : 'AR' : 'without AR'], ['Mission', `${g.what === 'stress' ? 'heavy fight test' : options.mission}, ${sim.outcome ?? 'not finished'}, ${Math.round(sim.time)} s`], ['Game speed', `${Math.round(100 * sim.time / (g.real || 1))}% of real time (AR's own clock ran at ${tracker?.clock?.real ? Math.round(100 * tracker.clock.stamps / tracker.clock.real) : '?'}%), stopped ${(g.lost ?? 0).toFixed(1)} s by lost tracking`], ...(host() || guest() ? [['Two players', pairReport()]] : []), ...(smooth ? [['Drawing', `${smooth.direct ? 'smooth, at the screen\'s own rate' : 'with AR'} (${smooth.why}), AR updates ${smooth.every ? Math.round(1 / smooth.every) : '?'} a second`]] : []), ['Device', phoneModel || model], ['Browser', inViewer ? 'Variant Launch viewer' : iPhone ? 'iPhone browser' : `Chrome ${chrome}`], ['Graphics', chip], ['Save', `${pilot.kept ? 'kept' : 'NOT kept'}, ${pilot.before ? 'found from an earlier visit' : 'new this visit'}`], ['Processor threads', navigator.hardwareConcurrency ?? '?'], ['Screen', `${screen.width}x${screen.height} at ${devicePixelRatio.toFixed(2)}`], ...(tracker?.kind === 'ar' ? [['Held', turned.report()]] : []), ...(tracker?.viewer ? [['Sound', `${audio.report()}, sound test: ${store.get('gunship.sound')?.test ?? 'not done'}`]] : []), ['Picture', `${sight.target.width}x${sight.target.height}, quality level ${quality.level}${quality.auto ? '' : ' (fixed)'}`], ['Play area', `${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m, raised ${Math.round((g.area?.lift ?? 0) * 100)} cm`], ['Zoom', `${Object.values(TUNING.weapons).map((w) => zoomFor(w.zoom, g.up ?? TUNING.view.height, TUNING.view, TASTE[options.zoom]).toFixed(1)).join(' / ')} (${options.zoom}), phone about ${Math.round((g.up ?? 0) / stage.k * 100)} cm above the battlefield`], ...(tracker?.hold ? [['Steadiness', `${g.anchored ? 'pinned to the room' : 'NOT pinned'}, room scan ${tracker.scanned ? 'finished' : 'skipped'}, largest jump smoothed ${Math.round(tracker.hold.worst * 100)} cm`]] : [])]);
   store.set('gunship.report', report); return report;
 }
 const pairReport = () => { const t = [...duo.trips].sort((a, b) => a - b), at = (f) => t.length ? `${Math.round(t[Math.floor((t.length - 1) * f)])} ms` : 'not measured'; return `${duo.host ? 'created' : 'joined'}, ${duo.link.direct ? 'direct link' : 'through a relay'}, there and back ${at(0.5)} (slowest 5% ${at(0.95)}), dropped ${duo.drops} times${sim.me ? `, ${(sim.gaps.count / Math.max(1, sim.now() - sim.gaps.from)).toFixed(1)} updates a second, longest gap ${sim.gaps.longest.toFixed(1)} s, shown ${Math.round(sim.delay * 1000)} ms behind` : `, same map on both: ${duo.sameMap === undefined ? 'not checked' : duo.sameMap ? 'yes' : 'NO'}`}`; };
@@ -305,7 +336,8 @@ function finish() {
   const rows = stress ? [] : [['Squad home', `${won ? sim.alive.length : 0} of ${sim.squad.length}`], ['Time', mm], ['Your kills', sim.me ? s.mateKills : s.playerKills], ...(host() || guest() ? [['The other gunship\'s kills', sim.me ? s.playerKills : s.mateKills]] : []), ['Rounds on your own squad', s.friendlyHits]];
   if (f && (stress || unlocked())) rows.push(['Typical frame rate', `${f.medianFps} fps`], ['Slowest 5% of frames', `${f.p95ms} ms or more`]);
   if (stress) rows.push(['Frames over 33 ms', `${f?.slow ?? '-'}%`]);
-  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'We have the part from their new radar, and the radar is scrap.' : 'Armour needs the ATGM. Put rockets into vehicles before they reach the squad.'), ...(guest() ? [para('The other player starts the next mission.')] : []), table(rows)], guest() ? [['Mark the corners again', startPlacing], ...reportButton(), ['Quit', quit]] : [['Play again', launch, true], ['Move the play area', startPlacing], ...reportButton(), ['Quit', quit]]); perfReport();
+  if (!stress) { g.earned ||= rookie(pilot.data) && !pilot.data.call; pilot.change((d) => finished(d, sim.level.missionKey, won)); }
+  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? 'We have the part from their new radar, and the radar is scrap.' : 'Armour needs the ATGM. Put rockets into vehicles before they reach the squad.'), ...(g.earned ? [para('That was your first mission. Quit when you are ready, and choose your call sign.')] : []), ...(guest() ? [para('The other player starts the next mission.')] : []), table(rows)], guest() ? [['Mark the corners again', startPlacing], ...reportButton(), ['Quit', quit]] : [['Play again', launch, true], ['Move the play area', startPlacing], ...reportButton(), ['Quit', quit]]); perfReport();
 }
 
 // ---------- HUD ----------
@@ -438,4 +470,4 @@ function stress() {
 }
 if (query.has('debug')) window.game = { turned, duo: () => duo, feed: () => feed, g, audio, sight: () => sight, options, begin, launch, placement: () => placement, sim: () => sim, stage: () => stage, tracker: () => tracker, camera, renderer, scene, log, placeUi };
 loadModels().catch(() => {}); // start early; begin() waits for it and reports any failure
-{ const to = query.get('page') ?? (called ? 'dev' : null); if (PAGES.includes(to) && to !== 'home') pages.open(to, ''); }
+{ const to = query.get('page') ?? (called ? 'dev' : null); if (PAGES.includes(to) && to !== 'home') pages.open(to, ''); else greet(); arrived(); }

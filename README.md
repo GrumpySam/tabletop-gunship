@@ -72,6 +72,14 @@ Enemies come out of buildings and in from the edges of the map, sometimes from s
 
 Nothing marks where enemies will come from. Buildings block sight and gunfire for both sides, so move around to see behind them.
 
+## Pilot and loadouts
+
+**Pilot and loadouts** on the start page, or the button at the top of the mission page, has the call sign, the missions finished and three loadouts to name. Everything is open from the first game. Until the first mission is finished, the game recommends the standard weapons. All three loadouts fly with those for now; the other weapons and the hangar are planned in [docs/plan-hangar.md](docs/plan-hangar.md).
+
+It is saved on the phone, without an account. Quitting a mission halfway does not count as finishing it. Clearing the browser's data deletes the save. On iPhone it is kept inside the AR viewer, and Apple deletes that after a while without use.
+
+**Get the backup link** puts the whole save in a link. Opening it brings the pilot back, on the same phone or another one. If there is already a pilot on that phone, the game asks before replacing it. Anyone who has the link gets a copy of the pilot. The save sits after the `#` in the link, so opening it does not send the save to the web server. On iPhone it is then handed to the viewer as part of the page's address, which Variant and the web server do see.
+
 ## Developer page
 
 **Developer** at the bottom of the start page asks for a code. Behind it are the parts that are for testing or not finished: two players, the performance report, the frame rate display, the heavy fight, the design choices, aim recording and the phone check. It stays unlocked until the tab is closed. While it is, the pause and end screens can share the performance report too.
@@ -121,6 +129,7 @@ On iPhones and iPads, the page then loads Variant's script, which sends Variant 
 - `src/tuning.js`: every number that shapes the game
 - `src/options.js`: player choices and design comparisons
 - `src/menu.js`: the pages around a mission, the settings, the sound controls and the developer code
+- `src/save.js`: what a save holds, how it is checked and repaired, and the backup link. `src/pilot.js` is its page, `src/arsenal.js` the list of weapons
 - `src/pictures.js`: the drawings in the menus and for marking the play area
 - `img/`: menu pictures, taken from the game itself
 - `src/sim/`: the mission, seeded and independent of the browser

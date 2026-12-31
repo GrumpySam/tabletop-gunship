@@ -6,18 +6,19 @@
 <meta name="theme-color" content="#15191c">
 <title>Tabletop Gunship</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2315191c'/><path d='M16 5v7M16 20v7M5 16h7M20 16h7' stroke='%23ffc23d' stroke-width='3'/></svg>">
-<link rel="stylesheet" href="src/style.css?v=2ed415e6">
+<link rel="stylesheet" href="src/style.css?v=e9cfb313">
 <!-- versions -->
-<meta name="version" content="e69ea0">
+<meta name="version" content="232ae9">
 <script type="importmap">
 {
  "imports": {
+  "./src/arsenal.js": "./src/arsenal.js?v=56b46baf",
   "./src/check.js": "./src/check.js?v=2f200f1e",
   "./src/compass.js": "./src/compass.js?v=6665b1b5",
   "./src/framelog.js": "./src/framelog.js?v=a7eb7707",
-  "./src/launch.js": "./src/launch.js?v=f8739b04",
-  "./src/main.js": "./src/main.js?v=96458c57",
-  "./src/menu.js": "./src/menu.js?v=a1467301",
+  "./src/launch.js": "./src/launch.js?v=d8b2ec13",
+  "./src/main.js": "./src/main.js?v=0f406f88",
+  "./src/menu.js": "./src/menu.js?v=7e7f7551",
   "./src/net/feed.js": "./src/net/feed.js?v=36ef3bcc",
   "./src/net/link.js": "./src/net/link.js?v=9b785569",
   "./src/net/mirror.js": "./src/net/mirror.js?v=a3caa011",
@@ -27,9 +28,11 @@
   "./src/net/session.js": "./src/net/session.js?v=ac43fa5c",
   "./src/options.js": "./src/options.js?v=a45aaf33",
   "./src/pictures.js": "./src/pictures.js?v=67ce724b",
+  "./src/pilot.js": "./src/pilot.js?v=6b85df90",
   "./src/placement.js": "./src/placement.js?v=46910aa3",
   "./src/recorder-path.js": "./src/recorder-path.js?v=4c5f2f15",
   "./src/recorder.js": "./src/recorder.js?v=48c01172",
+  "./src/save.js": "./src/save.js?v=b29d7b66",
   "./src/share.js": "./src/share.js?v=8d05996d",
   "./src/sim/aim.js": "./src/sim/aim.js?v=ca542614",
   "./src/sim/crops.js": "./src/sim/crops.js?v=b83d96dd",
@@ -74,8 +77,9 @@
   <main id="home" class="screen cover">
     <div class="intro">
       <h1>Tabletop Gunship</h1>
-      <p class="lede">Your phone is the attack helicopter. Keep the squad alive while they cross your table.</p>
+      <p id="hello" class="lede">Your phone is the attack helicopter. Keep the squad alive while they cross your table.</p>
       <button id="play" class="primary">Play</button>
+      <button id="go-pilot" data-page="pilot">Pilot and loadouts</button>
       <div class="row"><button data-page="settings">Settings</button><button data-page="guide">How to play</button></div>
       <p id="ar-note" class="note" role="status"></p>
     </div>
@@ -94,7 +98,7 @@
   </section>
 
   <section id="missions" class="screen page" hidden>
-    <header><button class="back">Back</button><h1>Choose a mission</h1></header>
+    <header><button class="back">Back</button><h1>Choose a mission</h1><button id="who" class="small" data-page="pilot"></button></header>
     <div class="cards">
       <button class="card" data-mission="boatIn"><img src="img/boat.webp" alt=""><b>Shore landing</b><span>In by boat, out by helicopter</span></button>
       <button class="card" data-mission="heloIn"><img src="img/helicopter.webp" alt=""><b>Air assault</b><span>In by helicopter, out by boat</span></button>
@@ -129,6 +133,11 @@
       <li><div data-picture="weapon"></div><b>Change weapon</b><span>Autocannon for soldiers, rockets for vehicles, ATGM for armour.</span></li>
       <li><div data-picture="fire"></div><b>Fire</b><span>Cover the squad while they take a part from the enemy radar, until they are picked up.</span></li>
     </ol>
+  </section>
+
+  <section id="pilot" class="screen page" hidden>
+    <header><button class="back">Back</button><h1 id="pilot-title">Pilot</h1></header>
+    <div id="pilot-body" class="groups"></div>
   </section>
 
   <section id="gate" class="screen page" hidden>
@@ -195,6 +204,6 @@
   <div id="turn" class="screen shade" hidden><div class="sheet"><h1>Turn your phone sideways</h1><p class="note">The game is laid out for landscape. If the screen stays upright, turn on auto-rotate.</p><button id="turn-skip">Play upright anyway</button></div></div>
   <pre id="stats" hidden></pre>
 </div>
-<script type="module" src="src/main.js?v=96458c57"></script>
+<script type="module" src="src/main.js?v=0f406f88"></script>
 </body>
 </html>

@@ -17,6 +17,8 @@ These need a real phone or real people. Nothing on this page has been done yet.
 6. **Zoom.** Switch between the three weapons while moving the phone. Pass: 3.6× is steady enough to track a running soldier, and nobody feels queasy.
 7. **Sound.** Pass: voices are understandable over the guns on the phone's speaker.
 8. **Comparisons.** Play a minute of each choice under "Compare design choices" and note your preference.
+9. **The save.** Finish a mission, choose a call sign, then close the browser (on iPhone: the viewer) completely and open the game again. Pass: the call sign is at the top of the mission page. On iPhone, try it again after a few days.
+10. **Backup link.** Send the backup link to another phone and open it there. Pass: the same call sign, missions and loadout names.
 
 Also look for:
 

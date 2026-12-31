@@ -2,7 +2,7 @@
 import { OPTIONS } from './options.js';
 import { picture, ICONS } from './pictures.js';
 const $ = (id) => document.getElementById(id);
-const PARENT = { home: 'home', viewer: 'home', missions: 'home', area: 'missions', settings: 'home', guide: 'home', gate: 'home', dev: 'home' };
+const PARENT = { home: 'home', viewer: 'home', missions: 'home', area: 'missions', settings: 'home', guide: 'home', pilot: 'home', gate: 'home', dev: 'home' };
 export const PAGES = Object.keys(PARENT);
 // Keeps players out of the unfinished parts. It is no secret: anyone who reads this file can see it.
 export const CODE = '3579';
@@ -56,6 +56,7 @@ export class Pages {
   }
   // how: what happens to the browser's own back button: a new step, the same step, or nothing.
   open(id, how = 'push') {
+    if (id === 'pilot' && this.now !== id) PARENT.pilot = this.now === 'missions' ? 'missions' : 'home'; // it can be reached from both
     if (id === 'dev' && !unlocked()) id = 'gate'; if (id === 'gate') this.typed('');
     if (how && !this.still && id !== this.now) history[`${how}State`]({ page: id }, ''); this.now = id; this.show(id); $(id).scrollTop = 0; this.arrive[id]?.();
   }
