@@ -82,6 +82,8 @@ export const TUNING = {
     spawnBeyondEdge: 14, doors: [85, 125], // infantry come out of buildings this far from the squad
     // A share of infantry walk in from the edge of the map. Now and then several groups come at once from evenly spread directions.
     edgeShare: 0.55, surround: { chance: 0.3, after: 51, gap: 50, groups: 3, men: [2, 3] },
+    // In the canyon some of them come along the rim and fire down. far: how far from the squad they kneel. most: on the rim at once.
+    rim: { chance: 0.45, men: [2, 3], most: 6, far: [34, 74] },
     // While the squad is on the move, most groups do not attack at once. ambush: wait beside the route ahead, holding fire.
     // stalk: circle round out of range, then wait on the flank. The rest probe. Being shot at, or the squad coming near, springs
     // the whole group. Taking the radar apart and waiting for the pickup rouse everyone.

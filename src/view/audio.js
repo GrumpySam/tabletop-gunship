@@ -42,7 +42,7 @@ export function loudness(b, speech = false) {
 }
 // Brings a recording to the wanted loudness.
 export function level(b, want, speech) { const k = 10 ** ((want - loudness(b, speech)) / 20); for (const d of channels(b)) for (let i = 0; i < d.length; i++) d[i] *= k; return b; }
-export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'taken', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound', 'smoke', 'frag', 'broke', 'radar-down', 'brief-why', 'brief-what', 'brief-boat', 'brief-helo', ...POINTS.map(([k]) => 'from-' + k)];
+export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'taken', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound', 'smoke', 'frag', 'broke', 'radar-down', 'cells', 'freed', 'careful-cells', 'lost-one', 'rim', 'brief-why', 'brief-what', 'brief-boat', 'brief-helo', 'rescue-why', 'rescue-what', 'rescue-plan', ...POINTS.map(([k]) => 'from-' + k)];
 // The last step before the speaker: untouched up to 0.6, then rounded off so that it never passes 0.86.
 export const ceiling = (x) => { const a = Math.abs(x); return a < 0.6 ? x : Math.sign(x) * (0.6 + 0.26 * Math.tanh((a - 0.6) / 0.26)); };
 // Half a second of nothing, as a sound file.

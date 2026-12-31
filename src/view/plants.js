@@ -5,18 +5,18 @@ import { makeRng } from '../sim/rng.js';
 import { CROPS } from '../sim/crops.js';
 import { noise } from '../sim/level.js';
 const c = new THREE.Color();
-class Mesh {
+export class Mesh {
   constructor() { this.pos = []; this.nor = []; this.col = []; this.idx = []; }
   // l: brightness of this corner, on top of the plant's own colour
   at(x, y, z, nx, ny, nz, tone, l) { const n = Math.hypot(nx, ny, nz) || 1; this.pos.push(x, y, z); this.nor.push(nx / n, ny / n, nz / n); this.col.push(tone.r * l, tone.g * l, tone.b * l); return this.pos.length / 3 - 1; }
   tri(...i) { this.idx.push(...i); }
   done() { const g = new THREE.BufferGeometry(); for (const [k, a] of [['position', this.pos], ['normal', this.nor], ['color', this.col]]) g.setAttribute(k, new THREE.Float32BufferAttribute(a, 3)); g.setIndex(new THREE.BufferAttribute(new Uint16Array(this.idx), 1)); return g; }
 }
-const tone = (heat) => c.setRGB(heat, heat, heat, THREE.SRGBColorSpace).clone();
+export const tone = (heat) => c.setRGB(heat, heat, heat, THREE.SRGBColorSpace).clone();
 // A leafy crown: one closed skin over a few uneven rings, with a point on top. Every other corner is pulled in, which gives
 // lobes, and the pulled-in corners are darker, which reads as depth between branches. Corners are lit as if on a ball.
 // rings: [height, radius] from the top down.
-function crown(m, rng, t, [x, y, z], n, tip, rings, { lobes = 0.27, turn = 0 } = {}) {
+export function crown(m, rng, t, [x, y, z], n, tip, rings, { lobes = 0.27, turn = 0 } = {}) {
   const low = rings[rings.length - 1][0], span = tip - low, mid = low + span * 0.4, top = m.at(x + rng.range(-0.15, 0.15), y + tip, z, 0, 1, 0, t, 1.3); let last = null;
   rings.forEach(([h, r], k) => {
     const row = []; for (let i = 0; i < n; i++) {
@@ -26,7 +26,7 @@ function crown(m, rng, t, [x, y, z], n, tip, rings, { lobes = 0.27, turn = 0 } =
     for (let i = 0; i < n; i++) { const j = (i + 1) % n; if (!last) m.tri(top, row[i], row[j]); else { m.tri(last[i], row[i], last[j]); m.tri(last[j], row[i], row[j]); } } last = row;
   });
 }
-function trunk(m, t, h, r) { const a = [0, 1, 2].map((i) => i * 2.094), lo = a.map((q) => m.at(Math.sin(q) * r, -0.8, Math.cos(q) * r, Math.sin(q), 0, Math.cos(q), t, 0.8)), hi = a.map((q) => m.at(Math.sin(q) * r * 0.7, h, Math.cos(q) * r * 0.7, Math.sin(q), 0, Math.cos(q), t, 0.7)); for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; m.tri(lo[i], lo[j], hi[i]); m.tri(hi[i], lo[j], hi[j]); } }
+export function trunk(m, t, h, r) { const a = [0, 1, 2].map((i) => i * 2.094), lo = a.map((q) => m.at(Math.sin(q) * r, -0.8, Math.cos(q) * r, Math.sin(q), 0, Math.cos(q), t, 0.8)), hi = a.map((q) => m.at(Math.sin(q) * r * 0.7, h, Math.cos(q) * r * 0.7, Math.sin(q), 0, Math.cos(q), t, 0.7)); for (let i = 0; i < 3; i++) { const j = (i + 1) % 3; m.tri(lo[i], lo[j], hi[i]); m.tri(hi[i], lo[j], hi[j]); } }
 export const PLANTS = {
   // A broad field tree: one big lobed crown and a smaller one leaning out of it.
   tree() { const m = new Mesh(), rng = makeRng(11), leaf = tone(0.25), bark = tone(0.34); trunk(m, bark, 2.8, 0.26); crown(m, rng, leaf, [-0.25, 0, -0.25], 8, 7, [[6, 1.35], [4.3, 2.2], [2.5, 1.35]]); crown(m, rng, leaf, [1.05, 0, 0.75], 6, 5.3, [[4.5, 0.85], [3.1, 1.25]], { turn: 0.5 }); return m.done(); },

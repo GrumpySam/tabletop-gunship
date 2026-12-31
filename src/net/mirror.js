@@ -30,6 +30,7 @@ export class Mirror extends Sim {
     const s = { t: tick / 60 }; [s.paused, s.contact, s.bound, s.detonated, s.visible, s.taken, s.finale, s.own] = r.bits(); s.phase = PHASES[r.u8()]; s.phaseTime = r.u16() / 60; s.leg = r.u8(); s.c = [r.pos(), r.pos()];
     s.craft = r.u8() ? 'boat' : 'helicopter'; s.tr = [r.pos(), r.pos(), r.pos()]; s.yaw = r.turn(); s.v = r.i16() / 100; s.turn = r.i16() / 1000; s.guns = Array.from({ length: r.u8() }, () => r.face());
     s.squad = this.squad.map(() => { const b = r.bits(); return { b, ...(!b[1] && { x: r.pos(), z: r.pos(), yaw: r.face(), hp: r.u8() }) }; });
+    s.freed = !this.level.rescue ? [] : Array.from({ length: r.u8() }, () => { const b = r.bits(); return { b, ...(!b[1] && { x: r.pos(), z: r.pos(), yaw: r.face() }) }; });
     if (s.own) s.own = { eye: { x: r.pos(), y: r.pos(), z: r.pos() }, x: r.pos(), z: r.pos(), weapon: GUNS[r.u8()] ?? 'cannon' };
     s.kills = [r.u8(), r.u8()]; s.friendly = r.u8(); s.enemies = new Map();
     for (let n = r.u8(); n > 0; n--) { const id = r.u16(), b = r.u8(), e = { type: TYPES[b & 3] ?? 'soldier', moving: !!(b & 4), engaged: !!(b & 8), fleeing: !!(b & 16), seen: !!(b & 32), x: r.pos(), z: r.pos(), yaw: r.face() }; if (b & 64) e.hull = r.turn(); s.enemies.set(id, e); }
@@ -71,6 +72,7 @@ export class Mirror extends Sim {
       const p = a.squad[i], q = b.squad[i], n = now.squad[i], [alive, aboard, moving, planting, target, post, held, big] = n.b; m.alive = alive && !m.dead; Object.assign(m, { aboard, moving, planting, target: target ? 1 : 0, post: post ? { q: held ? 1 : 0, by: { big } } : null });
       if (aboard) { m.x = tr.x; m.z = tr.z; } else { go(m, p.b[1] ? q : p, q.b[1] ? p : q); m.hp = n.hp; }
     });
+    now.freed.forEach((n, i) => { const p = a.freed[i] ?? n, q = b.freed[i] ?? n, m = this.freed[i] ??= { id: 90 + i, hp: 100, unarmed: true, alive: true, x: n.x, z: n.z, yaw: n.yaw }, [alive, aboard, moving, hidden, crouch] = n.b; m.alive = alive && !m.dead; Object.assign(m, { aboard, moving, hidden, crouch }); if (aboard) { m.x = tr.x; m.z = tr.z; } else go(m, p.b[1] ? n : p, q.b[1] ? n : q); });
     this.enemies = []; for (const id of new Set([...a.enemies.keys(), ...b.enemies.keys()])) {
       if (this.gone.has(id)) continue; const p = a.enemies.get(id), q = b.enemies.get(id), n = now.enemies.get(id) ?? p ?? q; if (k >= 1 && !q) continue; let e = this.bodies.get(id); if (!e) this.bodies.set(id, e = { id, type: n.type, hp: this.T.enemies[n.type].hp, sees: true, panic: 0 });
       go(e, p ?? q, q ?? p); Object.assign(e, { moving: n.moving, engaged: n.engaged, fleeing: n.fleeing, seen: n.seen }); if (n.hull !== undefined) e.hull = turn((p ?? q).hull ?? n.hull, (q ?? p).hull ?? n.hull, Math.min(1, k)); this.enemies.push(e);
@@ -92,7 +94,7 @@ export class Mirror extends Sim {
     if (kind === RPG) return { ...e, by: r.u8(), x: r.pos(), z: r.pos(), id: r.u16(), tx: r.pos(), tz: r.pos(), dx: r.near(), dz: r.near(), left: r.u8() };
     if (kind === SHELL) return { ...e, x: r.pos(), z: r.pos() };
     if (kind === INCOMING) return { ...e, x: r.pos(), z: r.pos() };
-    if (kind === CONTACT) return { ...e, x: r.pos(), z: r.pos(), what: TYPES[r.u8()] };
+    if (kind === CONTACT) { Object.assign(e, { x: r.pos(), z: r.pos() }); const f = r.u8(); return { ...e, what: TYPES[f & 3], rim: !!(f & 4) }; }
     if (kind === WORD) return { ...e, word: PLAIN[r.u8()] };
     return null;
   }
@@ -111,7 +113,7 @@ export class Mirror extends Sim {
       this.stats.kills[e.type]++; this.emit('kill', { kind: e.type, x, z, yaw: shown ? b.yaw : e.yaw, weapon: e.weapon, id: e.id, at: e.at && { x: x + e.at[0], z: z + e.at[1] }, body: b, who: e.who });
     }
     if (e.kind === CRUSH) { const p = this.level.props[e.prop]; if (!p || p.down) return; p.down = true; this.emit('crush', { p, kind: p.kind, x: p.x, z: p.z, yaw: e.yaw, by: e.by }); }
-    if (e.kind === DOWN) { const m = this.squad[e.id]; if (!m) return; m.dead = true; m.alive = false; m.hp = 0; if (!stale) this.emit('down', { x: m.x, z: m.z, id: m.id }); }
+    if (e.kind === DOWN) { const m = this.squad[e.id] ?? this.freed.find((p) => p.id === e.id); if (!m) return; m.dead = true; m.alive = false; m.hp = 0; if (!stale) this.emit('down', { x: m.x, z: m.z, id: m.id }); }
     if (e.kind === WORD) { if (e.word === 'won' || e.word === 'lost') return this.finish(e.word); if (!stale) this.emit(e.word, { x: OBJECTIVE.x, z: OBJECTIVE.z }); }
     if (stale) return;
     if (e.kind === TRACER && e.as) {
@@ -123,7 +125,7 @@ export class Mirror extends Sim {
     if (e.kind === LOB) { const m = this.squad[e.by], p = { kind: e.what, x0: e.x0, z0: e.z0, x: e.x, z: e.z, y0: heightAt(e.x0, e.z0) + 2.6, y1: heightAt(e.x, e.z) + 0.2, at: e.t + (e.what === 'launcher' ? 0 : 0.35), time: e.time || 0.7, rise: 4.5 * e.time * e.time }; if (m && e.what !== 'launcher') m.throwAt = e.t; this.lobs.push(p); this.emit('lob', { kind: e.what, x: e.x0, z: e.z0 }); }
     if (e.kind === RPG) { const p = { pos: ground(e.x, e.z, 3), target: this.bodies.get(e.id) ?? { x: e.tx, z: e.tz }, dx: e.dx, dz: e.dz }; if (p.target.x === undefined) Object.assign(p.target, { x: e.tx, z: e.tz }); this.rpgs.push(p); this.rpgLeft = e.left; this.emit('rpg', { x: e.x, z: e.z, left: e.left }); }
     if (e.kind === INCOMING) { this.shells.push({ x: e.x, z: e.z, at: e.t + this.T.finale.mortar.warn }); this.emit('incoming', { x: e.x, z: e.z }); }
-    if (e.kind === CONTACT) this.emit('contact', { x: e.x, z: e.z, kind: e.what });
+    if (e.kind === CONTACT) this.emit('contact', { x: e.x, z: e.z, kind: e.what, rim: e.rim });
   }
   // Damage is decided by the other phone. Here a near miss only makes them flinch.
   hurtEnemy(e, dmg, weapon, at) { if (at && e.hp > 0 && e.type === 'soldier' && !this.gone.has(e.id)) this.emit('struck', { x: e.x, z: e.z, id: e.id, at }); }

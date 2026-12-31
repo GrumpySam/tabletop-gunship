@@ -1,6 +1,6 @@
 // What the player can choose. std is the standard. group: rules and view are in the settings, dev is only on the developer page.
 export const OPTIONS = {
-  mission:  { std: 'boatIn', label: 'Mission', values: { boatIn: 'Boat in, helicopter out', heloIn: 'Helicopter in, boat out' } },
+  mission:  { std: 'boatIn', label: 'Mission', values: { boatIn: 'Boat in, helicopter out', heloIn: 'Helicopter in, boat out', canyon: 'Canyon rescue' } },
   play:     { std: 'table', label: 'How you play', values: { table: 'Standing, in AR', chair: 'Sitting down' } },
   area:     { std: 'square', label: 'Play area', values: { square: 'Place a square', corners: 'Fit it to a table' } },
   friendly: { std: 'reduced', group: 'rules', label: 'Your fire hurts the squad', values: { off: 'No', reduced: 'A little', full: 'Fully' } },

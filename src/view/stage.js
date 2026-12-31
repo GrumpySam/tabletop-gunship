@@ -4,6 +4,8 @@ import * as THREE from '../../vendor/three.module.js';
 import { Footprint, loading } from './reticle.js';
 import { COLOR, build, coarse, topside, panel, geometry, heat } from './models.js';
 import { PLANTS, crops } from './plants.js';
+import { DESERT, LEAFY } from './desert.js';
+import { sand, shadows, layers } from './sand.js';
 import { CLIPS, framesOf, bones, frameOf, rigTexture } from './rig.js';
 import { coastAt, COMPOUND, OBJECTIVE, heightAt, noise, ROAD, ROADS, FIELDS, MAP, STEP, footprint, toLocal, toWorld } from '../sim/level.js';
 import { makeRng } from '../sim/rng.js';
@@ -14,9 +16,9 @@ import { noiseTexture } from './noise.js';
 export { SUN };
 
 // How warm the scenery is. People and engines have to be the only white things on the ground: see docs/experiments.md.
-const TONE = { house: 0.35, green: 0.3, crop: 0.45, prop: 0.6, fence: 0.45, pole: 0.35, objective: 0.5, car: 0.35, dish: 0.14 };
+const TONE = { house: 0.35, green: 0.3, crop: 0.45, prop: 0.6, fence: 0.45, pole: 0.35, objective: 0.5, car: 0.35, dish: 0.14, mudwall: 0.32, lowwall: 0.34, rock: 0.36, rock2: 0.36, stall: 0.4, tent: 0.45, cave: 0.35 };
 const NEAR = 5, TILE = 100, CELL = { squad: 0.14, hostile: 0.14, armour: 0.24, 'armour-top': 0.2, soft: 0.2, 'soft-top': 0.13, bale: 0.4, sandbags: 0.3, car: 0.25, objective: 0.1, radar: 0.08, crates: 0.25, brick: 0.4, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
-const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 6.5 }; // rough heights for shadows
+const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 6.5, palm: 8.4, acacia: 4.3, scrub: 0.7, rock: 1.7, rock2: 3.5, stall: 2.5, tent: 2.2 }; // rough heights for shadows
 const LIFT = 0.012; // terrain sits this far above the real surface, in real metres
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -36,7 +38,7 @@ export class Stage {
     this.root = new THREE.Group();
     this.scaled = new THREE.Group(); this.scaled.scale.setScalar(1 / this.k); this.scaled.position.y = LIFT; this.root.add(this.scaled);
     this.world = new THREE.Group(); this.scaled.add(this.world);
-    this.clip = { uArea: { value: new THREE.Matrix4() }, uHalf: { value: new THREE.Vector2(sizeX / 2, sizeZ / 2) }, uFade: { value: options.edge === 'fade' ? 0.18 : 0 }, uNoise: { value: noiseTexture() },
+    this.clip = { uArea: { value: new THREE.Matrix4() }, uHalf: { value: new THREE.Vector2(sizeX / 2, sizeZ / 2) }, uFade: { value: options.edge === 'fade' ? sim.level.edge ? 0.045 : 0.18 : 0 }, uNoise: { value: noiseTexture() },
       uLamp: { value: Array.from({ length: LAMPS }, () => new THREE.Vector4()) }, uReach: { value: new Array(LAMPS).fill(1) }, uGlow: { value: new THREE.Color(1, 1, 1)}, uLit: { value: 0 } }; this.lamps = [];
     const warm = { rim: true }; this.clip.uRig = { value: rigTexture() };
     // Scenery is lit in advance. Most of it is nowhere near the edge and needs no cutting. What is cut is double sided, so it shows its inside.
@@ -51,7 +53,7 @@ export class Stage {
     this.terrain(); this.units(); this.effects(); this.frame();
   }
   model(name) {
-    if (this.models[name]) return this.models[name]; if (name === 'fence' || PLANTS[name]) { const g = this.models[name] = PLANTS[name]?.() ?? panel(geometry(name)); g.computeBoundingSphere(); this.lods.push({ g, cell: 1, full: g.index, low: g.index }); return g; }
+    if (this.models[name]) return this.models[name]; if (name === 'fence' || PLANTS[name] || DESERT[name]) { const g = this.models[name] = (PLANTS[name] ?? DESERT[name])?.() ?? panel(geometry(name)); g.computeBoundingSphere(); this.lods.push({ g, cell: 1, full: g.index, low: g.index }); return g; }
     const g = this.models[name] = geometry(name, name === 'squad' || name === 'hostile'), cell = CELL[name] ?? 0.18; g.computeBoundingSphere();
     this.lods.push({ g, cell, full: g.index, low: coarse(g, cell) }); return g;
   }
@@ -86,7 +88,7 @@ export class Stage {
     for (const t of tiles.values()) {
       const pos = new Float32Array(t.verts * 3), shade = new Uint8Array(t.verts * 4), index = new (t.verts > 65535 ? Uint32Array : Uint16Array)(t.count), enc = (c) => Math.min(255, Math.round(255 * Math.sqrt(Math.max(0, c) / PEAK))); let o = 0, i = 0;
       for (const [p, g, ids, idx] of t.parts) {
-        const P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array; n3.setFromMatrix4(p.m); p.from = i; p.n = idx.length; p.leafy = p.crop === 'grain' ? 140 : p.crop || PLANTS[p.kind] ? 255 : 0; for (const k of idx) index[i++] = o + k;
+        const P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array; n3.setFromMatrix4(p.m); p.from = i; p.n = idx.length; p.leafy = p.crop === 'grain' ? 140 : p.crop || PLANTS[p.kind] || LEAFY.has(p.kind) ? 255 : 0; for (const k of idx) index[i++] = o + k;
         for (const k of ids) {
           p3.fromArray(P, k * 3).applyMatrix4(p.m); p3.toArray(pos, o * 3); const wx = p3.x * 0.45 + p3.y * 0.7, wz = p3.z * 0.45 + p3.y * 0.7, w = rough[(((Math.floor(wz * 4) & 255) << 8) | (Math.floor(wx * 4) & 255)) * 4] / 255;
           p3.fromArray(N, k * 3).applyMatrix3(n3).normalize(); const l = light(p3.x, p3.y, p3.z) * (0.88 + 0.26 * w); shade[o * 4] = enc(C[k * 3] * p.tint.r * l); shade[o * 4 + 1] = enc(C[k * 3 + 1] * p.tint.g * l); shade[o * 4 + 2] = enc(C[k * 3 + 2] * p.tint.b * l); shade[o * 4 + 3] = p.leafy; o++;
@@ -128,10 +130,11 @@ export class Stage {
     if (w && Math.hypot(c.x - w.x, c.z - w.z) < 4 && (!e || (w.e.distanceToSquared(e) < 16 && w.d.dot(d) > 0.9992 && this.wide <= w.wide && this.wide > w.wide * 0.8))) return;
     this.stillAt = { x: c.x, z: c.z, e: e?.clone(), d: d?.clone(), wide: this.wide * 1.02 }; const pad = 0.045 * (1 + this.wide * this.wide) + this.wide * 0.02, cut = NEAR + rim;
     // The ground, square by square, in the same two halves.
-    const G = this.land, size = G.size, r = size * 0.75 + 3, i0 = Math.max(0, Math.floor((c.x - h.x - NEAR - MAP.x0) / size)), i1 = Math.min(G.nx - 1, Math.floor((c.x + h.x + NEAR - MAP.x0) / size)), j0 = Math.max(0, Math.floor((c.z - h.z - NEAR - MAP.z0) / size)), j1 = Math.min(G.nz - 1, Math.floor((c.z + h.z + NEAR - MAP.z0) / size)), A = G.inner.geometry.index, B = G.edge.geometry.index; let a = 0, b = 0;
+    const G = this.land, n = G.block, size = G.size * n, nx = G.nx / n, nz = G.nz / n, i0 = Math.max(0, Math.floor((c.x - h.x - NEAR - MAP.x0) / size)), i1 = Math.min(nx - 1, Math.floor((c.x + h.x + NEAR - MAP.x0) / size)), j0 = Math.max(0, Math.floor((c.z - h.z - NEAR - MAP.z0) / size)), j1 = Math.min(nz - 1, Math.floor((c.z + h.z + NEAR - MAP.z0) / size)), A = G.inner.geometry.index, B = G.edge.geometry.index; let a = 0, b = 0;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const x = MAP.x0 + (i + 0.5) * size, z = MAP.z0 + (j + 0.5) * size, p = j * (G.nx + 1) + i, q2 = p + G.nx + 1; if (!this.seen(x, G.pos[p * 3 + 1], z, r + NEAR, pad)) continue;
-      const inside = Math.max(Math.abs(x - c.x) - h.x, Math.abs(z - c.z) - h.z) < -size / 2 - cut, to = inside ? A.array : B.array; let o = inside ? a : b; to[o++] = p; to[o++] = q2; to[o++] = p + 1; to[o++] = p + 1; to[o++] = q2; to[o++] = q2 + 1; if (inside) a = o; else b = o;
+      const x = MAP.x0 + (i + 0.5) * size, z = MAP.z0 + (j + 0.5) * size, k = j * nx + i; if (!this.seen(x, G.mid[k], z, G.far[k] + NEAR, pad)) continue;
+      const inside = Math.max(Math.abs(x - c.x) - h.x, Math.abs(z - c.z) - h.z) < -size / 2 - cut, to = inside ? A.array : B.array; let o = inside ? a : b;
+      for (let v = 0; v < n; v++) for (let u = 0; u < n; u++) { const p = (j * n + v) * (G.nx + 1) + i * n + u, q2 = p + G.nx + 1; to[o++] = p; to[o++] = q2; to[o++] = p + 1; to[o++] = p + 1; to[o++] = q2; to[o++] = q2 + 1; } if (inside) a = o; else b = o;
     }
     for (const [m, n] of [[G.inner, a], [G.edge, b]]) { m.geometry.setDrawRange(0, n); m.visible = n > 0; if (n) send(m.geometry.index, n); }
   }
@@ -141,8 +144,8 @@ export class Stage {
     const g = cv.getContext('2d'), rng = makeRng(3), X = (x) => (x - MAP.x0) * S, Z = (z) => (z - MAP.z0) * S, plain = this.opt.ground === 'plain', L = this.sim.level;
     const blob = (x, z, r, style) => { g.fillStyle = style; g.beginPath(); g.ellipse(X(x), Z(z), r * S, r * S * (0.5 + rng.next() * 0.5), rng.next() * 3, 0, 7); g.fill(); };
     const spot = () => [MAP.x0 + rng.next() * MAP.w * MAP.cell, MAP.z0 + rng.next() * MAP.h * MAP.cell];
-    g.fillStyle = '#868b6c'; g.fillRect(0, 0, W, H);
-    if (!plain) { for (let i = 0; i < 9000; i++) { const [x, z] = spot(), wet = noise(x, z, 55), l = 118 + wet * 26 + rng.next() * 30 | 0; blob(x, z, 1.5 + rng.next() * 9, `rgba(${l + 6},${l + 8},${l - 26},.2)`); } }
+    g.fillStyle = '#868b6c'; g.fillRect(0, 0, W, H); if (L.edge) sand(g, W, H, L, this.dim);
+    else if (!plain) { for (let i = 0; i < 9000; i++) { const [x, z] = spot(), wet = noise(x, z, 55), l = 118 + wet * 26 + rng.next() * 30 | 0; blob(x, z, 1.5 + rng.next() * 9, `rgba(${l + 6},${l + 8},${l - 26},.2)`); } }
     FIELDS.forEach((f, n) => { // each plot is split into strips of ploughed earth, stubble and crops
       const c = Math.cos(f.yaw), s = Math.sin(f.yaw), tones = [['#75674f', '#5f533f'], ['#a39a68', '#8f8759'], ['#66703f', '#59633a'], ['#b0a277', '#a0936a'], ['#84785c', '#6e634b'], ['#7a8350', '#6c7547']];
       g.save(); g.beginPath(); f.pts.forEach(([x, z], k) => k ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z))); g.closePath(); g.clip(); g.translate(X(f.x), Z(f.z)); g.transform(c, -s, s, c, 0, 0);
@@ -162,12 +165,12 @@ export class Stage {
     if (!plain) {
       for (const r of ROADS) for (const [x, z] of r) for (let i = 0; i < 5; i++) blob(x + (rng.next() - 0.5) * 8, z + (rng.next() - 0.5) * 8, 0.6 + rng.next() * 2.2, rng.next() < 0.5 ? 'rgba(126,114,88,.3)' : 'rgba(202,190,160,.3)');
       for (const r of ROADS) { for (const k of [-1.35, 1.35]) { stroke(r, 0.95, 'rgba(112,100,78,.75)', k); stroke(r, 0.35, 'rgba(205,194,166,.6)', k * 1.45); } stroke(r, 0.8, 'rgba(140,140,98,.55)'); }
-      for (const [x, z] of ROADS.flatMap((r) => r.filter((_, k) => k % 7 === 3))) if (rng.next() < 0.6) { const a = x + (rng.next() - 0.5) * 3, b = z + (rng.next() - 0.5) * 3; blob(a, b, 1.5, 'rgba(78,70,56,.6)'); blob(a, b, 1, 'rgba(120,124,122,.8)'); } // puddles
+      if (!L.edge) for (const [x, z] of ROADS.flatMap((r) => r.filter((_, k) => k % 7 === 3))) if (rng.next() < 0.6) { const a = x + (rng.next() - 0.5) * 3, b = z + (rng.next() - 0.5) * 3; blob(a, b, 1.5, 'rgba(78,70,56,.6)'); blob(a, b, 1, 'rgba(120,124,122,.8)'); } // puddles
     }
     g.fillStyle = '#9c978a'; g.fillRect(X(-COMPOUND), Z(-COMPOUND), COMPOUND * 2 * S, COMPOUND * 2 * S);
     if (!plain) { for (let i = 0; i < 240; i++) blob((rng.next() - 0.5) * 38, (rng.next() - 0.5) * 38, 0.5 + rng.next() * 2.4, rng.next() < 0.5 ? 'rgba(120,114,100,.35)' : 'rgba(184,178,162,.35)'); for (let i = 0; i < 2; i++) { g.strokeStyle = 'rgba(86,80,68,.32)'; g.lineWidth = 0.7 * S; for (const o of [0, 2.4]) { g.beginPath(); g.moveTo(X(o - i), Z(-20)); g.bezierCurveTo(X(o + 5 - i * 12), Z(-9), X(o - 11 + i * 17), Z(3), X(o + i * 1.4), Z(20)); g.stroke(); } } }
     const shore = (d) => { g.beginPath(); g.moveTo(0, H); for (let x = MAP.x0; x <= MAP.x0 + MAP.w * MAP.cell; x += 3) g.lineTo(X(x), Z(coastAt(x) + d + noise(x, 5, 16) * 1.6)); g.lineTo(W, H); g.fill(); };
-    g.fillStyle = 'rgba(176,164,128,.7)'; shore(-19); g.fillStyle = '#c2b592'; shore(-15); g.fillStyle = '#ab9c7a'; shore(-6.5);
+    if (!L.edge) { g.fillStyle = 'rgba(176,164,128,.7)'; shore(-19); g.fillStyle = '#c2b592'; shore(-15); g.fillStyle = '#ab9c7a'; shore(-6.5); }
     // Multiplied with itself: what was a little darker than the roads becomes much darker, as in a thermal picture.
     g.globalCompositeOperation = 'multiply'; g.drawImage(cv, 0, 0); g.globalCompositeOperation = 'source-over';
     this.shade(g, W, H, S);
@@ -178,27 +181,30 @@ export class Stage {
   shade(g, W, H, S) {
     const cv = document.createElement('canvas'); cv.width = W / 2; cv.height = H / 2; const h = cv.getContext('2d'), k = S / 2, X = (x) => (x - MAP.x0) * k, Z = (z) => (z - MAP.z0) * k, ox = -SUN.x / SUN.y, oz = -SUN.z / SUN.y, L = this.sim.level; h.fillStyle = h.strokeStyle = '#000'; h.lineCap = 'round';
     for (const b of L.buildings) { const tall = Math.max(1, b.y1 - (b.base ?? b.y0)) * 0.85; for (let i = 0; i <= 10; i++) { const t = tall * i / 10; h.beginPath(); for (const [u, v2] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const [x, z] = toWorld(b, u * b.hw, v2 * b.hd); h.lineTo(X(x + ox * t), Z(z + oz * t)); } h.fill(); } }
-    for (const p of L.props) if (['wall', 'fence', 'brick'].includes(p.kind)) { const b = footprint(p), t = p.kind === 'wall' ? 3.4 : 1.2, long = b.hw > b.hd, ends = [-1, 1].map((e) => toWorld(b, long ? e * b.hw : 0, long ? 0 : e * b.hd)); h.globalAlpha = p.kind === 'fence' ? 0.4 : 1; h.beginPath(); for (const [x, z] of ends) h.lineTo(X(x), Z(z)); for (const [x, z] of ends.reverse()) h.lineTo(X(x + ox * t), Z(z + oz * t)); h.fill(); h.globalAlpha = 1; }
-    for (const p of L.props) { const tall = (TALL[p.kind] ?? 0) * p.k; if (!tall) continue; const wide = p.kind === 'pole' ? 0.35 : p.kind === 'poplar' ? 1.8 : p.kind === 'watertower' ? 2 : Math.min(3.4, tall * 0.36); h.lineWidth = wide * 2 * k; h.beginPath(); h.moveTo(X(p.x), Z(p.z)); h.lineTo(X(p.x + ox * tall * 0.8), Z(p.z + oz * tall * 0.8)); h.stroke(); }
+    for (const p of L.props) if (['wall', 'fence', 'brick', 'mudwall', 'lowwall'].includes(p.kind)) { const b = footprint(p), t = p.kind === 'wall' || p.kind === 'mudwall' ? 3.4 : 1.2, long = b.hw > b.hd, ends = [-1, 1].map((e) => toWorld(b, long ? e * b.hw : 0, long ? 0 : e * b.hd)); h.globalAlpha = p.kind === 'fence' ? 0.4 : 1; h.beginPath(); for (const [x, z] of ends) h.lineTo(X(x), Z(z)); for (const [x, z] of ends.reverse()) h.lineTo(X(x + ox * t), Z(z + oz * t)); h.fill(); h.globalAlpha = 1; }
+    for (const p of L.props) { const tall = (TALL[p.kind] ?? 0) * p.k; if (!tall) continue; const wide = p.kind === 'pole' || p.kind === 'palm' ? 0.35 : p.kind === 'poplar' ? 1.8 : p.kind === 'watertower' ? 2 : Math.min(3.4, tall * 0.36); h.lineWidth = wide * 2 * k; h.beginPath(); h.moveTo(X(p.x), Z(p.z)); h.lineTo(X(p.x + ox * tall * 0.8), Z(p.z + oz * tall * 0.8)); h.stroke(); if (p.kind === 'palm') { h.beginPath(); h.arc(X(p.x + ox * tall), Z(p.z + oz * tall), 2.1 * p.k * k, 0, 7); h.fill(); } }
     g.save(); g.globalAlpha = 0.42; g.imageSmoothingQuality = 'high'; g.drawImage(cv, 0, 0, W, H); g.globalAlpha = 0.1; for (const [a, b] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) g.drawImage(cv, a, b, W, H); g.restore();
   }
   cool(g, n, a) { g.globalCompositeOperation = 'saturation'; g.fillStyle = '#808080'; g.fillRect(0, 0, n, n); g.globalCompositeOperation = 'source-over'; g.fillStyle = `rgba(12,12,12,${a})`; g.fillRect(0, 0, n, n); }
   terrain() {
+    const rock = !!this.sim.level.edge; this.dim = rock ? shadows() : () => 0;
     const L = this.sim.level, seaL = -0.6, step = STEP / MAP.cell, nx = MAP.w / step, nz = MAP.h / step, pos = new Float32Array((nx + 1) * (nz + 1) * 3), uv = new Float32Array((nx + 1) * (nz + 1) * 2), idx = [];
     for (let j = 0, p = 0; j <= nz; j++) for (let i = 0; i <= nx; i++, p++) { const x = MAP.x0 + i * MAP.cell * step, z = MAP.z0 + j * MAP.cell * step; pos.set([x, heightAt(x, z), z], p * 3); uv.set([i / nx, 1 - j / nz], p * 2); if (i < nx && j < nz) idx.push(p, p + nx + 1, p + 1, p + 1, p + nx + 1, p + nx + 2); }
     const gg = new THREE.BufferGeometry(); gg.setAttribute('position', new THREE.BufferAttribute(pos, 3)); gg.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); gg.setIndex(idx); gg.computeVertexNormals(); { const N = gg.attributes.normal.array, l = new Float32Array(N.length / 3); for (let i = 0; i < l.length; i++) l[i] = light(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]); gg.setAttribute('shine', new THREE.BufferAttribute(l, 1)); }
-    const map = this.groundTexture(), room = nx * nz * 6, half = (inside) => { const g = new THREE.BufferGeometry(); for (const k of ['position', 'uv', 'shine']) g.setAttribute(k, gg.attributes[k]); g.setIndex(new THREE.BufferAttribute(new Uint16Array(room), 1).setUsage(THREE.DynamicDrawUsage)); const m = new THREE.Mesh(g, this.paint({ map, ground: true, inside })); m.frustumCulled = false; m.renderOrder = 1; this.world.add(m); return m; };
-    this.land = { inner: half(true), edge: half(false), pos, nx, nz, size: MAP.cell * step };
-    const sea = this.sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 460), this.paint({ map: this.waveTexture(), wave: true, color: new THREE.Color().setScalar(light(0, 1, 0)) })); sea.rotation.x = -Math.PI / 2; sea.position.set(0, seaL, 145 + 230); sea.renderOrder = 2; // buildings, then ground, then water: whatever is already covered is skipped
-    this.world.add(sea);
+    const map = this.groundTexture(), room = nx * nz * 6, half = (inside) => { const g = new THREE.BufferGeometry(); for (const k of ['position', 'uv', 'shine']) g.setAttribute(k, gg.attributes[k]); g.setIndex(new THREE.BufferAttribute(new Uint16Array(room), 1).setUsage(THREE.DynamicDrawUsage)); const m = new THREE.Mesh(g, this.paint({ map, ground: true, rock, inside })); m.frustumCulled = false; m.renderOrder = 1; this.world.add(m); return m; };
+    // Squares are looked up in blocks of 8 metres. mid, far: the middle of a block's height, and how far its corners are from there.
+    const block = 2 / step, bx = nx / block, bz = nz / block, mid = new Float32Array(bx * bz), far = new Float32Array(bx * bz); for (let j = 0; j < bz; j++) for (let i = 0; i < bx; i++) { let a = 1e9, b = -1e9; for (let v = 0; v <= block; v++) for (let u = 0; u <= block; u++) { const y = pos[((j * block + v) * (nx + 1) + i * block + u) * 3 + 1]; a = Math.min(a, y); b = Math.max(b, y); } mid[j * bx + i] = (a + b) / 2; far[j * bx + i] = Math.hypot(MAP.cell * step * block * Math.SQRT1_2, (b - a) / 2) + 3; }
+    this.land = { inner: half(true), edge: half(false), pos, nx, nz, size: MAP.cell * step, block, mid, far };
+    if (!rock) { const sea = this.sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 460), this.paint({ map: this.waveTexture(), wave: true, color: new THREE.Color().setScalar(light(0, 1, 0)) })); sea.rotation.x = -Math.PI / 2; sea.position.set(0, seaL, 145 + 230); sea.renderOrder = 2; // buildings, then ground, then water: whatever is already covered is skipped
+    this.world.add(sea); }
     const white = new THREE.Color(0xffffff), at = (x, y, z, yaw, k, tint = white, sx = 1, sz = 1) => ({ x, z, tint, k: k * Math.max(1, sx, sz), m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, yaw), new THREE.Vector3(k * sx, k, k * sz)) });
     const rng = makeRng(L.buildings.length * 13 + 5), by = {}, tone = (l, warm = 0) => new THREE.Color(l * (1 + warm), l, l * (1 - warm));
-    for (const b of L.buildings) if (b.kind) (by[b.kind] ??= []).push(at(b.x, b.base, b.z, b.yaw, b.k, tone(b.shade * TONE.house)));
-    const green = ['tree', 'tree2', 'pine', 'poplar', 'bush'];
-    this.spotOf = new Map(); this.falls = []; for (const p of L.props) { const spot = at(p.x, heightAt(p.x, p.z) - 0.1, p.z, p.yaw, p.k, tone(rng.range(0.85, 1.15) * (green.includes(p.kind) ? TONE.green : TONE[p.kind] ?? TONE.prop)), p.sx, p.sz); (by[p.kind] ??= []).push(spot); this.spotOf.set(p, spot); }
+    for (const b of L.buildings) if (b.kind) (by[b.kind] ??= []).push(at(b.x, b.base, b.z, b.yaw, b.k, tone(b.shade * TONE.house * (1 - 0.3 * this.dim(b.x, b.z)))));
+    const green = ['tree', 'tree2', 'pine', 'poplar', 'bush', ...LEAFY];
+    this.spotOf = new Map(); this.falls = []; for (const p of L.props) { const spot = at(p.x, heightAt(p.x, p.z) - 0.1, p.z, p.yaw, p.k, tone(rng.range(0.85, 1.15) * (1 - 0.3 * this.dim(p.x, p.z)) * (green.includes(p.kind) ? TONE.green : TONE[p.kind] ?? TONE.prop)), p.sx, p.sz); (by[p.kind] ??= []).push(spot); this.spotOf.set(p, spot); }
     this.field = new Map(); crops(L.rows, { tile: TILE, height: (x, z) => heightAt(x, z) - 0.1 }).forEach(({ x, z, kind, geo }, i) => { const name = 'crop' + i; this.models[name] = geo; this.lods.push({ g: geo, cell: 1, full: geo.index, low: geo.index }); by[name] = [{ x, z, tint: tone(TONE.crop), k: 1, m: new THREE.Matrix4(), crop: kind }]; });
     this.village(by);
-    { const o = OBJECTIVE, k = 1.35, y = heightAt(o.x, o.z) - 0.1; this.radar = new THREE.Mesh(this.model('radar'), this.paint({ vcol: true, lit: true, double: true, color: new THREE.Color().setScalar(TONE.dish) })); this.radar.position.set(o.x - Math.sin(o.yaw) * 1.4 * k, y + 6.7 * k, o.z - Math.cos(o.yaw) * 1.4 * k); this.radar.scale.setScalar(k); this.radar.rotation.order = 'YXZ'; this.radarAt = this.radar.position.clone(); this.radar.frustumCulled = false; this.world.add(this.radar); }
+    if (!L.rescue) { const o = OBJECTIVE, k = 1.35, y = heightAt(o.x, o.z) - 0.1; this.radar = new THREE.Mesh(this.model('radar'), this.paint({ vcol: true, lit: true, double: true, color: new THREE.Color().setScalar(TONE.dish) })); this.radar.position.set(o.x - Math.sin(o.yaw) * 1.4 * k, y + 6.7 * k, o.z - Math.cos(o.yaw) * 1.4 * k); this.radar.scale.setScalar(k); this.radar.rotation.order = 'YXZ'; this.radarAt = this.radar.position.clone(); this.radar.frustumCulled = false; this.world.add(this.radar); }
     // Sagging wires between the poles.
     const wire = []; for (const [a, b] of L.wires) for (const o of [-0.93, 0.93]) { const end = (p) => new THREE.Vector3(p.x + Math.cos(p.yaw) * o, heightAt(p.x, p.z) + 8.4, p.z - Math.sin(p.yaw) * o), p = end(a), q2 = end(b); for (let i = 0; i < 6; i++) for (const j of [i, i + 1]) { const t = j / 6; wire.push(p.x + (q2.x - p.x) * t, p.y + (q2.y - p.y) * t - 4 * t * (1 - t) * 1.1, p.z + (q2.z - p.z) * t); } }
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)); wg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(wire.length).fill(0.5), 3)); const lines = new THREE.LineSegments(wg, this.paint({ color: 0x3a3a3a})); lines.frustumCulled = false; this.world.add(lines); this.wire = wg.attributes.position;
@@ -249,9 +255,10 @@ export class Stage {
     const base = new THREE.Mesh(new THREE.BoxGeometry(x, LIFT * 0.4, z), new THREE.MeshBasicMaterial({ color: 0x24282b })); base.position.y = LIFT * 0.2;
     const rim = build([[x + 2 * t, LIFT, t, 0, LIFT / 2, z / 2 + t / 2, 0x3b4146], [x + 2 * t, LIFT, t, 0, LIFT / 2, -z / 2 - t / 2, 0x3b4146], [t, LIFT, z, x / 2 + t / 2, LIFT / 2, 0, 0x3b4146], [t, LIFT, z, -x / 2 - t / 2, LIFT / 2, 0, 0x3b4146]]);
     // Cut earth: four walls from the base up to wherever the ground meets the edge.
-    this.edgeN = 64; const quads = []; for (let s = 0; s < 4; s++) for (let i = 0; i < this.edgeN; i++) { const a = (s * (this.edgeN + 1) + i) * 2; quads.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
+    const rock = !!this.sim.level.edge; this.edgeN = rock ? 140 : 64; const quads = []; for (let s = 0; s < 4; s++) for (let i = 0; i < this.edgeN; i++) { const a = (s * (this.edgeN + 1) + i) * 2; quads.push(a, a + 1, a + 2, a + 2, a + 1, a + 3); }
     const eg = new THREE.BufferGeometry(); eg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(4 * (this.edgeN + 1) * 6), 3).setUsage(THREE.DynamicDrawUsage)); eg.setIndex(quads);
-    this.edge = new THREE.Mesh(eg, new THREE.MeshBasicMaterial({ color: 0x232423, side: THREE.DoubleSide })); this.edge.frustumCulled = false; this.scaled.add(this.edge);
+    if (rock) eg.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(4 * (this.edgeN + 1) * 4), 2).setUsage(THREE.DynamicDrawUsage));
+    this.edge = new THREE.Mesh(eg, new THREE.MeshBasicMaterial(rock ? { map: layers(), side: THREE.DoubleSide } : { color: 0x232423, side: THREE.DoubleSide })); this.edge.frustumCulled = false; this.scaled.add(this.edge);
     this.root.add(base, new THREE.Mesh(rim, new THREE.MeshBasicMaterial({ vertexColors: true })), this.compass(x, z));
   }
   lamp(x, y, z, power, reach, life) { this.lamps.push({ x, y, z, power, reach, life, at: this.time }); if (this.lamps.length > 40) this.lamps.shift(); }
@@ -396,7 +403,7 @@ export class Stage {
     const S = this.sim, P = this.pool, f = S.T.scale.figure; this.time += dt;
     this.root.updateWorldMatrix(true, false); this.clip.uArea.value.copy(this.root.matrixWorld).invert();
     this.puffs.frozen = dt === 0; this.world.position.set(-S.center.x, 0, -S.center.z);
-    this.refresh(); this.sea.material.uniforms.uWave.value.set(this.time * 0.006, Math.sin(this.time * 0.5) * 0.012); this.turnRadar(dt);
+    this.refresh(); this.sea?.material.uniforms.uWave.value.set(this.time * 0.006, Math.sin(this.time * 0.5) * 0.012); if (this.radar) this.turnRadar(dt);
     const n = {}, add = (name, ...a) => { const i = n[name] ?? 0; if (i >= P[name].cap) return; n[name] = i + 1; this.put(P[name], i, ...a); };
     const cooled = (age, span) => { const t = Math.min(1, age / span); return 0.9 * (1 - t) ** 2 + 0.1; };
     // One soldier: matrix, tint, and which frames of the skeleton to show.
@@ -407,7 +414,7 @@ export class Stage {
     const person = (kind, e) => {
       const A = (e.look ??= { x: e.x, z: e.z, leg: e.yaw, clip: 'aim', was: 0, mix: 1, step: Math.random(), pace: 0, idle: Math.random(), yaw: e.yaw, reload: this.time + 4 + Math.random() * 9, tempo: 0.7 + Math.random() * 0.6, gait: 0.93 + Math.random() * 0.14, react: 0.04 + Math.random() * 0.45 }), dx = e.x - A.x, dz = e.z - A.z, d = Math.hypot(dx, dz); A.x = e.x; A.z = e.z;
       A.pace += ((dt > 0 ? d / dt : 0) - A.pace) * Math.min(1, dt * 8); const moving = e.moving && A.pace > 0.45, friend = kind === 'squad', fighting = friend ? !!e.target : e.engaged && !e.fleeing;
-      let clip = this.time - (A.hitAt ?? -9) < 0.3 ? 'hit' : !moving && S.time - (e.throwAt ?? -9) < 0.75 ? 'throw' : e.planting && !moving ? 'plant' : moving ? (A.pace > (friend ? 5 : 4.2) ? (S.contact || !friend && e.seen ? 'dash' : 'run') : fighting ? 'stalk' : friend ? 'walk' : A.pace > 2.6 ? 'run' : 'stalk') : friend && ((S.phase === 'hold' && !e.post && e.id % 3 === 0) || (S.bound && !e.post?.q && e.id !== 3)) ? 'prone' : (friend ? e.post?.by?.big && e.id % 2 : e.id % 3 === 1) ? 'aim' : 'kneel';
+      let clip = e.unarmed ? moving ? A.pace > 2.4 ? 'run' : 'walk' : e.crouch ? 'kneel' : 'aim' : this.time - (A.hitAt ?? -9) < 0.3 ? 'hit' : !moving && S.time - (e.throwAt ?? -9) < 0.75 ? 'throw' : e.planting && !moving ? 'plant' : moving ? (A.pace > (friend ? 5 : 4.2) ? (S.contact || !friend && e.seen ? 'dash' : 'run') : fighting ? 'stalk' : friend ? 'walk' : A.pace > 2.6 ? 'run' : 'stalk') : friend && ((S.phase === 'hold' && !e.post && e.id % 3 === 0) || (S.bound && !e.post?.q && e.id !== 3)) ? 'prone' : (friend ? e.post?.by?.big && e.id % 2 : e.id % 3 === 1) ? 'aim' : 'kneel';
       if (clip === 'kneel' || A.reloading) { if (!A.reloading && fighting && this.time > A.reload) A.reloading = this.time; if (A.reloading) { if (moving || clip === 'hit' || this.time - A.reloading > CLIPS.reload.once) { A.reloading = 0; A.reload = this.time + 7 + Math.random() * 9; } else clip = 'reload'; } }
       // Nobody changes pose at the same instant as the others.
       if (clip !== A.clip && STILL.has(clip) && STILL.has(A.clip)) { A.since ??= this.time; if (this.time - A.since < A.react) clip = A.clip; } else A.since = undefined;
@@ -418,7 +425,7 @@ export class Stage {
       let fa = A.was, fb = A.now, fm = A.mix * A.mix * (3 - 2 * A.mix); if (A.mix >= 1) [fa, fb, fm] = framesOf(clip, ph);
       // Recoil rocks the shooter back. With nothing to shoot at, the squad keeps looking around.
       const rock = moving ? 0 : 0.2 * Math.max(0, 1 - (this.time - (A.shotAt ?? -9)) / 0.09), scan = friend && !fighting && !moving ? Math.sin(this.time * 0.75 * A.tempo + e.id * 1.9) * 0.45 + Math.sin(this.time * 0.31 + e.id * 4.1) * 0.3 : 0;
-      figure(kind, e.x - Math.sin(A.yaw) * rock, heightAt(e.x, e.z), e.z - Math.cos(A.yaw) * rock, A.leg, fa, fb, fm, clip === 'run' || clip === 'dash' || clip === 'reload' || clip === 'prone' || clip === 'plant' ? 0 : clamp(wrap(A.yaw - A.leg) + scan, -1.25, 1.25), 1, 1, 0);
+      figure(kind, e.x - Math.sin(A.yaw) * rock, heightAt(e.x, e.z), e.z - Math.cos(A.yaw) * rock, A.leg, fa, fb, fm, clip === 'run' || clip === 'dash' || clip === 'reload' || clip === 'prone' || clip === 'plant' ? 0 : clamp(wrap(A.yaw - A.leg) + scan, -1.25, 1.25), 1, 1, e.unarmed ? NO_GUN : 0);
       // The part rides on the back of whoever carries it, through every pose.
       if (e === S.carrier) { const B = bones(C, C.once ? Math.min(1, ph) : ((ph % 1) + 1) % 1)[1], im = P.part; q.setFromAxisAngle(up, A.leg); m4.compose(v.set(e.x, heightAt(e.x, e.z), e.z), q, s3.setScalar(f)).multiply(B).multiply((this.m6 ??= new THREE.Matrix4()).makeTranslation(0, 1.3, -0.26)); im.setMatrixAt(0, m4); n.part = 1; }
       if ((clip === 'run' || clip === 'dash') && Math.random() < dt * 5 && S.inView(e.x, e.z)) this.puffs.add(e.x, heightAt(e.x, e.z) + 0.3, e.z, { vy: 0.7, r: [0.35, 1.3], life: 0.7, alpha: 0.22, shade: [0.62, 0.5] });
@@ -439,8 +446,14 @@ export class Stage {
       strobe(m.id, 0.95 + m.id * 0.03, m.x, y + 4.6, m.z, 1.5);
       add('shadow', m.x, y + 0.2, m.z, 0, 0.55 * f);
     }
-    // Cutting tools at work in the radar's open bay.
-    if (S.phase === 'objective' && Math.random() < dt * 5) { const o = OBJECTIVE, w = toWorld({ x: o.x, z: o.z, c: Math.cos(o.yaw), s: Math.sin(o.yaw) }, -1.6, 0.4); this.puffs.sparks(w[0], heightAt(w[0], w[1]) + 2.6, w[1], 5, 7, 0.16, 0.5); }
+    // The prisoners: ours, without weapons, and with a slower strobe.
+    for (const p of S.freed) {
+      if (p.hidden || p.aboard) continue; const y = heightAt(p.x, p.z);
+      if (!p.alive) { p.fellAt ??= this.time; const age = this.time - p.fellAt, c = frameOf('fall', age / CLIPS.fall.once); figure('squad', p.x, y, p.z, p.yaw, c, c, 0, 0, cooled(age - 3, 40), 0.96, NO_GUN); continue; }
+      person('squad', p); strobe(p.id, 1.9, p.x, y + 4.4, p.z, 1.2); add('shadow', p.x, y + 0.2, p.z, 0, 0.5 * f);
+    }
+    // Cutting tools at work in the radar's open bay, or on the cell door.
+    if (S.phase === 'objective' && Math.random() < dt * 5) { const o = OBJECTIVE, w = S.level.rescue ? [o.x - 0.6, o.z + 0.7] : toWorld({ x: o.x, z: o.z, c: Math.cos(o.yaw), s: Math.sin(o.yaw) }, -1.6, 0.4); this.puffs.sparks(w[0], heightAt(w[0], w[1]) + 2.6, w[1], 5, 7, 0.16, 0.5); }
     // Cars shot to a standstill: nose down, gunner slumped, steam at first, then smoke, and flames as they come close to blowing up.
     for (const h of S.hulks) {
       const y = heightAt(h.x, h.z), r = S.T.enemies.soft.radius * f; h.age = (h.age ?? 0) + dt; const low = Math.min(1, h.age / 0.5); this.tread(h, r + 0.3, 0.95, 1.5);
@@ -522,12 +535,13 @@ export class Stage {
     this.lamps = this.lamps.filter((l) => this.time - l.at < l.life); const lit = this.lamps.map((l) => ({ ...l, now: l.power * (1 - (this.time - l.at) / l.life) ** 1.6 })); for (const b of this.fires) if (!b.dim) lit.push({ x: b.x, y: b.y + 4, z: b.z, reach: 24, now: 0.75 + 0.2 * Math.sin(this.time * 17 + b.x) + 0.15 * Math.sin(this.time * 29 + b.z) });
     lit.sort((a, b) => b.now - a.now); this.clip.uLit.value = lit.length; for (let l = 0; l < LAMPS; l++) { const o = lit[l], u = this.clip.uLamp.value[l]; if (o) { u.set((o.x - S.center.x) / this.k, LIFT + o.y / this.k, (o.z - S.center.z) / this.k, o.now); this.clip.uReach.value[l] = o.reach / this.k; } else u.w = 0; }
     if (this.edgeAt?.x !== S.center.x || this.edgeAt?.z !== S.center.z) { this.edgeAt = { x: S.center.x, z: S.center.z };
-    const E = this.edge.geometry.attributes.position, A = E.array, N = this.edgeN; let w = 0;
+    const E = this.edge.geometry.attributes.position, U = this.edge.geometry.attributes.uv, A = E.array, N = this.edgeN; let w = 0, t = 0;
     for (const [ax, az, bx, bz] of [[-1, -1, 1, -1], [1, -1, 1, 1], [1, 1, -1, 1], [-1, 1, -1, -1]]) for (let k = 0; k <= N; k++) {
       const x = (ax + (bx - ax) * k / N) * S.half.x, z = (az + (bz - az) * k / N) * S.half.z, y = Math.max(-0.6, heightAt(x + S.center.x, z + S.center.z));
       A[w++] = x; A[w++] = y; A[w++] = z; A[w++] = x; A[w++] = -LIFT * this.k * 0.6; A[w++] = z;
+      if (U) { const u = (x + S.center.x + z + S.center.z) / 90; U.array[t++] = u; U.array[t++] = y / 74; U.array[t++] = u; U.array[t++] = 0; }
     }
-    E.needsUpdate = true; }
+    E.needsUpdate = true; if (U) U.needsUpdate = true; }
     n.tracer = i; n.missile = mi; P.ragdoll.geometry.index = P.hostile.geometry.index;
     for (const k in P) { const im = P[k], c = n[k] ?? 0; im.count = c; im.visible = c > 0; if (!c) continue; send(im.instanceMatrix, c); if (im.instanceColor) send(im.instanceColor, c); if (im.anim) { send(im.anim, c); send(im.part, c); } }
   }

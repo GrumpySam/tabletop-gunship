@@ -10,7 +10,7 @@ export const PEAK = 1.4; // baked colours are stored as the square root of a sha
 // Your own side is told apart by blue. Everything else on the battlefield is grey, so twice as much blue as green is a mark that survives until the gunsight's
 // last step, which turns it into a colour. It costs nothing more to draw, and brightness, which is read from the green, stays the same.
 export const OURS = new THREE.Color(1, 1, 2);
-// o: baked (colour and light already in the corners), ground, people, lit, rim, vcol, map, wave, color, opacity, clear, heat, inside, double
+// o: baked (colour and light already in the corners), ground, rock (ground with cliffs in it: the grain runs along them in layers), people, lit, rim, vcol, map, wave, color, opacity, clear, heat, inside, double
 export function paint(clip, o) {
   const [sun, sky] = [2.5, 1.05], normals = o.lit || o.rim, uniforms = { ...clip, uTint: { value: new THREE.Color(o.color ?? 0xffffff) } }; if (o.map) { uniforms.uMap = { value: o.map }; if (o.wave) uniforms.uWave = { value: o.map.offset }; }
   const mat = new THREE.ShaderMaterial({
@@ -26,7 +26,7 @@ export function paint(clip, o) {
         #endif
         vec4 w = modelMatrix * p; vec3 at = (uArea * w).xyz; vEdge = at.xz / uHalf; gl_Position = projectionMatrix * viewMatrix * w;
         vCol = uTint;
-        ${o.baked ? `vCol *= shade.rgb * shade.rgb * ${f(PEAK)}; vLeaf = vec3(p.x + p.y * 0.6, p.z + p.y * 0.8, 0.0) * (shade.a < 0.75 ? 0.085 : 0.036); vLeaf.z = shade.a;` : ''} ${o.vcol ? 'vCol *= color;' : ''} ${o.ground ? 'vCol *= shine; vGrit = p.xz * 0.014;' : ''}
+        ${o.baked ? `vCol *= shade.rgb * shade.rgb * ${f(PEAK)}; vLeaf = vec3(p.x + p.y * 0.6, p.z + p.y * 0.8, 0.0) * (shade.a < 0.75 ? 0.085 : 0.036); vLeaf.z = shade.a;` : ''} ${o.vcol ? 'vCol *= color;' : ''} ${o.ground ? `vCol *= shine; vGrit = (p.xz${o.rock ? ' + p.y * vec2(2.6, 3.1)' : ''}) * 0.014;` : ''}
         #ifdef USE_INSTANCING_COLOR
           vCol *= instanceColor;
         #endif

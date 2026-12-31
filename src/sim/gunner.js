@@ -3,14 +3,23 @@ import { makeRng } from './rng.js';
 import { heightAt } from './level.js';
 import { TUNING } from '../tuning.js';
 const EYE = { x: 0, y: 0.6 * TUNING.scale.span, z: 0.57 * TUNING.scale.span }; // a phone about 0.8 m from a 1 m area
-export const SKILL = { reaction: 0.4, slewDeg: 50, tremorDeg: 0.45, wanderDeg: 0.55 };
+export const SKILL = { reaction: 0.4, slewDeg: 50, tremorDeg: 0.45, wanderDeg: 0.55, flyDeg: 20 };
 export class Gunner {
   // side: with two gunners, each leans towards the half of the map in front of them, -1 or 1.
   constructor({ seed, policy = 'mixed', skill = SKILL, eye = EYE, side = 0 }) {
     this.side = side;
-    this.rng = makeRng(seed * 31 + 5); this.policy = policy; this.k = skill; this.eye = eye;
+    this.rng = makeRng(seed * 31 + 5); this.policy = policy; this.k = { ...SKILL, ...skill }; this.eye = eye;
     this.yaw = Math.PI; this.pitch = -0.8; this.nx = 0; this.ny = 0; this.time = 0; this.target = null; this.settled = 0;
-    this.weapon = policy === 'mixed' ? 'cannon' : policy;
+    this.weapon = policy === 'mixed' ? 'cannon' : policy; this.round = null;
+  }
+  // Rock hides the canyon floor from some sides. The gunner then flies round to where most can be seen, as a person would.
+  circle(sim, dt) {
+    const far = Math.hypot(this.eye.x, this.eye.z), at = (a) => ({ x: sim.center.x + Math.sin(a) * far, y: this.eye.y, z: sim.center.z + Math.cos(a) * far }); this.round ??= { a: Math.atan2(this.eye.x, this.eye.z), to: Math.atan2(this.eye.x, this.eye.z), next: 0 }; const R = this.round;
+    if (this.time > R.next) {
+      R.next = this.time + 1; const mid = { x: sim.center.x, z: sim.center.z }, score = (a) => { const o = at(a); let n = sim.visible(o, mid) ? 4 : 0; for (const e of sim.enemies) if (sim.inView(e.x, e.z) && sim.visible(o, e)) n += e.type === 'soldier' ? 1 : 2; return n; };
+      let best = score(R.a) + 1.5; for (let i = 1; i < 12; i++) { const a = R.a + i * Math.PI / 6, v = score(a) - Math.min(i, 12 - i) * 0.25; if (v > best) { best = v; R.to = a; } }
+    }
+    const off = Math.atan2(Math.sin(R.to - R.a), Math.cos(R.to - R.a)), turn = Math.max(-1, Math.min(1, off * 3)) * Math.min(Math.abs(off), this.k.flyDeg * Math.PI / 180 * dt); R.a += turn; this.yaw += turn; return at(R.a);
   }
   // The weapon for this kind of target: the strongest one that is loaded and can hurt it.
   pickFor(sim, type) {
@@ -37,7 +46,7 @@ export class Gunner {
   }
   step(sim, dt) {
     this.time += dt;
-    const o = { x: sim.center.x + this.eye.x, y: this.eye.y, z: sim.center.z + this.eye.z };
+    const o = sim.level.edge ? this.circle(sim, dt) : { x: sim.center.x + this.eye.x, y: this.eye.y, z: sim.center.z + this.eye.z };
     if (this.time >= (this.lookAt ?? 0) || !(this.pick?.hp > 0)) { this.pick = this.choose(sim, o); this.lookAt = this.time + 0.15; }
     const t = this.pick;
     if (t?.id !== this.target?.id) { this.target = t; this.settled = 0; }

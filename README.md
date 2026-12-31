@@ -78,7 +78,11 @@ The gun stops a car first: it rolls to a halt, steams, and its crew may climb ou
 
 Rockets and missiles lean slightly towards an enemy close to where you aimed, to make up for hand shake. The guns barely do. Piper does not at all: it follows your aim.
 
+There are two maps and three missions. *Shore landing* and *Air assault* are the radar raid in the village, by boat or by helicopter. *Canyon rescue* is in a desert canyon.
+
 On the way in the squad leader explains why they are there and how the mission will go. The radar has to stay whole until they have the part, so there is a warning if you fire at it. After that their charge destroys it, or you can do it yourself.
+
+In the canyon the squad lands on the dry riverbed, fights its way past gardens and a village to a walled yard, cuts open the cells and takes four prisoners further up the canyon to the helicopter. Only your own fire can hurt the prisoners; if all four are lost, so is the mission. The walls are about 56 m high, so from low down and from the side they hide the floor. There is always a side that shows the squad: when rock hides them, the game says which way round is shorter. Some enemies come out of side gullies or fire from the rim.
 
 Everything on your side is blue: the squad, their boat and helicopters, and their flashing strobes. Enemies are white. Two of them carry rocket launchers, with six rockets between them. They leave each vehicle to you for 14 seconds before firing on it, and call out when the rockets are gone. A director decides when enemies arrive, how many and what kind. It backs off when the squad is badly hurt or loses someone, and builds up while they are healthy. Every mission also draws its own opening, directions, vehicles and last stand, so no two play out alike.
 
@@ -161,7 +165,8 @@ On iPhones and iPads, the page then loads Variant's script, which sends Variant 
 - `src/pictures.js`: the drawings in the menus and for marking the play area
 - `img/`: menu pictures, taken from the game itself
 - `src/sim/`: the mission, seeded and independent of the browser
-- `src/sim/level.js`: the village, its hills, and how enemies find their way through it
+- `src/sim/level.js`: the village, its hills, and how enemies find their way through either map
+- `src/sim/canyon.js`: the canyon, traced from a depth map of a real one, and everything that stands in it. `src/view/desert.js` holds its buildings and plants, `src/view/sand.js` its ground
 - The village is planned like an old street village: farm plots side by side along two long streets, each boundary fenced once for both neighbours, with yards, orchards, beds and crop strips behind. Everything reserves its measured footprint before it is placed, and a test fails if two things overlap
 - `src/view/`: drawing and sound. `rig.js` holds the soldiers' skeleton and movement
 - `models/`: the finished models, made by `tools/build_models.py`

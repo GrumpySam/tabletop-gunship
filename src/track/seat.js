@@ -28,6 +28,8 @@ export class Seat {
   stand() {
     const s = Math.sin(this.round), c = Math.cos(this.round), t = this.flown, wide = this.half / (s ** 4 + c ** 4) ** 0.25 + SEAT.gap * 2 * this.half * (1 + SEAT.sway.gap * Math.sin(t / 56)), high = SEAT.high * 2 * this.half * (1 + SEAT.sway.high * Math.sin(t / 40)); this.eye.set(s * wide, high, c * wide);
   }
+  // Starts from another side of the battlefield. round: 0 is south of it, a quarter turn east.
+  from(round) { this.round = round; this.stand(); this.centre(); }
   // held: which way the phone points, as the player sees the screen.
   hold(q) { this.held.copy(q); if (this.fresh) { this.fresh = false; this.centre(); } }
   centre() {

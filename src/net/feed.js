@@ -18,7 +18,7 @@ const WRITE = {
   rpg: (e) => at(RPG, e.when).u8(e.by).pos(e.x, e.z).u16(e.p.target.id).pos(e.p.target.x, e.p.target.z).near(e.p.dx, e.p.dz).u8(e.left),
   impact: (e) => e.weapon === 'shell' ? at(SHELL, e.when).pos(e.x, e.z) : null, // every other blast works itself out on the other phone
   incoming: (e) => at(INCOMING, e.when).pos(e.x, e.z),
-  contact: (e) => at(CONTACT, e.when).pos(e.x, e.z).u8(code(TYPES, e.kind)),
+  contact: (e) => at(CONTACT, e.when).pos(e.x, e.z).u8(code(TYPES, e.kind) + (e.rim ? 4 : 0)),
 };
 const crushed = (i, yaw, by, when) => at(CRUSH, when).u16(i).face(yaw).u8(code(TYPES, by)).done();
 
@@ -44,6 +44,7 @@ export class Feed {
     o.bits(paused, S.contact, S.bound, S.detonated, tr.visible, S.taken, S.finale, own?.aim).u8(code(PHASES, S.phase)).u16(Math.round(S.phaseTime * 60)).u8(S.leg).pos(S.center.x, S.center.z);
     o.u8(tr.kind === 'boat' ? 1 : 0).pos(tr.x, tr.y, tr.z).turn(tr.yaw).i16(tr.v * 100).i16(tr.turn * 1000).u8(tr.guns.length); for (const g of tr.guns) o.face(g.yaw);
     for (const m of S.squad) { o.bits(m.alive, m.aboard, m.moving, m.planting, m.target, m.post, m.post?.q, m.post?.by?.big); if (!m.aboard) o.pos(m.x, m.z).face(m.yaw).u8(Math.max(0, Math.ceil(Math.min(200, m.hp)))); }
+    if (S.level.rescue) { o.u8(S.freed.length); for (const p of S.freed) { o.bits(p.alive, p.aboard, p.moving, p.hidden, p.crouch, false, false, false); if (!p.aboard) o.pos(p.x, p.z).face(p.yaw); } }
     if (own?.aim) this.sight(o, own);
     o.u8(Math.min(255, S.stats.playerKills)).u8(Math.min(255, S.stats.mateKills)).u8(Math.min(255, S.stats.friendlyHits));
     const list = S.enemies.slice(0, 80); o.u8(list.length); for (const e of list) { o.u16(e.id).u8(code(TYPES, e.type) + (e.moving ? 4 : 0) + (e.engaged ? 8 : 0) + (e.fleeing ? 16 : 0) + (e.seen ? 32 : 0) + (e.hull !== undefined ? 64 : 0)).pos(e.x, e.z).face(e.yaw); if (e.hull !== undefined) o.turn(e.hull); }
