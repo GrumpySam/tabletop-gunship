@@ -54,11 +54,13 @@ Tap **Start** and hold the phone sideways. A short room scan comes first, which 
 | Bodkin, 80 mm sabot | 2.8× | Single vehicles, tanks | No blast, so it has to hit. Seven stop a tank. Reloads twice as fast |
 | Missile: **Huntsman**, 114 mm | 2× | Tanks | One shot, 5.5 second reload. Fire and forget: it flies to where you aimed |
 | Piper, 129 mm laser | 2× | Moving tanks | Follows the crosshair until it lands. Wider blast |
-| Downpour, 179 mm airburst | 1.8× | Everything but tanks | Bursts high up and rains 100 tungsten rounds over a circle 36 metres across. 9 second reload |
+| Downpour, 179 mm airburst | 1.8× | Everything but tanks | Bursts high up and throws 240 tungsten rounds down at once, over a circle 52 metres across. 9 second reload |
 
 You carry one of each kind. The ones in bold are the standard weapons. The numbers are in `src/tuning.js`, the names in `src/arsenal.js`.
 
 Ticks on the weapon button show which weapons are ready. The zoom eases out when the battlefield is raised or larger, so it does not feel too close; **Gunsight zoom** in the settings makes it wider or closer. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
+
+Every weapon has its own sight. The ring under it lies on the ground and is roughly as wide as what that weapon affects: a small spot for the guns and Bodkin, the blast for rockets and missiles, a ring that grows with each rocket you load for Fistful, and a wide circle for Downpour. The sight turns orange and the ring pulses when your own squad is inside.
 
 Enemy vehicles are called out by compass direction, by voice and on the dial at the top right. N, E, S and W stand around the play area; north is the far side from where you marked it. Soldiers arrive unannounced. The squad also calls out when it throws smoke or a hand grenade. Radio lines wait their turn, so they do not cut each other off.
 

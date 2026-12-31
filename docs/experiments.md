@@ -51,3 +51,29 @@ Many phones update AR 30 times a second while the screen refreshes at 60. Simula
 | Carry the movement on at 75% (used) | 0.045 | 0.09 to 0.11 |
 
 With a 40 ms camera delay the order was the same. The hand movement was synthetic, so this still needs a check on a real phone.
+
+## Making people and vehicles stand out
+
+The same video was studied again, this time measuring brightness from 0 (black) to 255 (white) in still frames.
+
+| In the video | Brightness |
+|---|---|
+| People | 176 to 229, typically 205 |
+| Running engines | 201 to 224 |
+| Roads | 118 to 146 |
+| Open ground | 75 to 150 |
+| Ploughed fields | 67 to 82 |
+| Parked, cold cars | 10 to 58 |
+| Roofs | about 33 |
+| Trees | 9 to 26 |
+
+People and running engines are the only white things in it. In the game, walls, fences and the church were as white as a soldier, and the ground was lighter than in the video. Everything that is not alive or running was darkened, and people and vehicles were made hotter. Measured in the game over fixed views and positions, with the gun selected:
+
+| | Before | Now |
+|---|---|---|
+| Ground, typical | 138 | 77 |
+| Soldiers above their surroundings: typical, weakest tenth | 89, 73 | 146, 122 |
+| Cars above their surroundings: typical, weakest tenth | 93, 77 | 149, 137 |
+| Tanks above their surroundings: typical, weakest tenth | 87, 77 | 154, 142 |
+
+Counted from the brightest part of each, 70 soldiers, 35 cars and 35 tanks per version. These are pictures from a computer, not from a phone in daylight.

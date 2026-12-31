@@ -1,6 +1,7 @@
 // Draws the simulation inside the play area. The stage sits on the real surface and never moves;
 // the world slides beneath it, and shaders discard anything outside the play area.
 import * as THREE from '../../vendor/three.module.js';
+import { Footprint } from './reticle.js';
 import { COLOR, build, coarse, topside, panel, geometry, heat } from './models.js';
 import { PLANTS, crops } from './plants.js';
 import { CLIPS, framesOf, bones, frameOf, rigTexture } from './rig.js';
@@ -11,6 +12,8 @@ import { LAMPS, light, paint, PEAK, SUN } from './paint.js';
 import { noiseTexture } from './noise.js';
 export { SUN };
 
+// How warm the scenery is. People and engines have to be the only white things on the ground: see docs/experiments.md.
+const TONE = { house: 0.35, green: 0.3, crop: 0.45, prop: 0.6, fence: 0.45, pole: 0.35, objective: 0.5, car: 0.35, dish: 0.14 };
 const NEAR = 5, TILE = 100, CELL = { squad: 0.14, hostile: 0.14, armour: 0.24, 'armour-top': 0.2, soft: 0.2, 'soft-top': 0.13, bale: 0.4, sandbags: 0.3, car: 0.25, objective: 0.1, radar: 0.08, crates: 0.25, brick: 0.4, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
 const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 6.5 }; // rough heights for shadows
 const LIFT = 0.012; // terrain sits this far above the real surface, in real metres
@@ -39,8 +42,8 @@ export class Stage {
     this.unit = this.paint({ vcol: true, ...warm }); this.people = this.paint({ vcol: true, people: true, ...warm });
     this.eye = null; this.lods = []; this.wide = 9;
     this.fxMat = new THREE.MeshBasicMaterial({ color: 0xffffff }); this.models = {};
-    this.pool = {}; this.fallen = {}; this.stillAt = null; this.corpses = []; this.tracers = []; this.skips = []; this.spin = 0.9; this.fell = 0; this.fires = []; this.scars = []; this.boom = 0; this.euler = new THREE.Euler(0, 0, 0, 'YXZ');
-    // skips: rounds that bounced off. spin, fell: the radar's antenna.
+    this.pool = {}; this.fallen = {}; this.stillAt = null; this.corpses = []; this.tracers = []; this.skips = []; this.darts = []; this.spin = 0.9; this.fell = 0; this.fires = []; this.scars = []; this.boom = 0; this.euler = new THREE.Euler(0, 0, 0, 'YXZ');
+    // skips: rounds that bounced off, and sparks. darts: metal thrown down by an airburst. spin, fell: the radar's antenna.
     this.terrain(); this.units(); this.effects(); this.frame();
   }
   model(name) {
@@ -161,6 +164,8 @@ export class Stage {
     if (!plain) { for (let i = 0; i < 240; i++) blob((rng.next() - 0.5) * 38, (rng.next() - 0.5) * 38, 0.5 + rng.next() * 2.4, rng.next() < 0.5 ? 'rgba(120,114,100,.35)' : 'rgba(184,178,162,.35)'); for (let i = 0; i < 2; i++) { g.strokeStyle = 'rgba(86,80,68,.32)'; g.lineWidth = 0.7 * S; for (const o of [0, 2.4]) { g.beginPath(); g.moveTo(X(o - i), Z(-20)); g.bezierCurveTo(X(o + 5 - i * 12), Z(-9), X(o - 11 + i * 17), Z(3), X(o + i * 1.4), Z(20)); g.stroke(); } } }
     const shore = (d) => { g.beginPath(); g.moveTo(0, H); for (let x = MAP.x0; x <= MAP.x0 + MAP.w * MAP.cell; x += 3) g.lineTo(X(x), Z(coastAt(x) + d + noise(x, 5, 16) * 1.6)); g.lineTo(W, H); g.fill(); };
     g.fillStyle = 'rgba(176,164,128,.7)'; shore(-19); g.fillStyle = '#c2b592'; shore(-15); g.fillStyle = '#ab9c7a'; shore(-6.5);
+    // Multiplied with itself: what was a little darker than the roads becomes much darker, as in a thermal picture.
+    g.globalCompositeOperation = 'multiply'; g.drawImage(cv, 0, 0); g.globalCompositeOperation = 'source-over';
     this.shade(g, W, H, S);
     this.cool(g, Math.max(W, H), 0.42);
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
@@ -184,17 +189,17 @@ export class Stage {
     this.world.add(sea);
     const white = new THREE.Color(0xffffff), at = (x, y, z, yaw, k, tint = white, sx = 1, sz = 1) => ({ x, z, tint, k: k * Math.max(1, sx, sz), m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, yaw), new THREE.Vector3(k * sx, k, k * sz)) });
     const rng = makeRng(L.buildings.length * 13 + 5), by = {}, tone = (l, warm = 0) => new THREE.Color(l * (1 + warm), l, l * (1 - warm));
-    for (const b of L.buildings) if (b.kind) (by[b.kind] ??= []).push(at(b.x, b.base, b.z, b.yaw, b.k, tone(b.shade * (1.05), 0)));
+    for (const b of L.buildings) if (b.kind) (by[b.kind] ??= []).push(at(b.x, b.base, b.z, b.yaw, b.k, tone(b.shade * TONE.house)));
     const green = ['tree', 'tree2', 'pine', 'poplar', 'bush'];
-    this.spotOf = new Map(); this.falls = []; for (const p of L.props) { const spot = at(p.x, heightAt(p.x, p.z) - 0.1, p.z, p.yaw, p.k, green.includes(p.kind) ? tone(rng.range(0.75, 1.15), 0) : tone(rng.range(0.88, 1.08)), p.sx, p.sz); (by[p.kind] ??= []).push(spot); this.spotOf.set(p, spot); }
-    this.field = new Map(); crops(L.rows, { tile: TILE, height: (x, z) => heightAt(x, z) - 0.1 }).forEach(({ x, z, kind, geo }, i) => { const name = 'crop' + i; this.models[name] = geo; this.lods.push({ g: geo, cell: 1, full: geo.index, low: geo.index }); by[name] = [{ x, z, tint: white, k: 1, m: new THREE.Matrix4(), crop: kind }]; });
+    this.spotOf = new Map(); this.falls = []; for (const p of L.props) { const spot = at(p.x, heightAt(p.x, p.z) - 0.1, p.z, p.yaw, p.k, tone(rng.range(0.85, 1.15) * (green.includes(p.kind) ? TONE.green : TONE[p.kind] ?? TONE.prop)), p.sx, p.sz); (by[p.kind] ??= []).push(spot); this.spotOf.set(p, spot); }
+    this.field = new Map(); crops(L.rows, { tile: TILE, height: (x, z) => heightAt(x, z) - 0.1 }).forEach(({ x, z, kind, geo }, i) => { const name = 'crop' + i; this.models[name] = geo; this.lods.push({ g: geo, cell: 1, full: geo.index, low: geo.index }); by[name] = [{ x, z, tint: tone(TONE.crop), k: 1, m: new THREE.Matrix4(), crop: kind }]; });
     this.village(by);
-    { const o = OBJECTIVE, k = 1.35, y = heightAt(o.x, o.z) - 0.1; this.radar = new THREE.Mesh(this.model('radar'), this.prop); this.radar.position.set(o.x - Math.sin(o.yaw) * 1.4 * k, y + 6.7 * k, o.z - Math.cos(o.yaw) * 1.4 * k); this.radar.scale.setScalar(k); this.radar.rotation.order = 'YXZ'; this.radarAt = this.radar.position.clone(); this.radar.frustumCulled = false; this.world.add(this.radar); }
+    { const o = OBJECTIVE, k = 1.35, y = heightAt(o.x, o.z) - 0.1; this.radar = new THREE.Mesh(this.model('radar'), this.paint({ vcol: true, lit: true, double: true, color: new THREE.Color().setScalar(TONE.dish) })); this.radar.position.set(o.x - Math.sin(o.yaw) * 1.4 * k, y + 6.7 * k, o.z - Math.cos(o.yaw) * 1.4 * k); this.radar.scale.setScalar(k); this.radar.rotation.order = 'YXZ'; this.radarAt = this.radar.position.clone(); this.radar.frustumCulled = false; this.world.add(this.radar); }
     // Sagging wires between the poles.
     const wire = []; for (const [a, b] of L.wires) for (const o of [-0.93, 0.93]) { const end = (p) => new THREE.Vector3(p.x + Math.cos(p.yaw) * o, heightAt(p.x, p.z) + 8.4, p.z - Math.sin(p.yaw) * o), p = end(a), q2 = end(b); for (let i = 0; i < 6; i++) for (const j of [i, i + 1]) { const t = j / 6; wire.push(p.x + (q2.x - p.x) * t, p.y + (q2.y - p.y) * t - 4 * t * (1 - t) * 1.1, p.z + (q2.z - p.z) * t); } }
     const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute(wire, 3)); wg.setAttribute('normal', new THREE.Float32BufferAttribute(new Float32Array(wire.length).fill(0.5), 3)); const lines = new THREE.LineSegments(wg, this.paint({ color: 0x3a3a3a})); lines.frustumCulled = false; this.world.add(lines); this.wire = wg.attributes.position;
     const lz = new THREE.Mesh(new THREE.RingGeometry(10, 10.6, 40), this.paint({ color: 0x8a8a8a, clear: true, opacity: 0.6 })); lz.rotation.x = -Math.PI / 2; { const x = L.exfil.to[0], z = L.exfil.to[1] - (L.exfil.kind === 'boat' ? 17 : 0); lz.position.set(x, heightAt(x, z) + 0.9, z); } this.world.add(lz);
-    this.chevrons = this.inst('chevron', new THREE.ConeGeometry(0.55, 1.5, 3).rotateX(Math.PI / 2).scale(1, 0.1, 1), this.paint({ color: 0x9a9a9a}), 24);
+    this.chevrons = this.inst('chevron', new THREE.ConeGeometry(0.55, 1.5, 3).rotateX(Math.PI / 2).scale(1, 0.1, 1), this.paint({ color: 0x5a5a5a }), 24); // the squad's way ahead: easy to follow, but never as bright as a man
   }
   waveTexture() {
     const n = 256, cv = document.createElement('canvas'); cv.width = cv.height = n; const g = cv.getContext('2d'), rng = makeRng(9);
@@ -227,9 +232,9 @@ export class Stage {
     for (const [k, n] of [['boat', 1], ['helicopter', 2]]) this.craft[k].guns = Array.from({ length: n }, () => { const m = new THREE.Mesh(gun, this.unit); m.frustumCulled = false; m.visible = false; this.craft[k].add(m); return m; });
   }
   effects() {
-    const box = new THREE.BoxGeometry(1, 1, 1), puffs = this.puffs = new Puffs(this.clip, this.k); puffs.floor = heightAt; this.world.add(puffs.mesh);
+    const box = new THREE.BoxGeometry(1, 1, 1), puffs = this.puffs = new Puffs(this.clip, this.k); puffs.floor = heightAt; this.mark = new Footprint((o) => this.paint(o)); this.world.add(puffs.mesh, this.mark.mesh);
     const colour = (im) => { for (let i = 0; i < im.count; i++) im.setColorAt(i, col.set(0xffffff)); return im; };
-    colour(this.inst('tracer', box, this.fxMat, 160));
+    colour(this.inst('tracer', box, this.fxMat, 460));
     this.bits = []; { const im = this.inst('chunk', build([[1.1, 0.12, 0.8, 0, 0, 0, 0xffffff], [0.3, 0.3, 0.7, 0.3, 0.1, 0.1, 0xd0d0d0]]), this.unit, 40); for (let i = 0; i < 40; i++) im.setColorAt(i, col.set(0xffffff)); }
     this.inst('missile', build([[0.5, 0.5, 2.6, 0, 0, 0, 0xf4f1e8], [1.4, 0.1, 0.5, 0, 0, -1.1, COLOR.dark], [0.1, 1.4, 0.5, 0, 0, -1.1, COLOR.dark]]), new THREE.MeshBasicMaterial({ vertexColors: true }), 20);
   }
@@ -270,6 +275,11 @@ export class Stage {
       im.setMatrixAt(i, m4); im.setColorAt(i, col.setScalar(b.cold ? 0.35 : 1.15 * Math.max(0.1, 1 - age / life) ** 1.7));
     }
   }
+  // Sparks that fly off metal or stone as thin glowing lines, bounce once and die.
+  shower(x, y, z, n, speed, life, age = 0) {
+    for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, up = 0.15 + Math.random() * 0.8, v = speed * (0.35 + Math.random() ** 1.6 * 0.9), out = Math.sqrt(1 - up * up) * v; this.skips.push({ x, y: y + 0.4, z, vx: Math.cos(a) * out, vy: up * v, vz: Math.sin(a) * out, age, life: life * (0.45 + Math.random() * 0.8), w: 0.13, hops: 1 }); }
+    if (this.skips.length > 150) this.skips.splice(0, this.skips.length - 150);
+  }
   handle(ev) {
     const P = this.puffs;
     if (ev.type === 'struck') { const e = this.sim.enemies.find((o) => o.id === ev.id), dx = ev.x - ev.at.x, dz = ev.z - ev.at.z, l = Math.hypot(dx, dz) || 1; if (e?.look && this.time - (e.look.hitAt ?? -9) > 0.35) e.look.hitAt = this.time; this.splash(ev.x, ev.z, dx / l, dz / l, 0.9, 5); }
@@ -285,24 +295,30 @@ export class Stage {
       const { x, y, z } = ev;
       const big = SIZE[ev.arm] ?? 1;
       if (ev.weapon === 'cannon') { P.flash(x, y, z, 0.55 * big, 0.05); P.sparks(x, y, z, big > 1.5 ? 5 : 2, 9 * big, 0.17 * Math.min(1.5, big), 0.35); if ((this.hits = (this.hits ?? 0) + 1) % 2 || big > 1.5) { P.smoke(x, y, z, 1, 0.35 * big, 1.3 * big, 0.8, 0.4, 0.72); this.scar(x, y, z, 0.3 * big); } }
-      else if (ev.arm === 'r80') { P.flash(x, y, z, 1.5, 0.07); P.sparks(x, y, z, 16, 34, 0.26, 0.5); P.smoke(x, y, z, 2, 0.6, 3, 1.6, 0.45, 0.7); this.scar(x, y, z, 0.7); } // a dart: sparks and dust, no blast
+      else if (ev.arm === 'r80') { P.flash(x, y, z, 2, 0.08); this.lamp(x, y + 2, z, 1.8, 18, 0.16); this.shower(x, y, z, 26, 40, 0.6); P.sparks(x, y, z, 10, 26, 0.24, 0.6); P.smoke(x, y, z, 2, 0.6, 3, 1.6, 0.45, 0.7); this.scar(x, y, z, 0.8); } // a dart: a burst of sparks and some dust, no blast
       else if (ev.weapon === 'atgm') { this.last = { x, z, at: this.time }; this.lamp(x, y + 7, z, 7, 75, 0.75);
         P.flash(x, y, z, 30 * big, 0.45); P.sparks(x, y, z, 40, 42, 1, 1.6); P.smoke(x, y, z, 7, 11, 25, 2.2, 0.85, 1, 0.45); P.smoke(x, y, z, 10, 13, 32, 6.5, 0.5, 0.85, 0.7); this.scar(x, y, z, 4.5); this.boom = 1;
       } else { this.lamp(x, y + 3, z, 3.6, 34, 0.3); const s = ev.weapon === 'shell' ? 0.7 : ev.weapon === 'mortar' ? 1.15 : big; if (ev.weapon === 'mortar') { P.sparks(x, y, z, 16, 30, 0.8, 1.3); P.smoke(x, y, z, 5, 2, 9, 3.4, 0.6, 0.72, 0.25); } this.last = { x, z, at: this.time }; P.flash(x, y, z, 7.5 * s, 0.18); P.sparks(x, y, z, 14, 24, 0.5, 0.9); P.smoke(x, y, z, 3, 2, 7 * s, 2.6, 0.5, 0.9); this.scar(x, y, z, 1.8 * s); }
     }
     // Fire on the ground: a dozen places that burn, over a wide glow. Only the middle one lights up what is around it.
     if (ev.type === 'ignite') { const y = heightAt(ev.x, ev.z); this.scar(ev.x, y, ev.z, ev.r * 0.9); for (let i = 0; i < 9; i++) { const a = i * 2.4, d = ev.r * 0.85 * Math.sqrt(i / 8), x = ev.x + Math.sin(a) * d, z = ev.z + Math.cos(a) * d; this.fires.push({ x, y: heightAt(x, z) - 0.4, z, until: this.time + ev.life * (1 - 0.18 * i / 8), next: this.time + i * 0.02, dim: i > 0 }); } }
-    // An airburst: a hard flash up high, then the tungsten comes down as bright lines and throws up the ground.
-    if (ev.type === 'burst') { const { x, y, z } = ev; P.flash(x, y - 3, z, 9, 0.16); P.sparks(x, y, z, 18, 30, 0.5, 0.7); P.smoke(x, y - 3, z, 6, 3, 10, 3, 0.5, 0.9); this.lamp(x, y, z, 5, 70, 0.3); }
-    if (ev.type === 'rain') for (const p of ev.points) {
-      const { x, y, z } = p; this.tracers.push({ from: { x: ev.x + (x - ev.x) * 0.25, y: ev.y, z: ev.z + (z - ev.z) * 0.25 }, to: p, age: 0, life: 0.11, side: 'rain' }); P.flash(x, y, z, 0.7, 0.06); if (Math.random() < 0.5) P.smoke(x, y, z, 1, 0.5, 2.6, 1.3, 0.42, 0.72); else P.sparks(x, y, z, 1, 14, 0.2, 0.4); if (Math.random() < 0.3) this.scar(x, y, z, 0.6);
+    // An airburst: one instant cone of white hot metal, a ring of black smoke with fire in it left hanging behind, and the whole circle hit at once.
+    if (ev.type === 'burst') {
+      const { x, y, z, radius, points } = ev, R = Math.random, tall = y - heightAt(x, z), late = -0.045; P.flash(x, y - 2, z, 10, 0.1); this.lamp(x, y - 10, z, 7, 80, 0.26);
+      for (let i = 0; i < 6; i++) { const k = i / 14, r = 1.5 + radius * k * 0.7; P.add(x, y - tall * k, z, { r: [r, r * 1.1], life: 0.15 - k * 0.15, alpha: 0.9 - k * 1.4, shade: [1, 0.95] }); }
+      for (let i = 0; i < 22; i++) { const a = i * 0.2856 + R() * 0.2, v = 22 + R() * 7; P.add(x + Math.sin(a) * 2, y + 2 + R() * 1.5, z + Math.cos(a) * 2, { vx: Math.sin(a) * v, vz: Math.cos(a) * v, vy: 2 + R() * 3, drag: 4, r: [3, 5 + R() * 1.6], life: 1.6 + R() * 1.1, alpha: 1.5, shade: [0.06, 0.02] }); }
+      for (let i = 0; i < 6; i++) { const a = R() * 6.3; P.add(x + Math.sin(a) * 1.6, y + 1.5, z + Math.cos(a) * 1.6, { vx: Math.sin(a) * 5, vz: Math.cos(a) * 5, vy: 3, drag: 2, r: [2.2, 3], life: 0.3 + R() * 0.25, alpha: 0.8, shade: [0.98, 0.66] }); }
+      points.forEach((p, i) => {
+        this.darts.push({ from: { x: x + (p.x - x) * 0.06, y: y - tall * 0.06, z: z + (p.z - z) * 0.06 }, to: p, age: 0, w: 0.14 + R() * 0.16, fly: 0.03 + R() * 0.035, out: 0.09 + R() * 0.1 });
+        if (i % 4 === 0) { P.add(p.x, p.y + 0.8, p.z, { vy: 2.5, age: late, r: [0.6, 2.8], life: 1.1 + R() * 0.6, alpha: 0.5, shade: [0.9, 0.5] }); this.scar(p.x, p.y, p.z, 0.6); } else if (i % 4 === 1) P.add(p.x, p.y + 0.4, p.z, { age: late, r: [1.1, 0.7], life: 0.12 }); else if (i % 4 === 2) this.shower(p.x, p.y, p.z, 1, 22, 0.5, late);
+      });
     }
     // A round skips off the ground: sparks thrown forward, and the round itself glowing away at a new angle.
     if (ev.type === 'glance') {
       const { x, y, z, dir: d } = ev; for (let i = 0; i < 4; i++) { const k = 12 + Math.random() * 26; P.add(x, y + 0.3, z, { vx: (d.x + Math.random() * 0.5 - 0.25) * k, vy: d.y * k + Math.random() * 7, vz: (d.z + Math.random() * 0.5 - 0.25) * k, fall: 20, r: [0.22, 0.08], life: 0.25 + Math.random() * 0.35, shade: [1, 0.95] }); }
-      this.skips.push({ x, y: y + 0.3, z, vx: d.x * ev.speed, vy: d.y * ev.speed, vz: d.z * ev.speed, age: 0, life: 0.5 + Math.random() * 0.6 }); if (this.skips.length > 40) this.skips.shift();
+      this.skips.push({ x, y: y + 0.3, z, vx: d.x * ev.speed, vy: d.y * ev.speed, vz: d.z * ev.speed, age: 0, life: 0.5 + Math.random() * 0.6 }); if (this.skips.length > 150) this.skips.shift();
     }
-    if (ev.type === 'clang') P.sparks(ev.x, ev.y + 0.6, ev.z, 4, 20, 0.2, 0.45);
+    if (ev.type === 'clang') { const { x, y, z } = ev; if (ev.arm === 'r80') { P.flash(x, y + 1, z, 3.4, 0.1); this.lamp(x, y + 3, z, 3, 26, 0.22); this.shower(x, y + 1.2, z, 44, 52, 0.85); P.sparks(x, y + 1.2, z, 14, 15, 0.3, 1.2); } else P.sparks(x, y + 0.6, z, 4, 20, 0.2, 0.45); } // a dart through steel throws a fountain
     if (ev.type === 'broke') { const { x, z } = ev, y = heightAt(x, z); P.flash(x, y + 1, z, 2.6, 0.14); this.lamp(x, y + 3, z, 1.6, 18, 0.2); P.sparks(x, y + 1.4, z, 14, 20, 0.26, 0.8); P.smoke(x, y + 1, z, 4, 0.8, 4.5, 1.8, 0.5, 0.97); for (let i = 0; i < 3; i++) { const a = Math.random() * 6.3; this.toss(null, x, y + 2, z, Math.cos(a) * 6, 5 + Math.random() * 5, Math.sin(a) * 6, 0.4 + Math.random() * 0.4); } }
     if (ev.type === 'rpg') { const y = heightAt(ev.x, ev.z) + 3; P.flash(ev.x, y, ev.z, 2.2, 0.12); P.smoke(ev.x, y - 1, ev.z, 3, 0.6, 2.4, 1.4, 0.4, 0.8); }
     if (ev.type === 'crush') {
@@ -462,10 +478,12 @@ export class Stage {
     if (S.mate) { const a = this.mate ??= { x: S.mate.x, z: S.mate.z }, e = Math.hypot(S.mate.x - a.x, S.mate.z - a.z) > 60 ? 1 : 1 - Math.exp(-dt * 12); a.x += (S.mate.x - a.x) * e; a.z += (S.mate.z - a.z) * e; if (S.inView(a.x, a.z)) for (let k = 0; k < 4; k++) add('mate', a.x, heightAt(a.x, a.z) + 1, a.z, Math.PI / 4 + k * Math.PI / 2, 4.5); } else this.mate = null;
     // Effects
     let i = 0; const T = P.tracer;
-    for (const t of this.tracers) { t.age += dt; const a = Math.min(1, t.age / t.life), b = Math.min(1, a + 0.2), L = (k) => ({ x: t.from.x + (t.to.x - t.from.x) * k, y: t.from.y + (t.to.y - t.from.y) * k, z: t.from.z + (t.to.z - t.from.z) * k }); if (i < T.cap && S.inView(t.from.x, t.from.z)) this.segment(T, i++, L(a), L(b), t.side === 'armour' ? 0.32 : t.side === 'rain' ? 0.2 : t.side === 'door' ? 0.17 : 0.09, (t.side === 'squad' || t.side === 'door' || t.side === 'rain' ? 0xffffff : 0xb8b8b8)); }
+    for (const t of this.tracers) { t.age += dt; const a = Math.min(1, t.age / t.life), b = Math.min(1, a + 0.2), L = (k) => ({ x: t.from.x + (t.to.x - t.from.x) * k, y: t.from.y + (t.to.y - t.from.y) * k, z: t.from.z + (t.to.z - t.from.z) * k }); if (i < T.cap && S.inView(t.from.x, t.from.z)) this.segment(T, i++, L(a), L(b), t.side === 'armour' ? 0.32 : t.side === 'door' ? 0.17 : 0.09, (t.side === 'squad' || t.side === 'door' ? 0xffffff : 0xb8b8b8)); }
     this.tracers = this.tracers.filter((t) => t.age < t.life);
+    // An airburst's streaks reach the ground almost at once, stand there for a blink, and then their tails catch up.
+    if (this.darts.length) { for (const d of this.darts) { d.age += dt; const A = d.from, B = d.to, L = (k) => ({ x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k, z: A.z + (B.z - A.z) * k }), head = Math.min(1, d.age / d.fly), tail = Math.max(0, d.age - 0.06) / d.out; if (tail < 1 && i < T.cap) this.segment(T, i++, L(tail * tail), L(head), d.w * (1 - tail * 0.6), 0xffffff); } this.darts = this.darts.filter((d) => d.age - 0.06 < d.out); }
     this.skips = this.skips.filter((s) => s.age < s.life && S.inView(s.x, s.z));
-    for (const s of this.skips) { s.age += dt; s.vy -= 26 * dt; const slow = Math.exp(-0.9 * dt); s.vx *= slow; s.vz *= slow; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; if (s.y < heightAt(s.x, s.z)) s.age = s.life; const t = 0.045, w = 0.22 * (1 - s.age / s.life) + 0.06; if (i < T.cap) this.segment(T, i++, { x: s.x - s.vx * t, y: s.y - s.vy * t, z: s.z - s.vz * t }, s, w, 0xffffff); }
+    for (const s of this.skips) { s.age += dt; if (s.age < 0) continue; s.vy -= 26 * dt; const slow = Math.exp(-0.9 * dt); s.vx *= slow; s.vz *= slow; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; if (s.y < heightAt(s.x, s.z)) { if (s.hops) { s.hops--; s.y = heightAt(s.x, s.z) + 0.05; s.vy = Math.abs(s.vy) * 0.45; s.vx *= 0.6; s.vz *= 0.6; } else s.age = s.life; } const t = 0.045, w = (s.w ?? 0.22) * Math.max(0, 1 - s.age / s.life) + 0.06; if (i < T.cap) this.segment(T, i++, { x: s.x - s.vx * t, y: s.y - s.vy * t, z: s.z - s.vz * t }, s, w, 0xffffff); }
     let mi = 0;
     for (const p of S.lobs) if (mi < P.missile.cap && S.time >= p.at) { const o = S.lobAt(p); q.setFromAxisAngle(up, this.time * 9); P.missile.setMatrixAt(mi++, m4.compose(v.set(o.x, o.y, o.z), q, s3.set(0.6, 0.6, 0.2))); if (p.kind === 'launcher' || p.kind === 'smoke') this.puffs.add(o.x, o.y, o.z, { r: [0.18, 0.5], life: 0.5, alpha: 0.35, shade: [0.85, 0.6] }); }
     // Smoke screens: slow, wide, overlapping puffs for as long as the cloud lasts.
@@ -499,6 +517,11 @@ export class Stage {
     const s = Math.min(0.12, Math.max(0.05, Math.min(x, z) * 0.09)), h = s / 2, gap = h + 0.03, pos = [], uv = [], idx = []; [[0, -z / 2 - gap], [x / 2 + gap, 0], [0, z / 2 + gap], [-x / 2 - gap, 0]].forEach(([a, b], i) => { pos.push(a - h, LIFT, b - h, a + h, LIFT, b - h, a + h, LIFT, b + h, a - h, LIFT, b + h); uv.push(i / 4, 1, (i + 1) / 4, 1, (i + 1) / 4, 0, i / 4, 0); const k = i * 4; idx.push(k, k + 2, k + 1, k, k + 3, k + 2); });
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
     return new THREE.Mesh(g, new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+  }
+  // The mark on the ground under the crosshair. origin, dir: where the sight looks from and to, or nothing to hide it.
+  aim(ray, weapon, dt, alarm) {
+    const S = this.sim, p = ray && S.raycast(ray.origin, ray.dir, false); if (!p || !S.inView(p.x, p.z)) return this.mark.hide();
+    this.mark.show(p, S.footprint(weapon), S.T.weapons[weapon].id, { thin: 1.9 / (this.pxPerMetre || 4), yaw: Math.atan2(ray.dir.x, ray.dir.z), dt, alarm });
   }
   toSim(origin, dir) {
     this.root.updateWorldMatrix(true, false); const inv = this.clip.uArea.value.copy(this.root.matrixWorld).invert();

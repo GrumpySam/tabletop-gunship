@@ -15,7 +15,7 @@ export const SLOTS = {
   missile: { label: 'Missile', key: 'atgm', std: 'm114', weapons: {
     m114: { rate: [5, 5, 5, 3], name: 'Huntsman', kind: '114 mm missile', what: 'Fire and forget. One stops a tank.' },
     m129: { rate: [5, 5, 5, 4], name: 'Piper', kind: '129 mm laser missile', what: 'Follows your crosshair until it lands, with a wider blast. One stops a tank.', tip: 'Piper follows the crosshair until it lands' },
-    m179: { rate: [5, 4, 0, 5], name: 'Downpour', kind: '179 mm airburst', what: 'Bursts high up and rains tungsten over a wide circle. Useless against tanks.', tip: 'Downpour covers a wide circle. Keep it away from the squad' } } },
+    m179: { rate: [5, 4, 0, 5], name: 'Downpour', kind: '179 mm airburst', what: 'Bursts high up and showers a very wide circle with tungsten, all at once. Useless against tanks.', tip: 'Downpour covers a wide circle. Keep it away from the squad' } } },
 };
 export const standard = () => Object.fromEntries(Object.entries(SLOTS).map(([k, s]) => [k, s.std]));
 // What a loadout carries: the standard weapon wherever it holds nothing the game knows.

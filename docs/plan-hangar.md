@@ -39,7 +39,7 @@ Hits: direct hits to stop one, run in the game's own code (`tests/arms.test.mjs`
 | Fistful, 68 mm rocket | hold to load up to 5, let go to fire them all, reloads one by one, 0.9 s each | 1 | 2 | 12* | no | covers about 3.5 times the area |
 | **Huntsman**, 114 mm missile (standard) | fire and forget, 5.5 s reload | 1 | 1 | 1* | 1 | |
 | Piper, 129 mm laser missile | follows the crosshair until it lands, 5.5 s reload | 1 | 1 | 1* | 1 | can switch target in flight |
-| Downpour, 179 mm airburst missile | bursts above the crosshair and rains about 100 tungsten rounds, 9 s reload | 9 in 10 of those under it | 9 in 10 of those under it | barely* | no | falls over a circle 36 m across; the 114 mm covers 14 m |
+| Downpour, 179 mm airburst missile | bursts above the crosshair and throws 240 tungsten rounds down at once, 9 s reload | 9 in 10 of those under it | 9 in 10 of those under it | barely* | no | a circle 52 m across; the 114 mm covers 14 m |
 
 The names are made up. The player sees the name first and the size as a small line above it, in the hangar and on the weapon button in the mission.
 

@@ -65,8 +65,8 @@ export const TUNING = {
     r80: { damage: 110, bullets: true, splash: 0.9, spread: 0.4, reload: 0.63, assist: 0.6, speed: 620, realSpeed: 1100, kick: 3.5, vs: { soldier: 1, soft: 1, light: 1.1, armour: 0.85 }, homing: { radius: 3.5, rate: 8, vehiclesFirst: true } },
     // steer: it chases the crosshair until it lands, this many metres a second along the ground. Slower, so that there is time to move it.
     m129: { damage: 900, splash: 8.5, speed: 220, realSpeed: 240, steer: 110, homing: { radius: 0, rate: 0 } },
-    // burst: goes off `up` metres above the crosshair, and after `fall` seconds the rounds land over `time` seconds. Damage and splash are for one round.
-    m179: { damage: 34, bullets: true, splash: 1.5, zoom: 1.8, reload: 9, homing: { radius: 0, rate: 0 }, vs: { soldier: 1, soft: 0.5, light: 0.1, armour: 0 }, burst: { up: 38, rounds: 100, radius: 18, fall: 0.12, time: 0.5 } },
+    // burst: goes off `up` metres above the crosshair and throws all its rounds down at the same moment. Damage and splash are for one round.
+    m179: { damage: 34, bullets: true, splash: 1.5, zoom: 1.8, reload: 9, homing: { radius: 0, rate: 0 }, vs: { soldier: 1, soft: 0.5, light: 0.1, armour: 0 }, burst: { up: 44, rounds: 240, radius: 26 } },
   },
   // The director watches the fight and decides when, how many and what to send. Threat is counted in points.
   director: {

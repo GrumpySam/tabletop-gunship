@@ -215,8 +215,7 @@ export class Audio {
     if (e.type === 'glance' && this.gate('ric', 160)) this.clip('ric', 0.18, pan, 0.85 + Math.random() * 0.3); // they ring for a second and pile up, so they are kept well under the gun
     if (e.type === 'broke') { this.clip('breakdown', 0.8, pan, 0.92); this.clip('clang', 0.6, pan, 0.7); this.thump(0.5); }
     if (e.type === 'impact' && e.arm === 'r80') { this.clip('dirt', 0.6, pan, 0.75); this.thump(0.5, 160, 60, 0.2); return; } // a dart does not explode
-    if (e.type === 'burst') { this.thump(0.8, 130, 40, 0.5); if (!this.clip('airburst', 0.9, pan, 0.85)) this.clip('blast', 0.8, pan, 1.3); if (!this.clip('hail', 0.8, pan, 0.9, 0.12)) setTimeout(() => { if (this.on) this.burst(3800, 0.9, 0.42, pan); }, 110); return; } // the crack up high, then the rush of what comes down
-    if (e.type === 'rain') { if (this.gate('rain', 80)) this.clip('dirt', 0.34, pan, 0.95); if (this.gate('rain2', 140)) this.clip('ric', 0.12, pan, 1.1); return; }
+    if (e.type === 'burst') { this.thump(0.8, 130, 40, 0.5); if (!this.clip('airburst', 0.9, pan, 0.85)) this.clip('blast', 0.8, pan, 1.3); if (!this.clip('hail', 0.85, pan, 1.05, 0.03)) this.burst(3800, 0.6, 0.42, pan); return; } // the crack up high and everything landing, almost as one
     if (e.type === 'ignite' && this.clip('burn', 0.6, pan, 1, 0.45)) return; // as long as the fire
     if (e.type === 'ignite') { this.burst(1100, 1.1, 0.5, pan); const until = performance.now() + e.life * 850, crackle = () => { if (!this.on || performance.now() > until) return; this.burst(500 + Math.random() * 900, 0.12 + Math.random() * 0.25, 0.1 + Math.random() * 0.08, pan); setTimeout(crackle, 90 + Math.random() * 160); }; setTimeout(crackle, 500); return; }
     if (e.type === 'impact' && e.weapon === 'rockets' && !this.gate('hits', 45)) return;

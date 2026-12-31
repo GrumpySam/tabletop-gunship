@@ -36,7 +36,7 @@ export class Sim {
     for (const p of this.level.props) { const o = { b: footprint(p), p, q: SHELTER[p.kind] ?? 0, need: strength(p) }; if (['tree', 'pine', 'poplar'].includes(p.kind)) Object.assign(o.b, { x: p.x, z: p.z, hw: 0.4 * p.k, hd: 0.4 * p.k }); this.props.add(o); if (o.q) this.cover.add(o); if (['wall', 'container', 'objective'].includes(p.kind)) this.solid.add(o); }
     this.bound = null; this.aimer = new Aimer(options.aim, tuning);
     this.time = 0; this.phase = 'insert'; this.phaseTime = 0; this.nextId = 1;
-    this.enemies = []; this.hulks = []; this.lobs = []; this.smokes = []; this.smokeAt = tuning.mission.insert + 6; this.fragAt = 0; this.pending = []; this.rpgs = []; this.rpgLeft = tuning.squad.rpg.rounds; this.shots = []; this.fires = []; this.rains = []; this.events = []; // hulks: cars that have broken down
+    this.enemies = []; this.hulks = []; this.lobs = []; this.smokes = []; this.smokeAt = tuning.mission.insert + 6; this.fragAt = 0; this.pending = []; this.rpgs = []; this.rpgLeft = tuning.squad.rpg.rounds; this.shots = []; this.fires = []; this.events = []; // hulks: cars that have broken down
     this.taken = this.detonated = false; this.trail = []; this.slots = []; // the part from the radar; where the squad has walked; places to hold
     this.heading = 0; this.leg = 1; this.progress = 0; this.outcome = null;
     this.nextWave = this.rng.range(...tuning.director.first); this.lastAngle = this.rng.range(0, Math.PI * 2); this.contact = false;
@@ -100,7 +100,7 @@ export class Sim {
     this.enemies = this.enemies.filter((e) => e.hp > 0 && Math.hypot(e.x - this.center.x, e.z - this.center.z) < 300);
     this.flyRpgs(dt); this.flyLobs();
     this.player(input, dt);
-    this.flyShots(dt); this.pour(dt); this.flames();
+    this.flyShots(dt); this.flames();
     const alive = this.alive.length;
     if (alive === 0 || (this.opt.failure === 'any' && alive < this.squad.length)) this.finish('lost');
   }
@@ -745,6 +745,8 @@ export class Sim {
   fan(W, n) { return n < 2 ? 0 : W.fan * (0.4 + 0.6 * (n - 1) / (W.mag - 1)); }
   // How far from the crosshair this weapon does harm.
   reach(key) { const W = this.T.weapons[key]; return W.burst ? W.burst.radius : W.charge ? W.splash + this.fan(W, this.weapons[key].loaded) : Math.max(W.splash, W.fire?.radius ?? 0); }
+  // Roughly the circle its rounds end up in or hurt, for the mark on the ground. Guns and darts do little beyond the spot they hit, so for them it is where the rounds land.
+  footprint(key) { const W = this.T.weapons[key]; return W.bullets && !W.burst ? W.splash + W.spread * 2 : this.reach(key); }
   // Puts a round in the air. who: which gunship fired it.
   launch(weapon, from, to, target, who = 0) {
     const W = this.T.weapons[weapon], s = { id: this.nextId++, weapon, from, pos: { ...from }, to, speed: this.opt.shots === 'real' ? W.realSpeed : W.speed, age: 0, travelled: 0, target, who };
@@ -807,7 +809,7 @@ export class Sim {
       const r = Math.max(0, Math.hypot(e.x - p.x, e.z - p.z, Math.max(0, p.y - heightAt(e.x, e.z) - 4)) - this.T.enemies[e.type].radius * f);
       if (r > W.splash) continue;
       const dmg = W.damage * W.vs[e.type] * (1 - (r / W.splash) * 0.6);
-      if (dmg > 0) { hit = true; metal ||= e.type === 'soft'; this.hurtEnemy(e, dmg, weapon, { x: p.x, z: p.z }, who); } else useless = true;
+      if (dmg > 0) { hit = true; metal ||= e.type !== 'soldier'; this.hurtEnemy(e, dmg, weapon, { x: p.x, z: p.z }, who); } else useless = true;
     }
     if (ff) for (const m of this.squad) {
       const r = Math.hypot(m.x - p.x, m.z - p.z, Math.max(0, p.y - heightAt(m.x, m.z) - 3));
@@ -825,15 +827,11 @@ export class Sim {
     if (ran) this.emit('panic', { x: p.x, z: p.z });
   }
   // ---------- Airburst ----------
-  airburst(s, W) { const p = s.to, B = W.burst; this.emit('burst', { x: p.x, y: p.y, z: p.z, who: s.who }); this.nearRadar(p, 6 + B.radius / 2, true); this.rains.push({ x: p.x, y: p.y, z: p.z, at: this.time + B.fall, left: B.rounds, due: 0, hit: false, weapon: s.weapon, who: s.who }); }
-  // The rounds come down a few at a time, spread evenly over the circle, and each one counts by itself.
-  pour(dt) {
-    if (this.rains.length) this.rains = this.rains.filter((r) => {
-      if (this.time < r.at) return true; const W = this.T.weapons[r.weapon], B = W.burst, points = []; r.due += B.rounds * dt / B.time;
-      for (; r.due >= 1 && r.left > 0; r.due--, r.left--) { const a = this.rng.range(0, Math.PI * 2), d = Math.sqrt(this.rng.next()) * B.radius, x = r.x + Math.sin(a) * d, z = r.z + Math.cos(a) * d; if (!this.inView(x, z)) continue; const p = { x, y: heightAt(x, z), z }; points.push(p); if (this.strike(p, W, r.weapon, r.who).hit) r.hit = true; }
-      if (points.length) this.emit('rain', { who: r.who, x: r.x, y: r.y, z: r.z, points }); if (r.left > 0) return true;
-      this.scare(r, B.radius + 8); if (r.hit) { this.stats.hits[r.weapon]++; this.emit('hit', { weapon: r.weapon, who: r.who }); } return false;
-    });
+  // One charge throws all its rounds down at once, spread evenly over the circle. Each one counts by itself.
+  airburst(s, W) {
+    const { x, y, z } = s.to, B = W.burst, points = []; let hit = false; this.nearRadar(s.to, 6 + B.radius / 2, true);
+    for (let i = 0; i < B.rounds; i++) { const a = this.rng.range(0, Math.PI * 2), d = Math.sqrt(this.rng.next()) * B.radius, px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d; if (!this.inView(px, pz)) continue; const p = { x: px, y: heightAt(px, pz), z: pz }; points.push(p); if (this.strike(p, W, s.weapon, s.who).hit) hit = true; }
+    this.emit('burst', { x, y, z, who: s.who, radius: B.radius, points }); this.scare(s.to, B.radius + 8); if (hit) { this.stats.hits[s.weapon]++; this.emit('hit', { weapon: s.weapon, who: s.who }); }
   }
   // ---------- Fire on the ground ----------
   // b: its footprint, so that the squad walks round it as it does round a building.

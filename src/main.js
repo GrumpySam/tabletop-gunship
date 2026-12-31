@@ -9,6 +9,7 @@ import { Audio } from './view/audio.js';
 import { Cues } from './view/cues.js';
 import { Dial, POINTS, point, facing } from './compass.js';
 import { Sight, zoomFor } from './view/sight.js';
+import { drawing } from './view/reticle.js';
 import { Quality } from './view/quality.js';
 import { loadModels } from './view/models.js';
 import { Placement, HEIGHTS, LIMIT } from './placement.js';
@@ -306,7 +307,7 @@ wbtn.querySelector('span').replaceChildren(...WKEYS.map(() => document.createEle
 function pick(k) {
   g.weapon = k; const W = arms()[k], next = arms()[WKEYS[(WKEYS.indexOf(k) + 1) % WKEYS.length]];
   text('w-kind', W.kind ?? ''); text('w-name', W.label); wbtn.style.setProperty('--rounds', W.series ? W.mag : 1); text('f-note', W.charge ? 'Hold to load' : '');
-  if (W.tip && g.mode === 'play' && !g.told[W.id]) { g.told[W.id] = true; say(W.tip, 4); } text('s-zoom', `${W.zoom}×`); $('cross').dataset.w = k; wbtn.setAttribute('aria-label', `Weapon: ${W.label}. Tap for ${next.label}`);
+  if (W.tip && g.mode === 'play' && !g.told[W.id]) { g.told[W.id] = true; say(W.tip, 4); } text('s-zoom', `${W.zoom}×`); $('cross').innerHTML = drawing(W.id); wbtn.setAttribute('aria-label', `Weapon: ${W.label}. Tap for ${next.label}`);
   [...wbtn.querySelector('span').children].forEach((el, i) => el.classList.toggle('sel', WKEYS[i] === k));
 }
 const rotate = () => { pick(WKEYS[(WKEYS.indexOf(g.weapon) + 1) % WKEYS.length]); audio.cue({ cue: 'switch', weapon: g.weapon, held: true }); };
@@ -387,7 +388,7 @@ function hud() {
   sim.squad.forEach((m, i) => { const el = $('pips').children[i]; css(el, '--hp', `${Math.round(Math.max(0, m.hp))}%`); el.classList.toggle('out', !m.alive); });
   for (const k of WKEYS) { const w = sim.weapons[k], W = arms()[k], ready = W.heatPerShot ? 1 - w.heat : W.series ? (w.ammo + (w.reload > 0 ? 1 - w.reload / W.reload : 0)) / W.mag : w.reload > 0 ? 1 - w.reload / W.reload : w.ammo / W.mag; const wait = w.locked || (W.series ? !w.ammo : w.reload > 0); wbtn.querySelector('span').children[WKEYS.indexOf(k)].classList.toggle('off', wait); if (k === g.weapon) { css(wbtn.querySelector('u'), 'transform', `scaleX(${ready.toFixed(2)})`); wbtn.classList.toggle('wait', wait); if (W.charge) text('f-note', w.loaded ? `${w.loaded} loaded` : w.ammo ? 'Hold to load' : 'Reloading'); } }
   const ap = sim.aimPoint, near = (list, r) => ap && list.some((e) => Math.hypot(e.x - ap.x, e.z - ap.z) < r);
-  const cls = near(sim.alive.filter((m) => !m.aboard), sim.reach(g.weapon)) ? 'friend' : '';
+  const cls = near(sim.alive.filter((m) => !m.aboard), sim.reach(g.weapon)) ? 'friend' : ''; g.close = !!cls;
   const mark = `cross ${cls}`; if ($('cross').className !== mark) $('cross').className = mark; text('warn', cls === 'friend' ? 'Squad in blast area' : '');
   turnDial(); if (g.zoom) text('s-zoom', `${g.zoom.toFixed(1)}×`);
   if (ap) { const o = stage.toSim(org, fwd).origin; text('s-range', `${Math.round(Math.hypot(ap.x - o.x, ap.y - o.y, ap.z - o.z))} m`); }
@@ -471,8 +472,8 @@ function frame(dt) {
       if (!smooth?.busy && quality.add(tracker.clock?.raw || dt)) { log.note(`level ${quality.level} at ${Math.round(sim.time)} s`); sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
       if (g.what === 'stress') stress();
       ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; between.keep(sim); sim.step({ ...ray, trigger: aiming && (g.trigger || g.tap), weapon: g.weapon, zoom: g.zoom ?? undefined }); g.tap = false; }
-      between.show(sim, g.acc / DT, () => stage.update(dt)); events(); for (const c of sim ? g.cues.step(sim, g.weapon) : []) audio.cue(c); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
-    } else between.show(sim, g.acc / DT, () => stage.update(0)); // paused: nothing moves, but what is in view still changes
+      between.show(sim, g.acc / DT, () => { stage.update(dt); stage.aim(aiming ? stage.toSim(org, fwd) : null, g.weapon, dt, g.close); }); events(); for (const c of sim ? g.cues.step(sim, g.weapon) : []) audio.cue(c); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
+    } else between.show(sim, g.acc / DT, () => { stage.update(0); stage.aim(null); }); // paused: nothing moves, but what is in view still changes
     pump(ray);
   }
   const drawing = performance.now(); g.work = drawing - began; if (!ran) smooth?.reset(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);

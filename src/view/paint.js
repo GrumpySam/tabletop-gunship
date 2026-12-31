@@ -29,7 +29,7 @@ export function paint(clip, o) {
         #endif
         ${normals ? 'n = normalize(mat3(modelMatrix) * n);' : ''}
         ${o.lit ? `{ vec3 b = normalize(mat3(uArea) * n); vCol *= (${f(sun / Math.PI)} * max(0.0, dot(b, vec3(${f(SUN.x)}, ${f(SUN.y)}, ${f(SUN.z)}))) + ${f(sky / Math.PI)} * (0.63 + 0.37 * b.y)); }` : ''}
-        ${o.rim ? `vCol *= (0.34 + 0.66 * abs(dot(n, normalize(cameraPosition - w.xyz)))) * ${o.people ? '1.95' : '1.7'};` : ''}
+        ${o.rim ? `vCol *= (0.5 + 0.5 * abs(dot(n, normalize(cameraPosition - w.xyz)))) * ${o.people ? '4.2' : '2.4'};` : ''}
         ${o.clear ? '' : `if (uLit > 0.0) { float s = 0.0; for (int i = 0; i < ${LAMPS}; i++) { vec3 to = (uLamp[i].xyz - at) / uReach[i]; float d = dot(to, to); s += uLamp[i].w * max(0.0, 1.0 - d) / (1.0 + 7.0 * d); } vCol += vCol * uGlow * s * 0.8; }`}
         ${o.map ? `vMap = uv${o.wave ? ' * vec2(22.0, 11.5) + uWave' : ''};` : ''}
       }`,
