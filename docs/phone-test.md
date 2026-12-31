@@ -20,7 +20,8 @@ These need a real phone or real people. Nothing on this page has been done yet.
 9. **The save.** Finish a mission, choose a call sign, then close the browser (on iPhone: the viewer) completely and open the game again. Pass: the call sign is at the top of the mission page. On iPhone, try it again after a few days.
 10. **Weapons.** In the hangar, fit and fly one mission with Redline, Cinder and Downpour, and one with Sledge, Fistful and Piper. Pass: each feels clearly different from the standard one, holding Fire to load Fistful is understood from the button, and Piper can be steered onto a moving vehicle. Note whether tanks are a problem without a missile that stops them.
 11. **The hangar.** Hold the phone both ways, and once with screen rotation locked. Pass: it always reads upright when the phone is held sideways, every weapon opens on the first tap, the mist moves smoothly, and Back from a weapon returns to the whole floor.
-12. **Backup link.** Send the backup link to another phone and open it there. Pass: the same call sign, missions and loadout names.
+12. **Sitting down.** Play one mission from a chair and one lying on a sofa. Pass: the squad is in the crosshair at the start, turning right looks right, the view is steady at 2.3×, the crosshair stays on the same spot while flying round, and nobody feels queasy. On iPhone, in Safari: it asks about motion once, and the sound plays.
+13. **Backup link.** Send the backup link to another phone and open it there. Pass: the same call sign, missions and loadout names.
 
 Also look for:
 

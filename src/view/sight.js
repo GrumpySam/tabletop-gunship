@@ -5,6 +5,7 @@
 // copy and a sixteenth-size copy. The finishing is done while putting the picture on the screen.
 import * as THREE from '../../vendor/three.module.js';
 import { noiseTexture } from './noise.js';
+import { Gauge } from './reticle.js';
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 // Shrinks to a quarter. rgb keeps only what is bright enough to glow, a keeps plain brightness.
 const DOWN = `precision mediump float; uniform sampler2D tMap; uniform highp vec2 uPx; uniform float uFirst, uKnee; varying highp vec2 vUv;
@@ -40,7 +41,7 @@ export class Sight {
     const pass = (fragmentShader, uniforms, vertexShader = VERT) => new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false });
     this.pass = { down: pass(DOWN, { tMap: u(null), uPx: u(new THREE.Vector2()), uFirst: u(0), uKnee: u(0.75) }), meter: pass(METER, { tMap: u(null), tWas: u(null), uK: u(1) }) };
     this.mat = pass(FINISH, { tMap: u(this.target.texture), tGlow: u(this.quarter.texture), tWide: u(this.wide.texture), tMeter: u(null), tNoise: u(noiseTexture()), uPx: u(new THREE.Vector2()), uGrain: u(new THREE.Vector2()), uShift: u(new THREE.Vector2()), uAlpha: u(0), uFlash: u(0), uRoll: u(0), uLine: u(1), uSide: u(0), uKey: u(0.2) }, FINISH_VERT); this.mat.transparent = true;
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); this.quad.frustumCulled = false; this.quad.matrixAutoUpdate = false; this.quad.renderOrder = 999; this.quad.visible = false; scene.add(this.quad);
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); this.quad.frustumCulled = false; this.quad.matrixAutoUpdate = false; this.quad.renderOrder = 999; this.quad.visible = false; scene.add(this.quad); this.gauge = new Gauge(); this.quad.add(this.gauge.mesh);
     this.flat = new THREE.Scene(); this.flat.matrixWorldAutoUpdate = false; this.sheet = new THREE.Mesh(this.quad.geometry, this.pass.down); this.sheet.frustumCulled = false; this.flat.add(this.sheet); this.eye = new THREE.Camera(); this.eye.matrixWorldAutoUpdate = false;
     this.p = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.s = new THREE.Vector3(); this.size = new THREE.Vector2(); this.was = new THREE.Color();
   }
@@ -80,5 +81,5 @@ export class Sight {
     r.setRenderTarget(old); r.setClearColor(this.was, alpha); r.xr.enabled = xr; this.scene.background = bg; for (const o of shown) o.visible = true;
     const tick = Math.floor(this.time * 24); n.uShift.value.set((tick * 0.6180339) % 1, (tick * 0.7548776) % 1); n.uRoll.value = (this.time * 0.07) % 1; n.uFlash.value = this.flash; n.uAlpha.value = a; this.quad.visible = true; return a >= 1;
   }
-  dispose() { this.quad.removeFromParent(); this.quad.geometry.dispose(); this.mat.dispose(); for (const m of Object.values(this.pass)) m.dispose(); for (const t of [this.target, this.quarter, this.wide, ...this.meter]) t.dispose(); }
+  dispose() { this.quad.removeFromParent(); this.quad.geometry.dispose(); this.mat.dispose(); this.gauge.mesh.geometry.dispose(); this.gauge.mesh.material.dispose(); for (const m of Object.values(this.pass)) m.dispose(); for (const t of [this.target, this.quarter, this.wide, ...this.meter]) t.dispose(); }
 }

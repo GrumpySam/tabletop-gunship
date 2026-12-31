@@ -1,7 +1,7 @@
 // Draws the simulation inside the play area. The stage sits on the real surface and never moves;
 // the world slides beneath it, and shaders discard anything outside the play area.
 import * as THREE from '../../vendor/three.module.js';
-import { Footprint } from './reticle.js';
+import { Footprint, loading } from './reticle.js';
 import { COLOR, build, coarse, topside, panel, geometry, heat } from './models.js';
 import { PLANTS, crops } from './plants.js';
 import { CLIPS, framesOf, bones, frameOf, rigTexture } from './rig.js';
@@ -521,7 +521,7 @@ export class Stage {
   // The mark on the ground under the crosshair. origin, dir: where the sight looks from and to, or nothing to hide it.
   aim(ray, weapon, dt, alarm) {
     const S = this.sim, p = ray && S.raycast(ray.origin, ray.dir, false); if (!p || !S.inView(p.x, p.z)) return this.mark.hide();
-    this.mark.show(p, S.footprint(weapon), S.T.weapons[weapon].id, { thin: 1.9 / (this.pxPerMetre || 4), yaw: Math.atan2(ray.dir.x, ray.dir.z), dt, alarm });
+    this.mark.show(p, S.footprint(weapon), S.T.weapons[weapon].id, { thin: 1.9 / (this.pxPerMetre || 4), yaw: Math.atan2(ray.dir.x, ray.dir.z), dt, alarm, dim: loading(S.weapons[weapon], S.T.weapons[weapon]).wait });
   }
   toSim(origin, dir) {
     this.root.updateWorldMatrix(true, false); const inv = this.clip.uArea.value.copy(this.root.matrixWorld).invert();

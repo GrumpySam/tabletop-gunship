@@ -39,7 +39,7 @@ export const TUNING = {
   weapons: {
     // Hold to fire. Overheats.
     cannon:  { id: 'g20', label: 'Drumfire', bullets: true, kick: 0.9, zoom: 3.6, interval: 0.05, damage: 17, splash: 0.7, spread: 0.8, assist: 0.35, speed: 880, realSpeed: 880,
-               heatPerShot: 0.015, cool: 0.24, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, soft: 0.2, light: 0, armour: 0 },
+               heatPerShot: 0.015, cool: 0.24, unlock: 0.25, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, soft: 0.2, light: 0, armour: 0 },
                // Rounds glance off open ground at a shallow angle: never above `from` degrees, up to `chance` of them at `to` and below.
                ricochet: { from: 50, to: 25, chance: 0.8, speed: [90, 180] } },
     // homing: rounds drift towards an enemy within `radius` metres of where they were aimed, at `rate` metres a second.

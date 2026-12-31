@@ -707,7 +707,7 @@ export class Sim {
     for (const k in this.weapons) {
       const w = this.weapons[k], W = this.T.weapons[k];
       w.cool = Math.max(-dt, w.cool - dt); // what is left over counts towards the next shot, or the rhythm drifts
-      if (W.heatPerShot) { w.heat = Math.max(0, w.heat - W.cool * dt); if (w.locked && w.heat < 0.25) w.locked = false; }
+      if (W.heatPerShot) { w.heat = Math.max(0, w.heat - W.cool * dt); if (w.locked && w.heat < W.unlock) w.locked = false; }
       if (w.reload > 0 && (w.reload -= dt) <= 0) { const none = w.ammo <= 0; w.ammo = W.series ? w.ammo + 1 : W.mag; w.reload = w.ammo < W.mag ? w.reload + W.reload : 0; if (none) this.emit('ready', { weapon: k }); }
       if (k !== input?.weapon) w.loaded = w.charge = 0; // put away with rockets loaded: they stay on board
     }

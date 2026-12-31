@@ -77,3 +77,30 @@ People and running engines are the only white things in it. In the game, walls, 
 | Tanks above their surroundings: typical, weakest tenth | 87, 77 | 154, 142 |
 
 Counted from the brightest part of each, 70 soldiers, 35 cars and 35 tanks per version. These are pictures from a computer, not from a phone in daylight.
+
+## Playing from a chair
+
+Somebody in a chair sees the battlefield from one side only. In 18 simulated missions, this share of the enemies on the map stood behind a building, by how steeply the player looks down:
+
+| Angle | 25° | 35° | 45° | 55° | 70° |
+|---|---|---|---|---|---|
+| Hidden | 14% | 10% | 7% | 6% | 4% |
+
+Looking from another side showed nearly all of them. So the view is 48° down, as for somebody standing at a table, and the player can fly round. Three ways to do that, 60 missions each at 45°:
+
+| The view | Hidden | Missions won |
+|---|---|---|
+| Stays where it is | 7.9% | 100% |
+| Circles by itself, 3° or 8° a second | 9.0%, 8.5% | 100%, 100% |
+| Goes round when most enemies are hidden | 7.7% | 100% |
+
+Circling by itself showed no more, and it keeps every target moving, so the view stays put until the player holds an arrow. The simulated gunner wins every time, so this says nothing about how hard it is for a person.
+
+Chrome rounds the direction of the phone to 0.1°, several pixels in the gunsight. Its turning speed is finer but runs off. With made-up hand movement, four minutes:
+
+| The view follows | Uneven, degrees a picture | Off by |
+|---|---|---|
+| The direction, smoothed | 0.064 | 0.21° |
+| The turning speed, pulled back by the direction (used) | 0.045 | 0.14° |
+
+Not measured on a real phone: how far the direction drifts in a mission, and whether the view feels steady.

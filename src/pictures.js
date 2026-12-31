@@ -24,6 +24,9 @@ const DRAWN = {
   height: () => shape(box(0.12, 0.05, 0.88, 0.85), 'g') + [[0.12, 0.05], [0.88, 0.05], [0.88, 0.85], [0.12, 0.85]].map(([u, v]) => line([at(u, v), at(u, v, 24)], 'g')).join('') + shape(box(0.12, 0.05, 0.88, 0.85, 24), 'z') + arrow([150, 74], [150, 44]),
   turn: () => `<rect class="g" x="66" y="24" width="28" height="56" rx="5"/>` + phone(80, 52, 62, 32) + `<path class="a" d="M112 26Q126 34 127 50M121 44l6 7 5-8"/>`,
   look: () => floor() + shape(box(0.24, 0.1, 0.76, 0.8), 'z') + phone(80, 24, 44, 24) + arrow([52, 24], [30, 24]) + arrow([108, 24], [130, 24]),
+  chair: () => '<path class="g" d="M54 34v44h42M96 78v18M54 78v18"/><circle class="l" cx="70" cy="22" r="8"/><path class="l" d="M68 32L66 70H94L98 94M69 42L82 54L98 48"/><path class="b" d="M98 36l5 1-3 18-5-1z"/><path class="a" d="M108 44L132 38M108 50L134 58" stroke-dasharray="3 5"/>',
+  turnaim: () => phone(80, 52, 62, 32) + aim([80, 52]) + arrow([42, 52], [20, 52]) + arrow([118, 52], [140, 52]) + arrow([80, 30], [80, 12]) + arrow([80, 74], [80, 92]),
+  fly: () => shape(box(0.24, 0.16, 0.76, 0.84), 'z') + '<path class="a" d="M30 74Q80 118 130 74M34 86l-5-13 13 2M126 86l5-13-13 2"/>',
   weapon: () => hud(true, false),
   fire: () => hud(false, true) + aim([80, 52]),
   open1: () => phone(80, 52, 50, 92) + line([[64, 22], [96, 22]]) + line([[64, 30], [88, 30]]) + button(62, 58, 36, 14, true),
@@ -32,4 +35,4 @@ const DRAWN = {
 };
 export const picture = (name) => `<svg class="pic" viewBox="0 0 160 104" aria-hidden="true">${DRAWN[name]()}</svg>`;
 const icon = (d) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`, HORN = 'M4 9.5h3.5L12 5.5v13l-4.5-4H4z';
-export const ICONS = { loud: icon(HORN + 'M15.5 9q2 3 0 6M18.5 6.5q3.6 5.5 0 11'), mute: icon(HORN + 'M16 9.5l5 5M21 9.5l-5 5'), flip: icon('M5 10a7.5 7.5 0 0 1 13.5-2.5M19 14a7.5 7.5 0 0 1-13.5 2.5M19 3.5v4.5h-4.5M5 20.500v-4.500h4.500'), pause: icon('M8.500 5.500v13M15.500 5.500v13') };
+export const ICONS = { loud: icon(HORN + 'M15.5 9q2 3 0 6M18.5 6.5q3.6 5.5 0 11'), mute: icon(HORN + 'M16 9.5l5 5M21 9.5l-5 5'), flip: icon('M5 10a7.5 7.5 0 0 1 13.5-2.5M19 14a7.5 7.5 0 0 1-13.5 2.5M19 3.5v4.5h-4.5M5 20.500v-4.500h4.500'), left: icon('M15 4.500l-7.500 7.500 7.500 7.500'), right: icon('M9 4.500l7.500 7.500-7.500 7.500'), pause: icon('M8.500 5.500v13M15.500 5.500v13') };

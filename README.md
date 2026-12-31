@@ -24,18 +24,25 @@ You need Chrome on a phone that supports [Google Play Services for AR](https://d
 
 AR needs `https` or `localhost`, so opening the computer's network address on the phone will not work.
 
-Then tap **Play**, choose a mission, and choose how to mark the play area:
+Then tap **Play standing**, choose a mission, and choose how to mark the play area:
 
 - **Place a square**: aim, and tap once. It starts at 1 by 1 metre.
 - **Fit it to a table**: set the two near corners, then the far edge.
 
 Tap **Start** and hold the phone sideways. A short room scan comes first, which helps the phone hold the battlefield steady; you can skip it. A card at the top shows each step with a drawing. Last comes the height: **Coffee table**, **Table** or **Counter** lifts the battlefield above the floor, and − and + set any height up to 1.4 m. **Size** changes width and depth.
 
+## Sitting down
+
+**Play sitting down** needs no AR, no camera and no marking, so it also works in Safari on an iPhone without the extra viewer, and on phones without AR. Hold the phone the way that is comfortable, in a chair, on a sofa or lying down, and tap **Start**: the squad is where the phone points at that moment. Turn the phone to aim. Hold one of the two **Fly round** arrows to circle the battlefield, instead of walking round it; the crosshair stays on the same spot on the ground meanwhile. The aim cannot leave the battlefield, and turning the phone further than that moves its resting place along. **Centre the view** is in the pause menu.
+
+On an iPhone, answer **Allow** when it asks about motion. The game in Safari and the game in the viewer each keep their own pilot; the one from Safari is offered to the viewer when it opens. The phone needs a gyroscope. Two players only works standing. The numbers are in `src/track/seat.js`.
+
 ## Controls
 
 | | |
 |---|---|
-| Look | Move the phone |
+| Look | Move the phone. Sitting down: turn it |
+| Go round the battlefield | Walk. Sitting down: hold a **Fly round** arrow |
 | Change weapon | Tap the bottom-left button |
 | Fire | Hold the bottom-right button |
 | Sound, restart, move the play area | The pause button, top right |
@@ -58,7 +65,7 @@ Tap **Start** and hold the phone sideways. A short room scan comes first, which 
 
 You carry one of each kind. The ones in bold are the standard weapons. The numbers are in `src/tuning.js`, the names in `src/arsenal.js`.
 
-Ticks on the weapon button show which weapons are ready. The zoom eases out when the battlefield is raised or larger, so it does not feel too close; **Gunsight zoom** in the settings makes it wider or closer. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
+While the weapon in hand cannot fire, its sight dims and a ring round the crosshair fills up, with **Reloading** or, for an overheated gun, **Cooling** under it. When it can fire again the ring jumps outwards and it says **Ready**. Weapons with several rounds have a ring in as many pieces. Ticks on the weapon button show which weapons are ready. The zoom eases out when the battlefield is raised or larger, so it does not feel too close; **Gunsight zoom** in the settings makes it wider or closer. Zooming in fills the screen with a steadied, magnified gunsight, because a phone's AR camera cannot zoom. You see the battlefield on your table while placing it, before the sight takes over.
 
 Every weapon has its own sight. The ring under it lies on the ground and is roughly as wide as what that weapon affects: a small spot for the guns and Bodkin, the blast for rockets and missiles, a ring that grows with each rocket you load for Fistful, and a wide circle for Downpour. The sight turns orange and the ring pulses when your own squad is inside.
 

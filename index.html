@@ -6,9 +6,9 @@
 <meta name="theme-color" content="#15191c">
 <title>Tabletop Gunship</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2315191c'/><path d='M16 5v7M16 20v7M5 16h7M20 16h7' stroke='%23ffc23d' stroke-width='3'/></svg>">
-<link rel="stylesheet" href="src/style.css?v=c75858b0">
+<link rel="stylesheet" href="src/style.css?v=d629f83d">
 <!-- versions -->
-<meta name="version" content="c90040">
+<meta name="version" content="227cc7">
 <script type="importmap">
 {
  "imports": {
@@ -21,8 +21,8 @@
   "./src/hangar/page.js": "./src/hangar/page.js?v=4a35f67e",
   "./src/hangar/scene.js": "./src/hangar/scene.js?v=2973db1f",
   "./src/launch.js": "./src/launch.js?v=d8b2ec13",
-  "./src/main.js": "./src/main.js?v=d0df79be",
-  "./src/menu.js": "./src/menu.js?v=7da3edab",
+  "./src/main.js": "./src/main.js?v=9656c02c",
+  "./src/menu.js": "./src/menu.js?v=e002c469",
   "./src/net/feed.js": "./src/net/feed.js?v=36ef3bcc",
   "./src/net/link.js": "./src/net/link.js?v=9b785569",
   "./src/net/mirror.js": "./src/net/mirror.js?v=a3caa011",
@@ -30,8 +30,8 @@
   "./src/net/probe.js": "./src/net/probe.js?v=c2c5e495",
   "./src/net/relay.js": "./src/net/relay.js?v=f8059398",
   "./src/net/session.js": "./src/net/session.js?v=ac43fa5c",
-  "./src/options.js": "./src/options.js?v=a45aaf33",
-  "./src/pictures.js": "./src/pictures.js?v=67ce724b",
+  "./src/options.js": "./src/options.js?v=ee3de5dd",
+  "./src/pictures.js": "./src/pictures.js?v=f6d6cb6d",
   "./src/pilot.js": "./src/pilot.js?v=f8098f9b",
   "./src/placement.js": "./src/placement.js?v=46910aa3",
   "./src/recorder-path.js": "./src/recorder-path.js?v=4c5f2f15",
@@ -43,16 +43,17 @@
   "./src/sim/gunner.js": "./src/sim/gunner.js?v=dc15a85e",
   "./src/sim/level.js": "./src/sim/level.js?v=1108f952",
   "./src/sim/rng.js": "./src/sim/rng.js?v=6ded578d",
-  "./src/sim/sim.js": "./src/sim/sim.js?v=332850be",
+  "./src/sim/sim.js": "./src/sim/sim.js?v=1da229e4",
   "./src/track/clock.js": "./src/track/clock.js?v=bb596b65",
   "./src/track/desktop.js": "./src/track/desktop.js?v=a3d8ffde",
   "./src/track/glide.js": "./src/track/glide.js?v=12e59f33",
   "./src/track/hold.js": "./src/track/hold.js?v=d376841d",
   "./src/track/scan.js": "./src/track/scan.js?v=9b8b67d3",
+  "./src/track/seat.js": "./src/track/seat.js?v=d6a4da05",
   "./src/track/smooth.js": "./src/track/smooth.js?v=521dae21",
   "./src/track/viewer.js": "./src/track/viewer.js?v=9f5dd2d7",
   "./src/track/webxr.js": "./src/track/webxr.js?v=edbd66d4",
-  "./src/tuning.js": "./src/tuning.js?v=14898884",
+  "./src/tuning.js": "./src/tuning.js?v=2822b6a5",
   "./src/turned.js": "./src/turned.js?v=49652be6",
   "./src/view/audio.js": "./src/view/audio.js?v=2550e78b",
   "./src/view/between.js": "./src/view/between.js?v=3fb50f58",
@@ -63,10 +64,10 @@
   "./src/view/plants.js": "./src/view/plants.js?v=61b11208",
   "./src/view/puffs.js": "./src/view/puffs.js?v=8974effd",
   "./src/view/quality.js": "./src/view/quality.js?v=73da0f7a",
-  "./src/view/reticle.js": "./src/view/reticle.js?v=c16a7fff",
+  "./src/view/reticle.js": "./src/view/reticle.js?v=a12fe060",
   "./src/view/rig.js": "./src/view/rig.js?v=730a78bc",
-  "./src/view/sight.js": "./src/view/sight.js?v=6572ca58",
-  "./src/view/stage.js": "./src/view/stage.js?v=7d9cd449",
+  "./src/view/sight.js": "./src/view/sight.js?v=c765197f",
+  "./src/view/stage.js": "./src/view/stage.js?v=0fc35143",
   "./vendor/three.core.js": "./vendor/three.core.js?v=d1b39908",
   "./vendor/three.module.js": "./vendor/three.module.js?v=39285d39",
   "./vendor/trystero.js": "./vendor/trystero.js?v=03b10b80"
@@ -83,10 +84,9 @@
   <main id="home" class="screen cover">
     <div class="intro">
       <h1>Tabletop Gunship</h1>
-      <p id="hello" class="lede">Your phone is the attack helicopter. Keep the squad alive while they cross your table.</p>
-      <button id="play" class="primary">Play</button>
-      <button id="go-pilot" data-page="pilot">Pilot</button>
-      <div class="row"><button data-page="settings">Settings</button><button data-page="guide">How to play</button></div>
+      <p id="hello" class="lede">Your phone is the attack helicopter. Keep the squad on the ground alive.</p>
+      <div id="ways" class="row"><button id="play" class="primary"><b>Play standing</b><small>Walk around a table, in AR</small></button><button id="play-chair"><b>Play sitting down</b><small>Stay in your chair</small></button></div>
+      <div class="row"><button id="go-pilot" data-page="pilot">Pilot</button><button data-page="settings">Settings</button><button data-page="guide">How to play</button></div>
       <p id="ar-note" class="note" role="status"></p>
     </div>
     <footer><span id="version"></span><button class="link" data-page="dev">Developer</button></footer>
@@ -94,7 +94,7 @@
 
   <section id="viewer" class="screen page" hidden>
     <header><button class="back">Back</button><h1>One extra step on iPhone</h1></header>
-    <p id="viewer-why" class="lede">Safari cannot show AR by itself. A small free viewer called Variant Launch can, so the game opens in there. There is nothing to install.</p>
+    <p id="viewer-why" class="lede">Safari cannot show AR by itself. A small free viewer called Variant Launch can, so the game opens in there. There is nothing to install. Playing sitting down works without it.</p>
     <ol id="viewer-steps" class="tiles">
       <li><div data-picture="open1"></div><b>1. Open the viewer</b><span>Use the button on this page.</span></li>
       <li><div data-picture="open2"></div><b>2. Tap Open</b><span>A card slides up from the bottom.</span></li>
@@ -131,6 +131,16 @@
     <div class="go"><p id="start-note" class="note" role="status">Hold the phone sideways, and allow the camera when asked.</p><button id="go-ar" class="primary" disabled>Checking for AR</button></div>
   </section>
 
+  <section id="sit" class="screen page" hidden>
+    <header><button class="back">Back</button><h1>Playing sitting down</h1></header>
+    <ol class="tiles">
+      <li><div data-picture="chair"></div><b>1. Get comfortable</b><span>In a chair, on a sofa or lying down.</span></li>
+      <li><div data-picture="turnaim"></div><b>2. Turn the phone to aim</b><span>There is nothing to mark, and no camera.</span></li>
+      <li><div data-picture="fly"></div><b>3. Fly round the battlefield</b><span>Hold an arrow to see the other side.</span></li>
+    </ol>
+    <div class="go"><p id="sit-note" class="note" role="status"></p><button id="go-sit" class="primary">Start</button></div>
+  </section>
+
   <section id="settings" class="screen page" hidden>
     <header><button class="back">Back</button><h1>Settings</h1></header>
     <div class="groups">
@@ -145,7 +155,7 @@
   <section id="guide" class="screen page" hidden>
     <header><button class="back">Back</button><h1>How to play</h1></header>
     <ol class="tiles four">
-      <li><div data-picture="square"></div><b>Mark the play area</b><span>On the floor or on a table.</span></li>
+      <li><div data-picture="square"></div><b>Mark the play area</b><span>On the floor or on a table. Sitting down, there is nothing to mark.</span></li>
       <li><div data-picture="look"></div><b>Look around</b><span>Move the phone to aim. The squad stays in the middle.</span></li>
       <li><div data-picture="weapon"></div><b>Change weapon</b><span>The gun for soldiers, rockets for cars, the missile for tanks. Choose others in the hangar.</span></li>
       <li><div data-picture="fire"></div><b>Fire</b><span>Cover the squad while they take a part from the enemy radar, until they are picked up.</span></li>
@@ -211,8 +221,10 @@
     <div id="dial"></div>
     <div id="callout" role="status"></div>
     <div class="cross" id="cross"></div>
+    <b id="load"></b>
     <div id="sight"><span>WHOT</span><span id="s-zoom"></span><span id="s-range"></span></div>
     <div id="warn"></div>
+    <div id="orbit" hidden><button aria-label="Fly round to the left"></button><small>Fly round</small><button aria-label="Fly round to the right"></button></div>
     <button id="weapon" class="pad left"><small id="w-kind"></small><b id="w-name"></b><small>Tap to change</small><span></span><u></u></button>
     <button id="fire" class="pad right"><b>Fire</b><small id="f-note"></small></button>
   </div>
@@ -221,6 +233,6 @@
   <div id="turn" class="screen shade" hidden><div class="sheet"><h1>Turn your phone sideways</h1><p class="note">The game is laid out for landscape. If the screen stays upright, turn on auto-rotate.</p><button id="turn-skip">Play upright anyway</button></div></div>
   <pre id="stats" hidden></pre>
 </div>
-<script type="module" src="src/main.js?v=d0df79be"></script>
+<script type="module" src="src/main.js?v=9656c02c"></script>
 </body>
 </html>
