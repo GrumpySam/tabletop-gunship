@@ -15,6 +15,8 @@ Each of the eleven weapons has its own sound when it fires, and where it matters
 | Bodkin | `dart`, `pierce` going through armour |
 | Piper, Downpour | `laser`, `heavy`, then `airburst` and `hail` |
 
+The canyon: `hmg-1` and `hmg-2` are the armoured 4x4's heavy machine gun, `rockslide` is rock coming down. The squad calls: `v-guntruck` (followed by a direction), `v-rigging` (men with a charge on the rim, followed by a direction), `v-cliff` (it is about to go), `v-rockslide`, `v-blocked`, `v-charge-set` and `v-through`.
+
 Motorbikes: `bike` is one engine loop for all of them, louder as the nearest gets closer and higher as it goes faster. `crash` is one going down.
 
 On board, `src/view/cues.js` watches the weapons and `Audio.cue()` plays what the crew would hear:

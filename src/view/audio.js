@@ -3,7 +3,7 @@ import { POINTS } from '../compass.js';
 // The master table: [takes, or 0 for a single file; how hard it is overdriven; how loud it is at volume 1, in decibels]. Overdrive brings the quiet part of a blast forward and gives deep sounds overtones that
 // a phone's small speaker can play. Last: the weapon it belongs to, if it is only loaded when that one is carried. The loudness makes all takes of a sound match, so a sound's place in the mix is decided here and by the volumes in event(), not by how a file was recorded.
 export const SOUND = { cannon: [3, 2.2, -13], rocket: [3, 5, -12.5], blast: [4, 2.6, -10.5], 'big-blast': [3, 2.8, -5.5], wreck: [4, 2.2, -9], rifle: [2, 2, -12.5], mg: [1, 2.4, -14], tank: [2, 2.6, -12], launch: [2, 3, -11], ric: [3, 1.4, -12.5], dirt: [2, 1.8, -15.5], clang: [3, 1.4, -14.5],
-  missile: [0, 2.4, -9], breakdown: [0, 1.8, -9], shout: [3, 0, -14], mortar: [0, 0, -14], rotor: [0, 0, -17], bike: [0, 1.4, -15], crash: [2, 1.8, -11],
+  missile: [0, 2.4, -9], breakdown: [0, 1.8, -9], shout: [3, 0, -14], mortar: [0, 0, -14], rotor: [0, 0, -17], bike: [0, 1.4, -15], crash: [2, 1.8, -11], hmg: [2, 2.2, -12.5], rockslide: [0, 2, -7],
   // Weapons that are not the standard ones.
   gun25: [3, 2.2, -13, 'g25'], gun30: [3, 2.6, -11.5, 'g30'], flame: [2, 2.6, -12.5, 'r70f'], napalm: [2, 3.5, -8.5, 'r70f'], burn: [0, 1.3, -17, 'r70f'], pop: [3, 2.4, -13, 'r57'], salvo: [2, 2.6, -10, 'r68'], dart: [2, 1.8, -13, 'r80'], pierce: [3, 1.6, -12, 'r80'],
   laser: [2, 2.4, -9.5, 'm129'], heavy: [0, 2.6, -8.5, 'm179'], airburst: [3, 1.8, -9, 'm179'], hail: [2, 2, -11, 'm179'],
@@ -42,7 +42,7 @@ export function loudness(b, speech = false) {
 }
 // Brings a recording to the wanted loudness.
 export function level(b, want, speech) { const k = 10 ** ((want - loudness(b, speech)) / 20); for (const d of channels(b)) for (let i = 0; i < d.length; i++) d[i] *= k; return b; }
-export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'taken', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound', 'smoke', 'frag', 'broke', 'radar-down', 'cells', 'freed', 'careful-cells', 'lost-one', 'rim', 'bikes', 'bikes-rim', 'brief-why', 'brief-what', 'brief-boat', 'brief-helo', 'rescue-why', 'rescue-what', 'rescue-plan', ...POINTS.map(([k]) => 'from-' + k)];
+export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'taken', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound', 'smoke', 'frag', 'broke', 'radar-down', 'cells', 'freed', 'careful-cells', 'lost-one', 'rim', 'bikes', 'bikes-rim', 'guntruck', 'rigging', 'rockslide', 'cliff', 'blocked', 'charge-set', 'through', 'brief-why', 'brief-what', 'brief-boat', 'brief-helo', 'rescue-why', 'rescue-what', 'rescue-plan', ...POINTS.map(([k]) => 'from-' + k)];
 // The last step before the speaker: untouched up to 0.6, then rounded off so that it never passes 0.86.
 export const ceiling = (x) => { const a = Math.abs(x); return a < 0.6 ? x : Math.sign(x) * (0.6 + 0.26 * Math.tanh((a - 0.6) / 0.26)); };
 // Half a second of nothing, as a sound file.
@@ -228,10 +228,13 @@ export class Audio {
     if (e.type === 'impact' && e.weapon === 'rockets' && !this.gate('hits', 45)) return;
     if (e.type === 'impact' && e.weapon !== 'cannon') setTimeout(() => { const big = e.weapon === 'atgm'; this.thump(big ? 1 : 0.7, big ? 110 : 140, big ? 30 : 42, big ? 0.8 : 0.45); if (e.arm === 'r70f' && this.clip('napalm', 0.65, pan, 0.95)) return; if (this.clip(big ? 'big-blast' : 'blast', big ? 1 : 0.75 * soft, pan, (e.weapon === 'shell' ? 1.1 : e.weapon === 'mortar' ? 0.82 : 0.95) * pitch)) return; this.burst(300, 0.9, 1, pan); this.tone(e.weapon === 'atgm' ? 42 : 58, e.weapon === 'atgm' ? 1 : 0.5, 0.9, pan); }, 160);
     if (e.type === 'tracer' && e.gun === 'mini') { if (this.gate('mini', 62) && !this.clip('mg', 0.23, pan, 1.2)) this.burst(2600, 0.04, 0.08, pan); }
+    else if (e.type === 'tracer' && e.gun === 'hmg') { if (this.gate('hmg', 110) && !this.clip('hmg', 0.62, pan, 0.95)) this.burst(1500, 0.09, 0.25, pan); }
     else if (e.type === 'tracer' && e.side === 'armour') { this.clip('tank', 0.7, pan, 0.9); this.thump(0.5); }
     else if (e.type === 'tracer' && this.gate('tr' + (e.gun ?? e.side === 'squad'), e.gun === 'saw' ? 95 : 170) && !this.clip(e.gun === 'saw' || e.side === 'soft' ? 'mg' : 'rifle', e.gun === 'saw' ? 0.3 : e.side === 'soft' ? 0.34 : e.side === 'squad' ? 0.24 : 0.17, pan, e.side === 'soft' ? 0.72 : e.side === 'soldier' ? 0.86 : 1)) this.burst(3200, 0.04, 0.06, pan);
     if (e.type === 'rpg') { this.clip('launch', 0.55, pan); this.clip('rocket', 0.25, pan, 1.1); }
     if (e.type === 'detonate') { this.thump(1, 100, 28, 1); this.clip('big-blast', 1, 0, 0.9); setTimeout(() => this.clip('wreck', 0.9, 0, 0.9), 350); setTimeout(() => this.clip('clang', 0.5, 0, 0.5), 1700); } // the last one is the antenna coming down
+    if (e.type === 'fall' && !e.long) { this.thump(e.big ? 1 : 0.7, 95, 28, 1); if (!this.clip('rockslide', e.big ? 1 : 0.62, e.big ? 0 : pan, e.big ? 0.94 : 1.12)) this.clip('big-blast', 0.9, pan, 0.8); return; }
+    if (e.type === 'breach' && !e.long) { this.thump(1, 120, 32, 0.8); this.clip('big-blast', 0.95, pan, 1.05); setTimeout(() => this.clip('dirt', 0.8, pan, 0.55), 260); return; }
     if (e.type === 'incoming' && !this.clip('mortar', 0.4, pan)) { const c = this.ctx; if (c) { const o = c.createOscillator(), g = c.createGain(), t = c.currentTime; o.frequency.setValueAtTime(1500, t); o.frequency.exponentialRampToValueAtTime(420, t + 1.4); g.gain.setValueAtTime(0.001, t); g.gain.linearRampToValueAtTime(0.09, t + 1.2); g.gain.linearRampToValueAtTime(0.001, t + 1.45); o.connect(g).connect(this.sfx); o.start(t); o.stop(t + 1.5); } }
     if (e.type === 'kill' && e.kind === 'bike') { this.clip('crash', e.hulk ? 0.45 : 0.8, pan, 0.95); if (!e.hulk) this.thump(0.35, 140, 50, 0.25); return; }
     if (e.type === 'kill' && e.kind !== 'soldier') setTimeout(() => { this.clip('wreck', 0.9, pan, e.kind === 'armour' ? 0.85 : 1); this.thump(0.7, 120, 34, 0.6); }, e.hulk ? 0 : 160);

@@ -1,8 +1,10 @@
 // Deterministic mission simulation. No rendering, no browser, no clock: same seed and inputs, same result.
 import { makeRng } from './rng.js';
-import { coastAt, makeLevel, toLocal, toWorld, LAND, OBJECTIVE, TRANSPORTS, MAP, PEAK, heightAt, flowField, downhill, canSee, isBlocked, cellOf, cellCentre, footprint, touching, strength, COMPOUND } from './level.js';
+import { coastAt, makeLevel, toLocal, toWorld, LAND, OBJECTIVE, TRANSPORTS, MAP, PEAK, heightAt, flowField, downhill, canSee, isBlocked, cellOf, cellCentre, footprint, touching, strength, COMPOUND, MISSIONS } from './level.js';
+import { lighter } from '../tuning.js';
 import { Aimer } from './aim.js';
 import { isCar, heads, pack, sendBikes, arrive, ride, crash, knockOver } from './bikes.js';
+import { settle, collapse, breach, rig, sappers, wait, footing } from './rocks.js';
 
 export const DT = 1 / 60;
 // On the move the squad drifts between these loose shapes: a staggered file, a ragged wedge, two groups of three. [across, ahead] in metres.
@@ -28,7 +30,7 @@ class Nearby {
 
 export class Sim {
   constructor({ seed = 1, tuning, options, half = { x: tuning.scale.span / 2, z: tuning.scale.span / 2 }, crew = 1 }) {
-    this.plain = tuning; this.setCrew(crew); this.opt = options; this.half = half;
+    if (MISSIONS[options.mission]?.light) tuning = lighter(tuning); this.plain = tuning; this.setCrew(crew); this.opt = options; this.half = half;
     this.rng = makeRng(seed);
     this.level = makeLevel(options.mission, seed);
     // cover: what the squad can hide behind. solid: what they must walk around. props: what vehicles can run into.
@@ -38,6 +40,7 @@ export class Sim {
     this.bound = null; this.aimer = new Aimer(options.aim, tuning);
     this.time = 0; this.phase = 'insert'; this.phaseTime = 0; this.nextId = 1;
     this.enemies = []; this.hulks = []; this.lobs = []; this.smokes = []; this.smokeAt = tuning.mission.insert + 6; this.fragAt = 0; this.pending = []; this.rpgs = []; this.rpgLeft = tuning.squad.rpg.rounds; this.shots = []; this.fires = []; this.events = []; // hulks: cars that have broken down
+    this.fell = new Map(); this.rigs = new Map(); this.stage = null; this.through = false; // rock that has come down, and when; charges on the rim; how far the squad is with its own charge; the wall is open
     this.convoy = []; this.parked = []; this.spilled = []; this.bikesAt = -99; // motorbikes about to come, ones left standing, and riders just thrown off
     this.taken = this.detonated = false; this.freed = []; this.trail = []; this.slots = []; // the part from the radar, or the prisoners are out; the prisoners; where the squad has walked; places to hold
     this.heading = 0; this.leg = 1; this.progress = 0; this.outcome = null;
@@ -76,7 +79,7 @@ export class Sim {
   inView(x, z, margin = 1) { return Math.abs(x - this.center.x) <= this.half.x * margin && Math.abs(z - this.center.z) <= this.half.z * margin; }
   setPhase(p) {
     this.phase = p; this.phaseTime = 0; this.emit('phase', { phase: p });
-    if (p === 'objective' || p === 'hold') this.slots = this.posts();
+    if (this.holding) this.slots = this.posts();
     // Nobody gets up at the same moment. Boarding goes one after another.
     const order = this.alive.map((m) => m.id).sort(() => this.rng.next() - 0.5);
     for (const m of this.alive) { m.waitUntil = this.time + (p === 'board' ? order.indexOf(m.id) * 0.55 : 0) + this.rng.range(0, p === 'board' ? 0.4 : 1.7); m.lookAgain = m.waitUntil + this.rng.range(0, 1.2); m.pauseAt = this.time + this.rng.range(7, 20); }
@@ -92,7 +95,7 @@ export class Sim {
     if (this.outcome) return;
     const dt = DT;
     this.time += dt; this.phaseTime += dt; if (this.spilled.length) { this.enemies.push(...this.spilled); this.spilled = []; }
-    this.mission(dt);
+    this.mission(dt); settle(this); sappers(this, dt);
     this.moveSquad(dt); this.movePrisoners(dt);
     this.navigate();
     if (this.phase === 'hold' || this.phase === 'board') this.lastStand(dt); else this.director();
@@ -118,7 +121,10 @@ export class Sim {
     for (const e of this.enemies) if (isCar(e) && e.spotAt === undefined && e.sees && this.inView(e.x, e.z)) e.spotAt = this.time;
   }
   // Where each kind of enemy can go.
-  grid(type) { return type === 'soft' ? this.level.car : type === 'armour' ? this.level.tank : this.level.block; }
+  grid(type) { return type === 'soft' || (type === 'armour' && this.T.enemies.armour.turn) ? this.level.car : type === 'armour' ? this.level.tank : this.level.block; }
+  // Standing its ground, or on the way somewhere?
+  get holding() { return this.phase === 'objective' || this.phase === 'hold' || this.stage === 'plant' || this.stage === 'clear'; }
+  get marching() { return this.phase === 'move1' || this.phase === 'move2' || this.stage === 'close'; }
   finish(outcome) { if (!this.outcome) { this.outcome = outcome; this.emit('end', { outcome }); } }
 
   mission(dt) {
@@ -137,11 +143,13 @@ export class Sim {
       if (this.phase === 'move1') { this.unload(); if (this.transport.visible && this.phaseTime > 4) { this.depart(L.insert, dt); if (this.phaseTime > 18) this.transport.visible = false; } }
       if (this.phase === 'move2' && !L.rescue && this.phaseTime >= M.detonate) this.blowRadar();
       if (this.phase === 'move1' && L.garrison && !this.guarded && Math.hypot(this.center.x, this.center.z) < Math.hypot(this.half.x, this.half.z) + 20) this.garrison(L.garrison);
+      if (this.phase === 'move2' && L.breach && !this.fell.has(0) && this.leg > L.breach.at) return collapse(this);
       if ((this.phase === 'move2' || this.phaseTime > 2.4) && this.walk(dt)) {
         if (this.phase === 'move1') this.setPhase('objective');
         else this.setPhase('hold');
       }
-    } else if (this.phase === 'objective') {
+    } else if (this.phase === 'breach') breach(this, dt);
+    else if (this.phase === 'objective') {
       this.progress = clamp01(this.phaseTime / M.take);
       if (this.progress >= 1) { this.taken = true; this.emit('taken'); if (L.rescue) this.free(L.rescue); this.path = L.route2; this.trail = []; this.leg = 1; this.setPhase('move2'); }
     } else if (this.phase === 'hold') {
@@ -203,19 +211,26 @@ export class Sim {
   }
   // A place on the route: metres ahead of the middle of the squad (or behind, where it has walked) and to the side.
   along(front, side) {
-    let x, z, h = this.heading; if (front >= 0 && this.path) { [x, z] = this.ahead(front); const [a, b] = this.ahead(front + 2); if (Math.hypot(a - x, b - z) > 0.5) h = Math.atan2(a - x, b - z); }
-    else { const n = this.trail.length, q = this.trail[Math.floor(n + front)]; if (q) [x, z, h] = q; else { x = this.center.x + Math.sin(h) * front; z = this.center.z + Math.cos(h) * front; } }
-    return [x + Math.cos(h) * side, z - Math.sin(h) * side];
+    let x, z, w, h = this.heading; if (front >= 0 && this.path) { [x, z, w] = this.ahead(front); const [a, b] = this.ahead(front + 2); if (Math.hypot(a - x, b - z) > 0.5) h = Math.atan2(a - x, b - z); }
+    else { const n = this.trail.length, q = this.trail[Math.floor(n + front)]; if (q) [x, z, h, w] = q; else { x = this.center.x + Math.sin(h) * front; z = this.center.z + Math.cos(h) * front; } }
+    if (w < 7) side *= w / 7; return [x + Math.cos(h) * side, z - Math.sin(h) * side]; // closer together through a gate
   }
-  walk(dt) {
+  // The way on foot when a wall is between somebody and where they want to be: along the middle of the route, as far as they can walk straight to.
+  thread(m, x, z) {
+    const P = this.path, near = (a, b) => { let k = 0, d = Infinity; for (let i = Math.max(0, this.leg - 14); i < Math.min(P.length, this.leg + 14); i++) { const q = Math.hypot(P[i][0] - a, P[i][1] - b); if (q < d) { d = q; k = i; } } return k; }, from = near(m.x, m.z), to = near(x, z), s = Math.sign(to - from);
+    for (let k = to; k !== from; k -= s) if (this.clear(m.x, m.z, P[k][0], P[k][1])) return P[k]; return P[from];
+  }
+  // to: only as far as this point of the route.
+  walk(dt, to = this.path.length) {
     const S = this.T.squad;
     if (this.enemies.some((e) => Math.hypot(e.x - this.center.x, e.z - this.center.z) < S.contactRange && this.inView(e.x, e.z))) this.lastContact = this.time;
     this.contact = this.time - (this.lastContact ?? -99) < 2.5; // a short lull is not the end of a fight
     // In a fight the view follows the two teams as they work forward, instead of dragging them along.
     let pace = S.speed; if (this.contact) { const men = this.alive, ax = Math.sin(this.heading), az = Math.cos(this.heading), off = men.reduce((n, m) => n + (m.x - this.center.x) * ax + (m.z - this.center.z) * az, 0) / (men.length || 1); pace = Math.max(0.7, Math.min(S.speed * 0.95, 0.9 + off * 0.75)); }
     if (this.fires.length && this.leg < this.path.length) { const [x, z] = this.ahead(9); if (this.fires.some((f) => Math.hypot(f.b.x - x, f.b.z - z) < f.b.hw + 3)) pace = Math.min(pace, 0.3); } // wait for it to burn down
+    if (LAND.falls) { pace *= footing(this, this.center.x, this.center.z, 'squad'); if ((this.rigs.size || this.fell.size) && wait(this)) pace = 0; }
     this.pace = (this.pace ?? S.speed) + (pace - (this.pace ?? S.speed)) * Math.min(1, dt * 2); let step = this.pace * dt;
-    while (step > 0 && this.leg < this.path.length) {
+    while (step > 0 && this.leg < to) {
       const [tx, tz] = this.path[this.leg];
       const dx = tx - this.center.x, dz = tz - this.center.z, d = Math.hypot(dx, dz);
       if (d <= step) { this.center.x = tx; this.center.z = tz; this.leg++; step -= d; continue; }
@@ -223,7 +238,7 @@ export class Sim {
       this.heading += Math.atan2(Math.sin(want - this.heading), Math.cos(want - this.heading)) * Math.min(1, dt * 2.5);
       this.center.x += (dx / d) * step; this.center.z += (dz / d) * step; step = 0;
     }
-    const last = this.trail[this.trail.length - 1]; if (!last || Math.hypot(last[0] - this.center.x, last[1] - this.center.z) >= 1) { this.trail.push([this.center.x, this.center.z, this.heading]); if (this.trail.length > 24) this.trail.shift(); }
+    const last = this.trail[this.trail.length - 1]; if (!last || Math.hypot(last[0] - this.center.x, last[1] - this.center.z) >= 1) { this.trail.push([this.center.x, this.center.z, this.heading, this.path[Math.min(this.leg, this.path.length - 1)]?.[2]]); if (this.trail.length > 24) this.trail.shift(); }
     return this.leg >= this.path.length;
   }
   // The enemy a soldier most needs cover from: the nearest, counting those already shooting as closer.
@@ -232,7 +247,7 @@ export class Sim {
   }
   // A point some way along the route from here.
   ahead(far) {
-    let x = this.center.x, z = this.center.z; for (let k = this.leg; k < this.path.length; k++) { const [a, b] = this.path[k], d = Math.hypot(a - x, b - z); if (d >= far) return [x + (a - x) / d * far, z + (b - z) / d * far]; far -= d; x = a; z = b; } return [x, z];
+    let x = this.center.x, z = this.center.z, w = 7; for (let k = this.leg; k < this.path.length; k++) { const [a, b, wide = 7] = this.path[k], d = Math.hypot(a - x, b - z); if (d >= far) return [x + (a - x) / d * far, z + (b - z) / d * far, wide]; far -= d; x = a; z = b; w = wide; } return [x, z, w];
   }
   inside(x, z, pad = 0.45) { for (const o of this.solid.at(x, z, 1)) { const [u, v] = toLocal(o.b, x, z); if (Math.abs(u) < o.b.hw + pad && Math.abs(v) < o.b.hd + pad) return o; } for (const f of this.fires) if (Math.abs(x - f.b.x) < f.b.hw + pad && Math.abs(z - f.b.z) < f.b.hd + pad) return f; return null; }
   // Is there a straight way on foot, without a building or wall between?
@@ -272,9 +287,9 @@ export class Sim {
   // Fire and movement. Contact: everyone goes to ground and returns fire. Then the rear team gets up one man at a time
   // and dashes past the other, each keeping to the team's own side of the road. Nobody moves again until they are set.
   leapfrog() {
-    const moving = this.phase === 'move1' || this.phase === 'move2'; if (!moving || !this.contact) { if (this.bound) { this.bound = null; for (const m of this.squad) { m.post = null; m.next = null; m.waitUntil = this.time + this.rng.range(0.1, 2); } } return; }
+    if (!this.marching || !this.contact) { if (this.bound) { this.bound = null; for (const m of this.squad) { m.post = null; m.next = null; m.waitUntil = this.time + this.rng.range(0.1, 2); } } return; }
     const B = this.T.squad.bound, now = this.time, team = (n) => this.alive.filter((m) => m.id % 2 === n), threat = this.threatTo(this.center.x, this.center.z), hx = Math.sin(this.heading), hz = Math.cos(this.heading), along = (m) => (m.x - this.center.x) * hx + (m.z - this.center.z) * hz;
-    const spot = (m, far, k, side, reach) => { const [x, z] = this.ahead(far), [a, b] = this.ahead(far + 2), l = Math.hypot(a - x, b - z) || 1, ux = l > 0.5 ? (a - x) / l : hx, uz = l > 0.5 ? (b - z) / l : hz, out = side * (4.2 + (k % 2) * 1.6), px = x - uz * out, pz = z + ux * out; return (threat && this.findCover(m, px, pz, threat, reach)) || { x: px, z: pz, q: 0 }; };
+    const spot = (m, far, k, side, reach) => { const [x, z, w] = this.ahead(far), [a, b] = this.ahead(far + 2), l = Math.hypot(a - x, b - z) || 1, ux = l > 0.5 ? (a - x) / l : hx, uz = l > 0.5 ? (b - z) / l : hz, out = side * Math.min(w, 4.2 + (k % 2) * 1.6), px = x - uz * out, pz = z + ux * out; return (threat && this.findCover(m, px, pz, threat, reach)) || { x: px, z: pz, q: 0 }; };
     if (!this.bound) { // go to ground where you are
       this.bound = { team: -1, at: now, ready: now + B.react }; for (const m of this.alive) { m.next = null; m.post = null; } for (const m of this.alive) { m.goAt = now + this.rng.range(0, 0.9); m.next = (threat && this.findCover(m, m.x, m.z, threat, 6)) || { x: m.x + hz * (m.id % 2 ? 1 : -1) * -0.8, z: m.z - hx * (m.id % 2 ? 1 : -1) * -0.8, q: 0 }; } return;
     }
@@ -317,25 +332,26 @@ export class Sim {
   }
   moveSquad(dt) {
     const S = this.T.squad; this.leapfrog();
-    const planter = this.alive[0], ring = this.phase === 'objective' || this.phase === 'hold'; // all-round defence while stationary
+    const planter = this.alive[0], ring = this.holding, wall = this.stage && this.level.breach; // all-round defence while stationary
     this.squad.forEach((m, i) => {
       if (m.aboard) { m.x = this.transport.x; m.z = this.transport.z; return; }
       if (!m.alive) return;
       const [out, far] = this.slots[i % this.slots.length] ?? [i, 7]; let tx, tz;
       if (this.phase === 'board') { [tx, tz] = this.hatch(i); if (Math.hypot(tx - m.x, tz - m.z) < 1.4) { m.aboard = true; m.moving = false; return; } }
-      else if (ring) { tx = this.center.x + Math.sin(out) * far; tz = this.center.z + Math.cos(out) * far; }
+      else if (ring) { tx = this.center.x + Math.sin(out) * far; tz = this.center.z + Math.cos(out) * far; if (wall) { const [x, z] = wall.charge, l = Math.hypot(tx - x, tz - z) || 1; if (l < 11) { tx = x + (tx - x) / l * 11; tz = z + (tz - z) / l * 11; } } } // well away from the charge
       else { // each takes up a new shape in their own time, and wanders a little within it
         if (this.time > (m.shapeAt ?? 0)) { m.shape = Math.floor(this.time / 21) % SHAPES.length; m.shapeAt = this.time + this.rng.range(2, 7); }
         const [fx, fz] = SHAPES[m.shape][i % 6], w = this.time * (0.21 + i * 0.023), side = fx + Math.sin(w * 1.3 + i * 2.1) * 1.1, front = fz + Math.cos(w + i * 1.3) * 1.7; [tx, tz] = this.along(front, side); if (this.time > (m.tightAt ?? 0)) { m.tightAt = this.time + 0.3; m.tight = !!this.inside(tx, tz, 0.6); } if (m.tight) [tx, tz] = this.along(front, side * 0.45);
         // Now and then one drops to a knee to cover a side, then jogs to catch up.
         if (!this.bound && this.time > (m.pauseAt ?? 0)) { m.pauseAt = this.time + this.rng.range(9, 24); if (!this.squad.some((o) => o !== m && o.waitUntil > this.time)) m.waitUntil = this.time + this.rng.range(0.9, 2.1); }
       }
-      m.planting = this.phase === 'objective' && m === planter; if (m.planting) [tx, tz] = OBJECTIVE.stand;
+      m.planting = (this.phase === 'objective' || this.stage === 'plant') && m === planter; const work = !m.planting ? null : wall ? { at: wall.charge, x: wall.wall[0], z: wall.wall[1] } : { at: OBJECTIVE.stand, x: OBJECTIVE.x, z: OBJECTIVE.z }; if (work) [tx, tz] = work.at;
       // Holding a position: each soldier looks for something solid near their place in the ring, and looks again now and then.
       if (ring && !m.planting && this.time > (m.lookAgain ?? 0)) { m.lookAgain = this.time + this.rng.range(3, 7); const t = this.threatTo(tx, tz); m.post = null; m.post = t ? this.findCover(m, tx, tz, t, 8) : null; }
       if (this.phase === 'board' || m.planting || (!ring && !this.bound)) { m.post = null; m.next = null; } if (m.post) { tx = m.post.x; tz = m.post.z; } const waiting = this.time < (m.waitUntil ?? 0) && !m.post && !m.planting; if (waiting) { tx = m.x; tz = m.z; }
+      if (this.level.breach && !waiting && this.path && this.phase !== 'board') { if (this.time > (m.wayAt ?? 0)) { m.wayAt = this.time + 0.2; m.via = Math.hypot(tx - m.x, tz - m.z) < 2 || this.clear(m.x, m.z, tx, tz) ? null : this.thread(m, tx, tz); } if (m.via) [tx, tz] = m.via; }
       const dx = tx - m.x, dz = tz - m.z, d = Math.hypot(dx, dz);
-      const run = m.post && !ring ? S.speed * (S.dash - 0.08 + (m.id % 3) * 0.07) : S.speed * 1.7; m.fast = m.moving ? Math.min(run, (m.fast ?? 0) + dt * 20) : 1.5; const v = Math.min(d / dt, m.fast, d * 4 + 0.4);
+      const run = m.post && !ring ? S.speed * (S.dash - 0.08 + (m.id % 3) * 0.07) : S.speed * 1.7; m.fast = m.moving ? Math.min(run, (m.fast ?? 0) + dt * 20) : 1.5; const v = Math.min(d / dt, m.fast, d * 4 + 0.4) * (this.fell.size ? footing(this, m.x, m.z, 'man') : 1);
       m.moving = d > 0.25;
       if (d > 1e-4) this.stride(m, dx / d * v * dt, dz / d * v * dt, tx, tz, dt);
       if (this.time - m.hurtAt > S.regenDelay) m.hp = Math.min(S.hp, m.hp + S.regen * dt);
@@ -344,7 +360,7 @@ export class Sim {
         if (!S.vs[e.type] || !e.sees || !this.inView(e.x, e.z)) continue;
         const r = Math.hypot(e.x - m.x, e.z - m.z); if (r < best) { best = r; target = e; }
       }
-      if (m.planting && !m.moving) { m.yaw = Math.atan2(OBJECTIVE.x - m.x, OBJECTIVE.z - m.z); m.crouch = true; return; }
+      if (m.planting && !m.moving) { m.yaw = Math.atan2(work.x - m.x, work.z - m.z); m.crouch = true; return; }
       m.target = target ? target.id : 0;
       if (target) m.yaw = Math.atan2(target.x - m.x, target.z - m.z); else if (m.moving) m.yaw = this.heading + Math.sin(this.time * (0.4 + i * 0.05) + i * 2.3) * 0.4; else if (ring) m.yaw = out; else if (waiting) m.yaw = this.heading + (i % 2 ? 0.9 : -0.9);
       m.crouch = !m.moving && this.phase !== 'board';
@@ -373,7 +389,7 @@ export class Sim {
     for (const e of this.enemies) {
       if (!isCar(e) || !e.sees || !this.inView(e.x, e.z) || !(this.time - e.spotAt >= G.wait)) continue;
       const r = Math.hypot(e.x - m.x, e.z - m.z), claimed = this.rpgs.some((p) => p.target === e);
-      if (r > G.range || r < 9 || (claimed && e.type === 'soft')) continue;
+      if (r > G.range || r < 9 || (claimed && this.T.enemies[e.type].turn)) continue;
       const v = (e.type === 'armour' ? 20 : 0) - r; if (v > best) { best = v; target = e; }
     }
     if (!target) return;
@@ -416,7 +432,7 @@ export class Sim {
     const armour = free && health > D.armourHealth && this.time > D.armourAfter * mix.armourAfter && this.time - this.lastArmour > D.armourGap && this.rng.next() < D.armourChance * mix.armourChance ? 1 : 0;
     const soft = free && !armour && this.rng.next() < D.softChance * mix.softChance ? 1 : 0; if (armour) this.lastArmour = this.time;
     const men = Math.max(armour || soft ? 2 : D.group[0], Math.min(D.group[1], Math.floor(room - armour * D.cost.armour - soft * D.cost.soft), D.maxAlive - count));
-    this.nextWave = this.rng.range(...D.gap); if (LAND.edge && !armour && !soft && this.bikers(Math.min(D.maxAlive - count, room + D.bikes.spare))) return; if (LAND.edge && !armour && !soft && this.rng.next() < D.rim.chance && this.manRim(Math.min(men, this.rng.int(...D.rim.men)))) return; this.spawnGroup(men, soft, armour);
+    this.nextWave = this.rng.range(...D.gap); if (LAND.edge && !armour && !soft && this.bikers(Math.min(D.maxAlive - count, room + D.bikes.spare))) return; if (LAND.edge && !armour && !soft && this.rng.next() < D.rim.charge.chance && rig(this, this.rng.int(...D.rim.charge.men))) return; if (LAND.edge && !armour && !soft && this.rng.next() < D.rim.chance && this.manRim(Math.min(men, this.rng.int(...D.rim.men)))) return; this.spawnGroup(men, soft, armour);
   }
   // What the last stand has in store, drawn afresh each time: which vehicles come when, when the circle closes and when they charge.
   plot(F) {
@@ -429,7 +445,7 @@ export class Sim {
     this.pain *= Math.exp(-dt / D.painFade);
     const f = (this.finale ??= this.plot(F)), t = this.time - f.from;
     const count = heads(this.enemies) + this.pending.length + this.convoy.length * 2, vehicles = this.enemies.filter(isCar).length;
-    if (t >= f.vehicles[0]?.[0]) { const kind = f.vehicles.shift()[1]; if (vehicles < F.maxVehicles) this.spawnGroup(0, kind === 'soft' ? 1 : 0, kind === 'armour' ? 1 : 0); }
+    if (t >= f.vehicles[0]?.[0] && (vehicles < F.maxVehicles || f.vehicles[0][1] === 'soft')) { const kind = f.vehicles.shift()[1]; if (vehicles < F.maxVehicles) this.spawnGroup(0, kind === 'soft' ? 1 : 0, kind === 'armour' ? 1 : 0); }
     if (t >= f.rings[0]) { f.rings.shift(); f.next = t + F.gap[1]; const g = this.rng.int(...F.ring.groups), men = Math.round(F.ring.men / g), n = Math.min(g, Math.floor((F.maxAlive - count) / men)); if (n > 1) this.surround(n, men); }
     if (t >= f.next) {
       f.next = t + this.rng.range(...F.gap);
@@ -481,7 +497,7 @@ export class Sim {
   // Roles for a group of n: always someone holding, then a flanker, then someone pushing. All flankers of a group go the same way.
   roles(n) { const side = this.rng.next() < 0.5 ? -1 : 1, set = ['base', 'flank', 'push', 'base', 'flank', 'push']; if (this.rng.next() < 0.4) set.splice(0, 3, 'push', 'flank', 'base'); const P = this.T.director.plans, r = this.rng.next(), sly = P.ambush * this.mix.ambush, plan = this.tense || !this.path ? null : r < sly ? 'ambush' : r < sly + P.stalk * this.mix.stalk ? 'stalk' : null, spot = plan === 'ambush' ? { far: this.rng.range(...P.ahead), out: this.rng.range(...P.aside) * side } : null, group = this.nextId++; return Array.from({ length: n }, (_, i) => ({ role: set[i % set.length], side, plan, spot, group })); }
   // The moments when nobody holds back.
-  get tense() { return this.phase === 'objective' || this.phase === 'hold' || this.phase === 'board'; }
+  get tense() { return this.phase === 'objective' || this.phase === 'breach' || this.phase === 'hold' || this.phase === 'board'; }
   // Holding back: where to go and how fast, or nothing while waiting.
   lurk(e, dx, dz, d, dt) {
     const P = this.T.director.plans, E = this.T.enemies.soldier; if (e.settled) return [0, 0, 0];
@@ -549,7 +565,7 @@ export class Sim {
     }
     const calm = !!e.plan, engaged = !calm && d < e.range && e.sees && this.inView(e.x, e.z, 0.9);
     if (engaged) e.sawAt = this.time;
-    let vx = dx / d, vz = dz / d, speed = E.speed * (this.time < (e.slowTo ?? 0) ? 0.5 : 1); const grid = this.grid(e.type), power = e.type === 'armour' ? 2 : 1;
+    let vx = dx / d, vz = dz / d, speed = E.speed * (this.time < (e.slowTo ?? 0) ? 0.5 : 1); const grid = this.grid(e.type), tank = e.type === 'armour' && !E.turn, power = tank ? 2 : 1;
     const foot = e.type === 'soldier', R = foot ? this.T.director.roles[e.role] : null, rush = this.finale?.rush, standoff = (rush ? this.T.finale.rushStandoff + (e.id % 5) * 4 : this.T.director.standoff + (e.id % 4) * 3) + (R ? R.standoff * (rush ? 0.4 : 1) : 0);
     // A flanker has further to go round until they are `arc` away from where their group came in. sin, cos of the bearing give the way round.
     const turned = e.arc ? Math.atan2(Math.sin(Math.atan2(-dx, -dz) - e.bearing), Math.cos(Math.atan2(-dx, -dz) - e.bearing)) * -e.strafe : 0, wide = e.arc && turned < e.arc;
@@ -563,10 +579,10 @@ export class Sim {
     else if (engaged && foot) { // hold a spot and shoot, then dash to another, working closer when there is room
       const H = R; if (this.time > (e.shiftAt ?? 0)) { e.dash = e.shiftAt !== undefined && !e.dash; e.shiftAt = this.time + this.rng.range(...(e.dash ? H.dash : H.hold)); if (e.dash && e.role === 'base' && this.rng.next() < 0.5) e.strafe *= -1; }
       if (e.dash) { const w = d < standoff + 4 ? 0 : e.role === 'push' ? 2.2 : wide ? 0.25 : 0.5; [vx, vz] = [vx * w + vz * e.strafe, vz * w - vx * e.strafe]; speed *= 0.95; } else speed = 0;
-    } else if (engaged && e.type === 'soft') { // drive past, stop and fire, drive on, keeping a fair distance
+    } else if (engaged && E.turn) { // drive past, stop and fire, drive on, keeping a fair distance
       if (this.time > (e.shiftAt ?? 0)) { e.rolling = !e.rolling; e.shiftAt = this.time + (e.rolling ? this.rng.range(3, 6) : this.rng.range(1.6, 3)); } const w = clamp((d - 62) / 25, -1, 1) * 0.8; [vx, vz] = [vz * e.strafe + vx * w, -vx * e.strafe + vz * w]; speed *= e.rolling ? 0.6 : 0;
     } else if (engaged) { [vx, vz] = [vz * e.strafe, -vx * e.strafe]; speed *= 0.12; }
-    else { const next = e.type === 'soft' ? this.lane(e, grid) : downhill(this.level, this.ways[e.type] ?? this.flow, e.x, e.z, grid); if (next) { vx = next[0] - e.x; vz = next[1] - e.z; const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l; } if (foot) { if (!rush && ((e.halt && e.role !== 'flank') || (e.role === 'base' && this.time - (e.sawAt ?? -99) < 6))) speed = 0;  const lane = Math.sin(this.time * 0.6 + e.id * 2.4) * 0.35 + ((e.id % 5) - 2) * 0.2; [vx, vz] = [vx - vz * lane, vz + vx * lane]; if (wide && d < 125) { vx += dz / d * e.strafe * 1.5; vz -= dx / d * e.strafe * 1.5; } } }
+    else { const next = E.turn ? this.lane(e, grid) : downhill(this.level, this.ways[e.type] ?? this.flow, e.x, e.z, grid); if (next) { vx = next[0] - e.x; vz = next[1] - e.z; const l = Math.hypot(vx, vz) || 1; vx /= l; vz /= l; } if (foot) { if (!rush && ((e.halt && e.role !== 'flank') || (e.role === 'base' && this.time - (e.sawAt ?? -99) < 6))) speed = 0;  const lane = Math.sin(this.time * 0.6 + e.id * 2.4) * 0.35 + ((e.id % 5) - 2) * 0.2; [vx, vz] = [vx - vz * lane, vz + vx * lane]; if (wide && d < 125) { vx += dz / d * e.strafe * 1.5; vz -= dx / d * e.strafe * 1.5; } } }
     // The push away from others who are too close, looked at every third step.
     let px = e.px ?? 0, pz = e.pz ?? 0; const look = e.px === undefined || (e.id + Math.round(this.time * 60)) % 3 === 0; if (look) px = pz = 0;
     if (look) for (const o of this.enemies) {
@@ -580,8 +596,8 @@ export class Sim {
     // Standing soldiers ignore a little crowding, but step apart when it is real.
     if (foot && !speed && Math.hypot(px, pz) > 0.7) speed = E.speed * 0.35; else if (foot && !speed) px = pz = 0; else { vx += px; vz += pz; } if (foot && speed === E.speed * 0.35 && (px || pz)) { vx = px; vz = pz; }
     if (foot && !speed) vx = vz = 0; // nobody slides while standing still
-    if (speed && this.fires.length && e.type !== 'armour') [vx, vz, speed] = this.shy(e, vx, vz, speed);
-    if (e.type === 'soft') this.steer(e, Math.atan2(vx, vz), speed, dt, grid); else {
+    if (speed && this.fires.length && !tank) [vx, vz, speed] = this.shy(e, vx, vz, speed);
+    if (E.turn) this.steer(e, Math.atan2(vx, vz), speed, dt, grid); else {
     // Everyone takes a moment to get going, to stop and to change direction.
     const v = Math.hypot(vx, vz) || 1, grip = Math.min(1, dt * (foot ? 9 : 2.5)); e.vx = (e.vx ?? 0) + (vx / v * speed - (e.vx ?? 0)) * grip; e.vz = (e.vz ?? 0) + (vz / v * speed - (e.vz ?? 0)) * grip;
     const sx = e.vx * dt, sz = e.vz * dt, L = this.level;
@@ -598,11 +614,11 @@ export class Sim {
   shootAt(e, E, R) {
     const targets = this.squad.filter((s) => s.alive && !s.aboard);
     if (!targets.length) return;
-    e.cool = E.interval * (R?.pace ?? 1) * this.rng.range(0.8, 1.2);
-    const t = targets[Math.floor(this.rng.next() * targets.length)];
+    e.cool = E.interval * (R?.pace ?? 1) * this.rng.range(0.8, 1.2); let t = E.burst && targets.find((s) => s.id === e.at); t ||= targets[Math.floor(this.rng.next() * targets.length)];
+    if (E.burst) { e.at = t.id; e.left = (e.left || this.rng.int(...E.burst)) - 1; if (!e.left) { e.at = null; e.cool = this.rng.range(...E.pause); } } // a whole burst goes to one of them
     const hit = this.rng.next() < E.accuracy * this.shelter(t, e);
     const to = { x: t.x + (hit ? 0 : this.rng.range(-3, 3)), y: heightAt(t.x, t.z) + 1.4, z: t.z + (hit ? 0 : this.rng.range(-3, 3)) };
-    this.emit('tracer', { from: { x: e.x, y: heightAt(e.x, e.z) + E.height * 1.4, z: e.z }, to, side: e.type, id: e.id });
+    this.emit('tracer', { from: { x: e.x, y: heightAt(e.x, e.z) + E.height * 1.4, z: e.z }, to, side: e.type, id: e.id, ...(E.burst && { gun: 'hmg' }) });
     if (!hit) return;
     if (E.splash) {
       this.emit('impact', { x: to.x, y: to.y - 1.4, z: to.z, weapon: 'shell' });
@@ -616,7 +632,7 @@ export class Sim {
   }
   // Cars turn only while rolling, slow down for corners, and back up when there is no room.
   steer(e, want, speed, dt, grid) {
-    const E = this.T.enemies.soft, L = this.level; e.hull ??= want; e.v ??= speed * 0.7; const err = wrap(want - e.hull), now = this.time;
+    const E = this.T.enemies[e.type], L = this.level; e.hull ??= want; e.v ??= speed * 0.7; const err = wrap(want - e.hull), now = this.time;
     if (now < (e.slip ?? 0)) { // wedged in for good: ease along the street until there is room again
       const sx = Math.sin(want) * 3 * dt, sz = Math.cos(want) * 3 * dt; e.hull += clamp(err, -1.2 * dt, 1.2 * dt); e.v = 2; if (!isBlocked(L, e.x + sx, e.z + sz, grid)) { e.x += sx; e.z += sz; } else if (!isBlocked(L, e.x + sx, e.z, grid)) e.x += sx; else if (!isBlocked(L, e.x, e.z + sz, grid)) e.z += sz; return;
     }
@@ -656,7 +672,8 @@ export class Sim {
   movePrisoners(dt) {
     const S = this.T.squad; this.freed.forEach((p, i) => {
       if (p.aboard) { p.x = this.transport.x; p.z = this.transport.z; return; } if (!p.alive || this.time < p.waitUntil) return; p.hidden = false;
-      let tx, tz; if (this.phase === 'board') [tx, tz] = this.hatch(i); else if (this.phase === 'hold') { const a = 0.6 + i * 1.6; tx = this.center.x + Math.sin(a) * 1.9; tz = this.center.z + Math.cos(a) * 1.9; } else [tx, tz] = this.along(-2.6 - i * 1.9, i % 2 ? 1.2 : -1.1);
+      let tx, tz; if (this.phase === 'board') [tx, tz] = this.hatch(i); else if (this.phase === 'hold' || this.stage === 'plant' || this.stage === 'clear') { const a = 0.6 + i * 1.6; tx = this.center.x + Math.sin(a) * 1.9; tz = this.center.z + Math.cos(a) * 1.9; } else [tx, tz] = this.along(-2.6 - i * 1.9, i % 2 ? 1.2 : -1.1);
+      if (this.level.breach && this.phase !== 'board') { if (this.time > (p.wayAt ?? 0)) { p.wayAt = this.time + 0.2; p.via = Math.hypot(tx - p.x, tz - p.z) < 2 || this.clear(p.x, p.z, tx, tz) ? null : this.thread(p, tx, tz); } if (p.via) [tx, tz] = p.via; }
       const dx = tx - p.x, dz = tz - p.z, d = Math.hypot(dx, dz); if (this.phase === 'board' && d < 1.4) { p.aboard = true; return; }
       if (!p.moving && d < 2.2 && this.phase !== 'board') { p.crouch = true; return; } // small shifts are not worth getting up for
       p.moving = d > 0.4; p.crouch = !p.moving; if (!p.moving) return;
@@ -696,7 +713,15 @@ export class Sim {
       const a = this.rng.range(0, Math.PI * 2), r = this.rng.range(near, far), x = c[0] + Math.sin(a) * r, z = c[1] + Math.cos(a) * r, e = L.edge(x, z); if (e < 20.5 || e > 27 || !this.inView(x, z, 0.9) || !this.overlooks(x, z, ...c)) continue;
       const open = (x1, z1) => { const n = Math.ceil(Math.hypot(x1 - x, z1 - z) / 6); for (let k = 1; k <= n; k++) if (L.edge(x + (x1 - x) * k / n, z + (z1 - z) * k / n) < 19) return false; return true; };
       if (from) { if (open(from.x, from.z)) return { x, z }; continue; }
-      for (let k = 0; k < 7; k++) { const b = a + this.rng.range(-1.1, 1.1), s = Math.sin(b), q = Math.cos(b), go = Math.min((this.half.x + 8 - Math.sign(s) * (x - this.center.x)) / Math.max(1e-6, Math.abs(s)), (this.half.z + 8 - Math.sign(q) * (z - this.center.z)) / Math.max(1e-6, Math.abs(q))), x1 = x + s * go, z1 = z + q * go; if (cellOf(x1, z1) >= 0 && open(x1, z1)) return { x, z, x1, z1 }; }
+      const o = this.over(x, z, a); if (o) return o;
+    }
+    return null;
+  }
+  // The straight way over the plateau from outside the play area to a place on the rim, more or less from the direction a.
+  over(x, z, a) {
+    for (let k = 0; k < 7; k++) {
+      const b = a + this.rng.range(-1.1, 1.1), s = Math.sin(b), q = Math.cos(b), go = Math.min((this.half.x + 8 - Math.sign(s) * (x - this.center.x)) / Math.max(1e-6, Math.abs(s)), (this.half.z + 8 - Math.sign(q) * (z - this.center.z)) / Math.max(1e-6, Math.abs(q))), x1 = x + s * go, z1 = z + q * go, n = Math.ceil(go / 6);
+      let ok = cellOf(x1, z1) >= 0; for (let i = 1; i <= n && ok; i++) ok = LAND.edge(x + (x1 - x) * i / n, z + (z1 - z) * i / n) >= 19; if (ok) return { x, z, x1, z1 };
     }
     return null;
   }
@@ -716,7 +741,7 @@ export class Sim {
     const dx = e.rim[0] - e.x, dz = e.rim[1] - e.z, d = Math.hypot(dx, dz), cx = this.center.x - e.x, cz = this.center.z - e.z, away = Math.hypot(cx, cz), ducks = this.time < e.panic; e.engaged = e.fleeing = false; e.cool -= dt;
     if (d > 0.7) { const v = E.speed * 0.9 * dt, want = Math.atan2(dx, dz); e.x += dx / d * Math.min(v, d); e.z += dz / d * Math.min(v, d); e.moving = true; e.crouch = false; e.yaw += wrap(want - e.yaw) * Math.min(1, dt * 5); if (e.leaving && !this.inView(e.x, e.z, 1.04)) e.gone = true; return; }
     e.moving = false; e.crouch = true; e.yaw += wrap(Math.atan2(cx, cz) - e.yaw) * Math.min(1, dt * 5); if (e.leaving) { e.gone = true; return; }
-    const sees = e.sees && away < E.range * 1.1; e.blind = sees ? 0 : e.blind + dt;
+    if (e.planting) { e.blind = 0; return; } const sees = e.sees && away < E.range * 1.1; e.blind = sees || e.sap !== undefined ? 0 : e.blind + dt;
     if (e.blind > 5) { const o = this.lookout(e); e.blind = 0; if (o) e.rim = [o.x, o.z]; else { const a = Math.atan2(-cx, -cz); e.rim = [e.x + Math.sin(a) * 200, e.z + Math.cos(a) * 200]; e.leaving = true; } return; }
     e.engaged = sees && !ducks && this.inView(e.x, e.z, 0.97); if (e.engaged && e.cool <= 0) this.shootAt(e, E, null);
   }

@@ -396,25 +396,27 @@ function hudFor(play) { twice(false); wbtn.hidden = $('fire').hidden = $('zoom')
 const shown = new WeakMap(), css = (el, k, v) => { let was = shown.get(el); if (!was) shown.set(el, was = {}); if (was[k] !== v) { was[k] = v; el.style.setProperty(k, v); } }; // only touch the page when something changed
 const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Reach the enemy radar', null], objective: ['Taking the radar\'s processor', 'Hold them off'], move2: ['Get the part out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
 const RESCUE = { move1: ['Reach the prisoners', null], objective: ['Opening the cells', 'Hold them off'], move2: ['Bring the prisoners out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad and prisoners boarding', 'Keep them covered'] };
+// The canyon closes on the way out. What the squad is doing about it, step by step.
+const BREACH = { fall: ['The canyon wall is coming down', 'Cover the squad'], close: ['The way out is blocked', 'Moving up to the compound'], plant: ['Setting a charge on the wall', 'Hold them off'], clear: ['Charge is set', 'Stand clear of the wall'] };
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 // On the way in the squad leader says why they are here, what they are after and how it will go. Each line: when it is said, how long it stays, what it says.
 const briefing = () => sim.level.rescue
   ? [[0.8, 4.6, 'Four of our people are held in this canyon, in a walled yard past the village'], [5.5, 3.2, 'We fight our way up the riverbed and get them out of the cells'], [8.8, 5.6, 'Then further up the canyon to the helicopter. Watch the rims for shooters']]
   : sim.level.missionKey === 'heloIn'
-  ? [[0.8, 6.1, 'New enemy radar in the village. It sees every aircraft we send'], [7, 4.2, 'We take its processor, so we can learn how to blind it'], [11.3, 7.6, 'Hill, walled yard, take the part, blow the radar. Then south to the boat']]
-  : [[0.8, 6.1, 'New enemy radar in the village. It sees every aircraft we send'], [7, 4.2, 'We take its processor, so we can learn how to blind it'], [11.3, 7.4, 'Beach, walled yard, take the part, blow the radar. Then north to the helicopter']];
+  ? [[0.8, 6.1, 'New enemy radar in the village. It sees every aircraft we send'], [7, 4.2, 'We take its processor, so we can learn how to blind it'], [11.3, 7.6, `Hill, walled yard, take the part, blow the radar. Then the boat, south-${sim.level.sides[1]}`]]
+  : [[0.8, 6.1, 'New enemy radar in the village. It sees every aircraft we send'], [7, 4.2, 'We take its processor, so we can learn how to blind it'], [11.3, 7.4, `Beach, walled yard, take the part, blow the radar. Then the helicopter, north-${sim.level.sides[1]}`]];
 function brief() {
   if (g.spoke !== sim && sim.phaseTime > 0.8 && sim.phaseTime < 3 && (sim.level.rescue ? audio.bark('rescue-why', 6, ['rescue-what', 'rescue-plan']) : audio.bark('brief-why', 6, ['brief-what', sim.level.missionKey === 'heloIn' ? 'brief-helo' : 'brief-boat']))) g.spoke = sim;
   while (g.brief?.length && sim.phaseTime > g.brief[0][0]) { const [at, long, line] = g.brief.shift(); if (sim.phaseTime < at + long) say(line, at + long - sim.phaseTime); }
 }
 function hud() {
-  const saving = sim.level.rescue, [a, b] = (saving && RESCUE[sim.phase]) || TASK[sim.phase]; text('task', a); if (sim.phase === 'insert') brief();
+  const saving = sim.level.rescue, [a, b] = BREACH[sim.phase === 'breach' ? sim.stage ?? 'fall' : ''] ?? (saving && RESCUE[sim.phase]) ?? TASK[sim.phase] ?? ['', '']; text('task', a); if (sim.phase === 'insert') brief();
   if (g.said !== sim.phase) { g.said = sim.phase; const line = { move1: 'landed', objective: saving ? 'cells' : 'objective', hold: 'pickup', leave: 'aboard' }[sim.phase]; if (line) audio.bark(line, 5); g.chatAt = g.time + 18; }
   if (g.time > (g.chatAt ?? 0)) { g.chatAt = g.time + 16 + Math.random() * 14; if (sim.phase === 'move1' || sim.phase === 'move2') audio.bark('spread'); }
   if (g.outAt && g.time > g.outAt) { g.outAt = 0; audio.bark('norpg', 4); say('Squad is out of rockets. Vehicles are yours', 3, true); }
   text('detail', b ?? `${Math.round(Math.hypot(sim.goal[0] - sim.center.x, sim.goal[1] - sim.center.z))} m to go${sim.contact ? ', slowed by contact' : ''}`);
   if (sim.phase === 'hold' && g.barks?.length && sim.phaseTime > g.barks[0][0]) { const [, line] = g.barks.shift(); audio.bark(line, 4); if (line === 'inbound') say('Pickup inbound. Hold the line!', 3); }
-  const M = TUNING.mission, p = sim.phase === 'objective' ? sim.progress : sim.phase === 'hold' ? sim.phaseTime / M.hold : 0;
+  const M = TUNING.mission, p = sim.phase === 'objective' || sim.stage === 'plant' ? sim.progress : sim.phase === 'hold' ? sim.phaseTime / M.hold : 0;
   if ($('bar').hidden !== !p) $('bar').hidden = !p; css($('bar').firstElementChild, 'transform', `scaleX(${p.toFixed(3)})`);
   sim.squad.forEach((m, i) => { const el = $('pips').children[i]; css(el, '--hp', `${Math.round(Math.max(0, m.hp))}%`); el.classList.toggle('out', !m.alive); });
   for (const k of WKEYS) { const w = sim.weapons[k], W = arms()[k], ready = W.heatPerShot ? 1 - w.heat : W.series ? (w.ammo + (w.reload > 0 ? 1 - w.reload / W.reload : 0)) / W.mag : w.reload > 0 ? 1 - w.reload / W.reload : w.ammo / W.mag; const wait = w.locked || (W.series ? !w.ammo : w.reload > 0); wbtn.querySelector('span').children[WKEYS.indexOf(k)].classList.toggle('off', wait); if (k === g.weapon) { css(wbtn.querySelector('u'), 'transform', `scaleX(${ready.toFixed(2)})`); wbtn.classList.toggle('wait', wait); if (W.charge) text('f-note', w.loaded ? `${w.loaded} loaded` : w.ammo ? 'Hold to load' : 'Reloading'); } }
@@ -453,7 +455,7 @@ function events() {
     if (e.type === 'contact' && e.kind === 'bike') {
       const i = point(e.x - sim.center.x, e.z - sim.center.z), [key, name] = POINTS[i]; dial.call(i, g.time); audio.bark(e.rim ? 'bikes-rim' : 'bikes', 3, 'from-' + key); say(`${e.n > 1 ? 'Motorbikes' : 'Motorbike'} ${e.rim ? 'on the rim, to' : 'from'} the ${name}`, 4);
     } else if (e.type === 'contact' && e.kind !== 'soldier') { // only vehicles are called out with a direction; soldiers still have to be spotted
-      const i = point(e.x - sim.center.x, e.z - sim.center.z), [key, name] = POINTS[i]; dial.call(i, g.time); audio.bark(e.kind === 'armour' ? 'armour' : 'vehicle', 3, 'from-' + key); say(`${e.kind === 'armour' ? 'Armour' : 'Vehicle'} from the ${name}`, 4);
+      const i = point(e.x - sim.center.x, e.z - sim.center.z), [key, name] = POINTS[i]; const light = sim.T.enemies.armour.turn; dial.call(i, g.time); audio.bark(e.kind === 'armour' ? light ? 'guntruck' : 'armour' : 'vehicle', 3, 'from-' + key); say(`${e.kind === 'armour' ? light ? 'Armoured 4x4' : 'Armour' : 'Vehicle'} from the ${name}`, 4);
     }
     if (e.type === 'fire') { sight.jolt(arms()[e.weapon].kick); if (e.weapon !== 'cannon') buzz(e.weapon === 'rockets' ? 22 : 60); else if (g.time > (g.buzzAt ?? 0)) { buzz(12); g.buzzAt = g.time + 0.12; } }
     if (e.type === 'loaded') buzz(10);
@@ -461,11 +463,19 @@ function events() {
     if (e.type === 'impact' && (e.weapon === 'rockets' || e.weapon === 'atgm') && own) { sight.jolt(e.weapon === 'atgm' ? 9 : arms().rockets.kick - 0.5); if (e.weapon === 'atgm') buzz(120); }
     if (e.type === 'broke' && e.weapon) { audio.bark(e.crew ? 'broke' : 'hit', 2); say(g.hinted ? 'Vehicle knocked out' : 'Vehicle knocked out. Keep firing to blow it up', g.hinted ? 1.8 : 3); g.hinted = true; }
     if (e.type === 'kill' && e.weapon && e.kind === 'bike') { if (!e.hulk) { audio.bark('hit', 2); say('Motorbike down', 1.8); } }
-    else if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') { audio.bark('hit', 2); say(e.kind === 'armour' ? 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8); }
+    else if (e.type === 'kill' && e.weapon && e.kind !== 'soldier') { audio.bark('hit', 2); say(e.kind === 'armour' ? sim.T.enemies.armour.turn ? 'Armoured 4x4 destroyed' : 'Good hit, armour is burning' : 'Vehicle destroyed', 1.8); }
     if (e.type === 'lob' && e.kind === 'smoke') { audio.bark('smoke', 3); say('Squad is popping smoke', 2.4); }
     if (e.type === 'lob' && e.kind === 'grenade') audio.bark('frag', 2);
     if (e.type === 'down') { const held = sim.freed.some((p) => p.id === e.id); audio.bark(held ? 'lost-one' : 'down', held ? 5 : 4); say(held ? 'We lost one of the prisoners' : 'Man down, man down', 3, true); buzz([80, 60, 80]); }
     if (e.type === 'contact' && e.rim && e.kind === 'soldier' && g.time > (g.rimAt ?? 0)) { g.rimAt = g.time + 25; audio.bark('rim', 3); say('Shooters on the rim, up high', 3); }
+    // Charges on the rim: a call with a direction, and time to stop it.
+    if (e.type === 'rig') { const i = point(e.x - sim.center.x, e.z - sim.center.z), [key, name] = POINTS[i]; dial.call(i, g.time); audio.bark('rigging', 4, 'from-' + key); say(`They are mining the cliff to the ${name}. Take them out!`, 5, true); }
+    if (e.type === 'stopped') { audio.bark('hit', 2); say('Cliff charge stopped', 2.4); }
+    if (e.type === 'lit') { audio.bark('cliff', 5); say('The charge is lit. Rocks coming down!', 3.2, true); }
+    if (e.type === 'fall') { if (e.big) { audio.bark('cliff', 6); say('They are blowing the cliff. Get back!', 4, true); } else { audio.bark('rockslide', 4); say('Rocks on the path. The squad will be slow getting over', 4, true); } sight.jolt(e.big ? 11 : 5); buzz(e.big ? [120, 60, 300] : [60, 40, 120]); }
+    if (e.type === 'blocked') { audio.bark('blocked', 6); say('The way out is blocked. We will blow our way through that compound', 5); }
+    if (e.type === 'set') { audio.bark('charge-set', 6); say('Charge is set. Stand clear!', 2.6); }
+    if (e.type === 'breach') { audio.bark('through', 6); say('We are through. Move, move!', 3); sight.jolt(8); buzz(200); }
     if (e.type === 'friendly' && own) { audio.bark('check', 3) ; say('Check fire! That is us', 2, true); }
     if (e.type === 'ricochet' && own) say('Rounds bouncing off armour', 1.4, true);
     if (e.type === 'overheat') say('Gun overheated', 1.6, true);

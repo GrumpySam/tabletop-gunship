@@ -3,7 +3,7 @@
 // makeLevel() switches to the one its mission needs, and everything exported from here with `let` then belongs to that land.
 import { makeRng } from './rng.js';
 import { plant } from './crops.js';
-import { noise, curve, smooth, nearSeg } from './shapes.js';
+import { noise, curve, smooth, nearSeg, measure, along } from './shapes.js';
 import { CANYON } from './canyon.js';
 export { noise };
 
@@ -61,17 +61,26 @@ export const TRANSPORTS = {
   boat: { cruise: 0, landed: 0, sea: true },
   helicopter: { cruise: 34, landed: 0, sea: false },
 };
+// The village has two places on the beach for the boat and two on the hill for the helicopter. Which ones a mission uses is dealt anew every time.
+const back = (r) => [...r].reverse(), yard = (north) => PATH.yard.filter(([, z]) => north ? z < 0 : z > 0);
+const LANDINGS = {
+  boat: { west: { x: -44, in: [-195, 316], out: [-160, 268], lane: PATH.beachWest }, east: { x: 44, in: [195, 316], out: [160, 268], lane: back(PATH.beachEast) } }, // lane: from the landing place inland
+  helicopter: { west: { x: -44, in: [-224, -333], out: [-170, -270], lane: back(PATH.hillWest) }, east: { x: 44, in: [224, -333], out: [170, -270], lane: back(PATH.hillEast) } },
+};
+export const SIDES = ['west', 'east'], SPOTS = Object.fromEntries(Object.entries(LANDINGS).map(([k, l]) => [k, SIDES.map((s) => [l[s].x, k === 'boat' ? 158 : -156])]));
+function village(first, last, inOn, outOn) {
+  const A = LANDINGS[first][inOn], B = LANDINGS[last][outOn], up = first === 'boat', gate = up ? ['south', 'ridge'] : ['ridge', 'south'], sea = last === 'boat';
+  return {
+    sides: [inOn, outOn], spare: SPOTS.helicopter, insert: { kind: first, from: A.in, to: [A.x, up ? 156 : -156] },
+    route1: [...A.lane, ...street(gate[0], Math.sign(A.x) * 29, 0), ...(up ? yard(false) : back(yard(true))), [0, 0]],
+    route2: [[0, 0], ...(up ? yard(true) : back(yard(false))), ...street(gate[1], 0, Math.sign(B.x) * 29), ...back(B.lane).slice(0, -1), [B.x, sea ? 144 : -140]],
+    exfil: { kind: last, from: B.out, to: [B.x, sea ? 159 : -156] },
+  };
+}
+const dealt = (first, last) => ({ ...village(first, last, 'west', 'east'), deal: (rng) => { const i = Math.floor(rng.next() * 4); return village(first, last, SIDES[i & 1], SIDES[i >> 1]); } });
 export const MISSIONS = {
-  boatIn: {
-    insert: { kind: 'boat', from: [-195, 316], to: [-44, 156] },
-    route1: [...PATH.beachWest, ...street('south', -30, 0), ...PATH.yard.filter(([, z]) => z > 0), [0, 0]], route2: [[0, 0], ...PATH.yard.filter(([, z]) => z < 0), ...street('ridge', 0, 28), ...PATH.hillEast.slice(0, -1), [44, -140]],
-    exfil: { kind: 'helicopter', from: [170, -270], to: [44, -156] },
-  },
-  heloIn: {
-    insert: { kind: 'helicopter', from: [-224, -333], to: [-44, -156] },
-    route1: [...[...PATH.hillWest].reverse(), ...street('ridge', -28, 0), ...PATH.yard.filter(([, z]) => z < 0).reverse(), [0, 0]], route2: [[0, 0], ...PATH.yard.filter(([, z]) => z > 0).reverse(), ...street('south', 0, 30), ...PATH.beachEast.slice(0, -1), [44, 144]],
-    exfil: { kind: 'boat', from: [160, 268], to: [44, 159] },
-  },
+  boatIn: dealt('boat', 'helicopter'),
+  heloIn: dealt('helicopter', 'boat'),
   canyon: CANYON.mission,
 };
 // Distance to the nearest road, up to 40 m, on a 2 m grid.
@@ -149,8 +158,8 @@ class Register {
 const HIGH = new Set(['house1', 'house2', 'house3', 'barn', 'block', 'church', 'tree', 'tree2', 'poplar', 'pine', 'watertower', 'guard', 'adobe1', 'adobe2', 'adobe3', 'mosque', 'cells', 'palm', 'acacia']);
 
 export function makeLevel(missionKey, seed) {
-  const m = MISSIONS[missionKey]; useLand(m.land ?? 'village'); const rng = makeRng(seed * 7919 + 17), buildings = [], props = [], gardens = [], strips = [], drives = [], wires = [], solid = [];
-  const zones = [m.insert, m.exfil].filter((t) => !TRANSPORTS[t.kind].sea).map((t) => t.to), route = [...m.route1, ...m.route2], land = new Register();
+  const m = MISSIONS[missionKey].deal?.(makeRng(seed * 131 + 7)) ?? MISSIONS[missionKey]; useLand(m.land ?? 'village'); LAND.fresh?.(); const rng = makeRng(seed * 7919 + 17), buildings = [], props = [], gardens = [], strips = [], drives = [], wires = [], solid = [];
+  const zones = [...[m.insert, m.exfil].filter((t) => !TRANSPORTS[t.kind].sea).map((t) => t.to), ...(m.spare ?? [])], route = [...m.route1, ...m.route2], land = new Register();
   const nearRoute = (x, z, r) => route.some((p) => Math.hypot(p[0] - x, p[1] - z) < r);
   const clearOf = (x, z, r) => LAND.free(x, z, r) && !zones.some(([a, b]) => Math.hypot(x - a, z - b) < 24 + r);
   const yard = land.add(box(0, 0, 0, COMPOUND + 8, COMPOUND + 8)); // the walled site and its sandbags
@@ -169,10 +178,6 @@ export function makeLevel(missionKey, seed) {
   };
   // Where the squad waits for its pickup: the broken walls of an old farm, laid out in an arc round the spot.
   { const [hx, hz] = m.route2[m.route2.length - 1], [lx, lz] = m.exfil.to; for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2 + 0.2, x = hx + Math.sin(a) * 8.6, z = hz + Math.cos(a) * 8.6, p = { kind: i % 4 === 1 ? 'sandbags' : LAND.lay ? 'lowwall' : 'brick', x, z, k: 1, yaw: i % 4 === 1 ? a : a + Math.PI / 2 }, b = footprint(p); if (Math.hypot(x - lx, z - lz) < 11.5 || (LAND.lay ? !LAND.free(x, z, 1) : z > coastAt(x) - 5) || samples(b, 1).some(([px, pz]) => roadDist(px, pz) < 4.4) || !land.free(b, 0.2)) continue; land.add(b); props.push(p); } }
-  // A line of points with the distance to each of them, to walk along.
-  const measure = (r) => { const at = [0]; for (let i = 1; i < r.length; i++) at.push(at[i - 1] + Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1])); return { r, at, len: at[at.length - 1] }; };
-  // The point a given distance along a lane, and the direction of travel there.
-  const along = ({ r, at }, t) => { let i = 1; while (i < r.length - 1 && at[i] < t) i++; const l = at[i] - at[i - 1] || 1, f = (t - at[i - 1]) / l, ux = (r[i][0] - r[i - 1][0]) / l, uz = (r[i][1] - r[i - 1][1]) / l; return [r[i - 1][0] + ux * l * f, r[i - 1][1] + uz * l * f, ux, uz]; };
   // Fence panels are cut to fit a line exactly. trim keeps meeting fences from running into each other.
   const fence = (ax, az, bx, bz, { trim = 0.3, gaps = 0, kind = 'fence' } = {}) => {
     const l = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / l, uz = (bz - az) / l, run = l - trim * 2, n = Math.max(1, Math.round(run / 4.42)); if (run < 1.6) return;
@@ -296,12 +301,21 @@ export function makeLevel(missionKey, seed) {
     const r = Math.hypot(b.hw, b.hd) + 3, i0 = Math.max(0, Math.floor((b.x - r - x0) / cell)), i1 = Math.min(w - 1, Math.floor((b.x + r - x0) / cell)), j0 = Math.max(0, Math.floor((b.z - r - z0) / cell)), j1 = Math.min(h - 1, Math.floor((b.z + r - z0) / cell));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const [u, v] = toLocal(b, x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell), du = Math.abs(u), dv = Math.abs(v); if (du < b.hw + 2 && dv < b.hd + 2) block[j * w + i] = 1; if (du < b.hw && dv < b.hd) tall[j * w + i] = 1; }
   }
+  // In the canyon the squad's way squeezes past houses. It stays open right up to their walls.
+  if (LAND.breach) for (const way of [m.route1, m.route2, LAND.breach.path]) for (let k = 1; k < way.length; k++) for (let i = 0; i < 8; i++) { const c = cellOf(way[k - 1][0] + (way[k][0] - way[k - 1][0]) * i / 8, way[k - 1][1] + (way[k][1] - way[k - 1][1]) * i / 8); if (c >= 0 && !tall[c] && !walls[c]) block[c] = 0; }
   // Cars also go round anything firmer than a fence. Armour only goes round buildings, big trees and the like.
   const car = block.slice(), tank = block.slice(); for (let c = 0; c < w * h; c++) if (walls[c] && !LAND.shut(...cellCentre(c))) tank[c] = 0;
   for (const p of props) { const need = strength(p), c = need > 1 && p.kind !== 'wall' && p.kind !== 'mudwall' && roadDist(p.x, p.z) > 4.6 ? cellOf(p.x, p.z) : -1; if (c >= 0) { car[c] = 1; if (need > 2) tank[c] = 1; } }
   for (const [x, z] of [...wood, ...solid]) { const c = cellOf(x, z); if (c >= 0) block[c] = 1; } // nobody drives through the trees
-  const { plots, rows, high, cell: cropCell } = plant({ map: MAP, fields: FIELDS, strips, bales: props.filter((p) => p.kind === 'bale'), things: [...props.map(footprint), ...buildings], blocked: (x, z) => roadDist(x, z) < ROAD / 2 + 1.6 || LAND.bare(x, z) || [m.insert, m.exfil].some((t) => Math.hypot(x - t.to[0], z - t.to[1]) < 14) });
-  return { ...m, missionKey, land: LAND.name, holes: LAND.holes ?? [], edge: LAND.edge ?? null, props, buildings, gardens, strips, drives, wires, block, car, tank, tall, plots, rows, crops: high, cropCell };
+  // High walls: nobody goes through them or sees through them. The gates are wherever the squad's own way leads.
+  const rough = new Uint8Array(w * h), breach = LAND.breach ? { ...LAND.breach, panels: props.filter((p) => p.weak), open: [] } : null;
+  { const mine = new Set(); for (const p of props) if (p.high) { const b = footprint(p), n = Math.ceil(b.hd * 2 / 0.7); for (let i = 0; i <= n; i++) { const c = cellOf(...toWorld(b, 0, b.hd * (i / n * 2 - 1))); if (c >= 0 && !block[c]) mine.add(c); } }
+    const gates = new Set(); for (const [way, shut] of [[m.route1], [breach?.path ?? [], breach?.charge]]) for (let k = 1; k < way.length; k++) { const [ax, az] = way[k - 1], [bx, bz] = way[k], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5); for (let i = 0; i < n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n, later = shut && Math.hypot(x - shut[0], z - shut[1]) < 7; for (const [i2, j2] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = cellOf(x + i2 * cell, z + j2 * cell), [cx, cz] = cellCentre(c); if (!later && mine.has(c) && (!i2 && !j2 || Math.hypot(cx - x, cz - z) < 3)) gates.add(c); } } }
+    if (breach) for (const c of mine) { const [x, z] = cellCentre(c); if (!gates.has(c) && Math.hypot(x - breach.wall[0], z - breach.wall[1]) < 5) breach.open.push(c); }
+    for (const c of mine) if (!gates.has(c)) block[c] = car[c] = tank[c] = tall[c] = 1; }
+  for (const p of props) if (p.bar) { const b = footprint(p); for (const u of [-0.8, 0, 0.8]) for (const v of [-0.8, 0, 0.8]) { const c = cellOf(...toWorld(b, u * b.hw, v * b.hd)); if (c >= 0) car[c] = 1; } } // barricades: cars weave between them, people climb over
+  const { plots, rows, high, cell: cropCell } = plant({ map: MAP, fields: FIELDS, strips, bales: props.filter((p) => p.kind === 'bale'), things: [...props.map(footprint), ...buildings], blocked: (x, z) => roadDist(x, z) < ROAD / 2 + 1.6 || LAND.bare(x, z) || [m.insert.to, m.exfil.to, ...(m.spare ? [...SPOTS.boat, ...SPOTS.helicopter] : [])].some(([a, b]) => Math.hypot(x - a, z - b) < 14) });
+  return { ...m, missionKey, land: LAND.name, holes: LAND.holes ?? [], edge: LAND.edge ?? null, falls: LAND.falls ?? [], breach, rough, props, buildings, gardens, strips, drives, wires, block, car, tank, tall, plots, rows, crops: high, cropCell };
 }
 export const cellOf = (x, z) => {
   const i = Math.floor((x - MAP.x0) / MAP.cell), j = Math.floor((z - MAP.z0) / MAP.cell);

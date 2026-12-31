@@ -35,35 +35,37 @@ export const TUNING = {
     // follow: how much of its speed rounds aimed at it make up for by themselves.
     bike:    { hp: 30,  turn: 4.2, speed: 15.5, pull: 9, brake: 15, range: 80, damage: 5, interval: 0.5, accuracy: 0.12, radius: 1, height: 1.7, splash: 0, spill: 0.4, follow: 0.7 },
     armour:  { hp: 600, speed: 6,   range: 105, damage: 34,  interval: 3.4,  accuracy: 0.55, radius: 2.5, height: 2.6, splash: 3 },
+    // The canyon has no tanks. An armoured 4x4 with a heavy machine gun takes their place there: see lighter() below. burst: rounds. pause: seconds between bursts.
+    light:   { hp: 200, turn: 8.2, speed: 8.5, range: 98, damage: 11, interval: 0.15, burst: [6, 10], pause: [1.3, 2.2], accuracy: 0.36, radius: 2.1, height: 2.5, splash: 0 },
   },
   // The standard weapon of each slot: cannon is the gun, rockets the rocket, atgm the missile. What the others change is in `arms` below.
-  // vs: how much of the damage counts. light is for a light armoured vehicle that is not in the game yet, taken to have 240 health.
+  // vs: how much of the damage counts. light is for the armoured 4x4 in the canyon.
   // bullets: no blast, so a car breaks down before it blows up. kick: how hard it shakes the view.
   weapons: {
     // Hold to fire. Overheats.
     cannon:  { id: 'g20', label: 'Drumfire', bullets: true, kick: 0.9, interval: 0.05, damage: 17, splash: 0.7, spread: 0.8, assist: 0.35, speed: 880, realSpeed: 880,
-               heatPerShot: 0.015, cool: 0.24, unlock: 0.25, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, bike: 0.6, soft: 0.2, light: 0, armour: 0 },
+               heatPerShot: 0.015, cool: 0.24, unlock: 0.25, homing: { radius: 2.2, rate: 4 }, vs: { soldier: 1, bike: 0.6, soft: 0.2, light: 0.1, armour: 0 },
                // Rounds glance off open ground at a shallow angle: never above `from` degrees, up to `chance` of them at `to` and below.
                ricochet: { from: 50, to: 25, chance: 0.8, speed: [90, 180] } },
     // homing: rounds drift towards an enemy within `radius` metres of where they were aimed, at `rate` metres a second.
     // One rocket, then a reload.
     rockets: { id: 'r70', label: 'Brawler', kick: 4, interval: 0.13, damage: 62, splash: 7.5, spread: 3, speed: 420, realSpeed: 700,
-               mag: 1, reload: 1.25, motor: 0.8, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, bike: 1, soft: 1, light: 0.65, armour: 0.2 } },
+               mag: 1, reload: 1.25, motor: 0.8, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, bike: 1, soft: 1, light: 1.1, armour: 0.2 } },
     // Fire and forget: it flies to where the crosshair was. One per press.
     atgm:    { id: 'm114', label: 'Huntsman', kick: 7, interval: 0.5, damage: 800, splash: 7, spread: 0, speed: 340, realSpeed: 445,
                mag: 1, reload: 5.5, motor: 0.6, single: true, homing: { radius: 9, rate: 12, vehiclesFirst: true }, vs: { soldier: 1, bike: 1, soft: 1, light: 1, armour: 1 } },
   },
   arms: {
     // As fast as the 20 mm and one hit for a soldier, but it overheats in half the time. A fifth more heat a shot is enough for that, because it cools all along.
-    g25: { damage: 30, heatPerShot: 0.018, kick: 1.1, vs: { soldier: 1, bike: 0.6, soft: 0.2, light: 0.05, armour: 0 } },
+    g25: { damage: 30, heatPerShot: 0.018, kick: 1.1, vs: { soldier: 1, bike: 0.6, soft: 0.2, light: 0.1, armour: 0 } },
     // Half as fast, with a wider hit.
     g30: { damage: 55, interval: 0.1, heatPerShot: 0.0385, splash: 1.4, speed: 800, realSpeed: 800, kick: 2.2, vs: { soldier: 1, bike: 0.6, soft: 0.2, light: 0.25, armour: 0 } },
     // fire: burns where it lands. damage: a second, for whoever is in it.
-    r70f: { damage: 50, splash: 6.5, reload: 1.6, kick: 3.5, vs: { soldier: 1, bike: 1, soft: 1, light: 0, armour: 0 }, fire: { radius: 6.5, life: 7, damage: { soldier: 16, soft: 14 }, dare: [2, 4] } }, // dare: seconds a driver waits in front of it
+    r70f: { damage: 50, splash: 6.5, reload: 1.6, kick: 3.5, vs: { soldier: 1, bike: 1, soft: 1, light: 0.4, armour: 0 }, fire: { radius: 6.5, life: 7, damage: { soldier: 16, soft: 14 }, dare: [2, 4] } }, // dare: seconds a driver waits in front of it
     // series: loads one rocket at a time, and can fire whatever is in.
-    r57: { damage: 32, splash: 4.5, mag: 7, series: true, reload: 0.5, interval: 0.14, speed: 460, realSpeed: 740, kick: 2, vs: { soldier: 1, bike: 1, soft: 0.7, light: 0.12, armour: 0 }, homing: { radius: 7, rate: 10, vehiclesFirst: true } },
+    r57: { damage: 32, splash: 4.5, mag: 7, series: true, reload: 0.5, interval: 0.14, speed: 460, realSpeed: 740, kick: 2, vs: { soldier: 1, bike: 1, soft: 0.7, light: 0.3, armour: 0 }, homing: { radius: 7, rate: 10, vehiclesFirst: true } },
     // charge: seconds of holding Fire for each further rocket. Letting go fires them together, spread over a ring of `fan` metres.
-    r68: { damage: 52, splash: 7, spread: 1, mag: 5, series: true, reload: 0.9, charge: 0.25, fan: 7.5, kick: 2.5, vs: { soldier: 1, bike: 1, soft: 1, light: 0.4, armour: 0 }, homing: { radius: 4, rate: 8, vehiclesFirst: true } },
+    r68: { damage: 52, splash: 7, spread: 1, mag: 5, series: true, reload: 0.9, charge: 0.25, fan: 7.5, kick: 2.5, vs: { soldier: 1, bike: 1, soft: 1, light: 0.5, armour: 0 }, homing: { radius: 4, rate: 8, vehiclesFirst: true } },
     // A dart: no blast, so it has to hit.
     r80: { damage: 110, bullets: true, splash: 0.9, spread: 0.4, reload: 0.63, assist: 0.6, speed: 620, realSpeed: 1100, kick: 3.5, vs: { soldier: 1, bike: 1, soft: 1, light: 1.1, armour: 0.85 }, homing: { radius: 3.5, rate: 8, vehiclesFirst: true } },
     // steer: it chases the crosshair until it lands, this many metres a second along the ground. Slower, so that there is time to move it.
@@ -86,7 +88,9 @@ export const TUNING = {
     // A share of infantry walk in from the edge of the map. Now and then several groups come at once from evenly spread directions.
     edgeShare: 0.55, surround: { chance: 0.3, after: 51, gap: 50, groups: 3, men: [2, 3] },
     // In the canyon some of them come along the rim and fire down. far: how far from the squad they kneel. most: on the rim at once.
-    rim: { chance: 0.45, men: [2, 3], most: 6, far: [34, 74] },
+    // charge: some of them plant one instead, at a place the squad has yet to pass: that far `ahead`, in metres. plant, fuse: seconds until it is ready, and from then until
+    // the rock comes down. pace: what is left of the speed of the squad, of one of its soldiers, and of the enemy on the rubble.
+    rim: { chance: 0.45, men: [2, 3], most: 6, far: [34, 74], charge: { chance: 0.5, men: [2, 3], ahead: [48, 135], plant: 8, fuse: 3.5, pace: { squad: 0.42, man: 0.55, soldier: 0.6, wheels: 0.4 } } },
     // Motorbikes, also only there. chance: that a group comes on them instead of on foot. gap: seconds between two lots. odds: of one, two, three and four at a time.
     // top: how many of the lots ride along the clifftop. most: people up there at once. stop: how near the others get before they get off. follow: seconds between two bikes.
     // rest: extra seconds until the next enemies for every bike sent. spare: how many more people than planned may come, so that larger groups can. ready: seconds before someone who got off opens fire.
@@ -107,7 +111,7 @@ export const TUNING = {
       flank: { space: 11, standoff: -10, hold: [0.7, 1.5], dash: [1.3, 2.4], pace: 1.1, fan: 1.5, arc: [0.9, 1.9] }, // arc: how far round, in radians
     },
     standoff: 58,        // soldiers fall back, still firing, when the squad gets closer than this
-    intensity: { move1: 1, objective: 1.15, move2: 1.1 },
+    intensity: { move1: 1, objective: 1.15, move2: 1.1, breach: 1.15 },
   },
   // The last stand at the pickup point. It replaces the director's usual pacing and does not back off.
   finale: {
@@ -130,7 +134,8 @@ export const TUNING = {
     finale: { maxAlive: 24, maxVehicles: 4, gap: [2.4, 3.6], group: [4, 6], vehicles: { kinds: ['soft', 'armour', 'soft', 'armour', 'soft', 'armour', 'soft'], from: [3, 7], gap: [4.6, 6.9] } },
   },
   // insert: long enough for the squad to say why they are here. take: getting the part out of the radar. detonate: from then until it blows up.
-  mission: { insert: 20, take: 38, detonate: 8, hold: 46, transportLead: 11, board: 7, leave: 11 },
+  // breach: in the canyon. wait: from the cliff coming down until the squad moves up to the wall. plant: setting the charge. fuse: getting away from it.
+  mission: { insert: 20, take: 38, detonate: 8, hold: 46, transportLead: 11, board: 7, leave: 11, breach: { wait: 4.6, plant: 11, fuse: 3.4 } },
   // Every weapon has the same zoom, wide enough to follow the fight, and a button that doubles it.
   // zoom: with the play area on the floor, the phone about 1.4 m above an area 0.9 m long, which is 435 m up in the battlefield.
   // Nearer than that (a raised or larger area) the sight zooms out. ease: 1 would show exactly as much ground as on the floor, 0 would change nothing.
@@ -139,3 +144,8 @@ export const TUNING = {
   aim: { steadyTau: 0.045, quickDeg: 0.35, // seconds of steadying per step of zoom; it lets go as the phone turns further than quickDeg from the view
     assistDeg: 1.2, smoothTau: 0.12 },
 };
+// The numbers for a land without tanks: wherever the game says armour, it means the armoured 4x4.
+export function lighter(T) {
+  if (T.enemies.armour === T.enemies.light) return T; const swap = (w) => ({ ...w, vs: { ...w.vs, armour: w.vs.light } }), all = (o) => Object.fromEntries(Object.entries(o).map(([k, w]) => [k, w.vs ? swap(w) : w]));
+  return { ...T, enemies: { ...T.enemies, armour: T.enemies.light }, weapons: all(T.weapons), arms: all(T.arms) };
+}

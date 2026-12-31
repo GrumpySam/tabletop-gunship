@@ -15,6 +15,10 @@ export function curve(pts, step = 6) {
   }
   out.push([...pts[pts.length - 1]]); return out;
 }
+// A line of points with the distance to each of them, to walk along.
+export const measure = (r) => { const at = [0]; for (let i = 1; i < r.length; i++) at.push(at[i - 1] + Math.hypot(r[i][0] - r[i - 1][0], r[i][1] - r[i - 1][1])); return { r, at, len: at[at.length - 1] }; };
+// The point a given distance along such a line, and the direction of travel there.
+export const along = ({ r, at }, t) => { let i = 1; while (i < r.length - 1 && at[i] < t) i++; const l = at[i] - at[i - 1] || 1, f = (t - at[i - 1]) / l, ux = (r[i][0] - r[i - 1][0]) / l, uz = (r[i][1] - r[i - 1][1]) / l; return [r[i - 1][0] + ux * l * f, r[i - 1][1] + uz * l * f, ux, uz]; };
 export const smooth = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 // Distance from a point to a line between two points, and how far along it the nearest place is, 0 to 1.
 export function nearSeg(x, z, [ax, az], [bx, bz]) {

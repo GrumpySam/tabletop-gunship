@@ -14,6 +14,8 @@ import { LAMPS, light, paint, OURS, PEAK, SUN } from './paint.js';
 import { Ragdolls } from './ragdoll.js';
 import { noiseTexture } from './noise.js';
 import { bike } from './bike.js';
+import { Rocks } from './rocks.js';
+import { truck, turret, TURRET } from './truck.js';
 export { SUN };
 
 // How warm the scenery is. People and engines have to be the only white things on the ground: see docs/experiments.md.
@@ -51,7 +53,7 @@ export class Stage {
     this.pool = {}; this.fallen = {}; this.stillAt = null; this.corpses = []; this.tracers = []; this.skips = []; this.darts = []; this.spin = 0.9; this.fell = 0; this.fires = []; this.scars = []; this.boom = 0; this.euler = new THREE.Euler(0, 0, 0, 'YXZ');
     // skips: rounds that bounced off, and sparks. darts: metal thrown down by an airburst. spin, fell: the radar's antenna.
     this.looseFrame = frameOf('tumble', 0.3); this.looseBones = bones(CLIPS.tumble, 0.3); // the pose that loose pieces are taken from
-    this.terrain(); this.units(); this.effects(); this.frame();
+    this.terrain(); this.units(); this.effects(); this.frame(); if (sim.level.breach) this.rocks = new Rocks(this);
   }
   model(name) {
     if (this.models[name]) return this.models[name]; if (name === 'fence' || PLANTS[name] || DESERT[name]) { const g = this.models[name] = (PLANTS[name] ?? DESERT[name])?.() ?? panel(geometry(name)); g.computeBoundingSphere(); this.lods.push({ g, cell: 1, full: g.index, low: g.index }); return g; }
@@ -224,7 +226,7 @@ export class Stage {
     const cv = document.createElement('canvas'); cv.width = cv.height = 64; { const g = cv.getContext('2d'), r = makeRng(8); for (let i = 0; i < 26; i++) { const a = r.next() * 6.3, d = r.next() * 11, x = 32 + Math.cos(a) * d, y = 32 + Math.sin(a) * d, w = 9 + r.next() * 9, h = g.createRadialGradient(x, y, 0, x, y, w); h.addColorStop(0, 'rgba(255,255,255,.34)'); h.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = h; g.fillRect(0, 0, 64, 64); } } const soft = new THREE.CanvasTexture(cv);
     for (const [k, n] of Object.entries(DYNAMIC)) { const geo = this.model(k), im = this.inst(k, geo, k === 'squad' ? this.ours.people : this.people, n); im.anim = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aAnim', im.anim); im.part = new THREE.InstancedBufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage); geo.setAttribute('aPart', im.part); for (let i = 0; i < n; i++) im.setColorAt(i, col.set(0xffffff)); }
     { const from = this.model('hostile'), geo = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'color', 'aRig']) geo.setAttribute(k, from.attributes[k]); geo.index = from.index; const im = this.inst('ragdoll', geo, this.loose, 16); im.anim = new THREE.InstancedBufferAttribute(new Float32Array(64), 4).setUsage(THREE.DynamicDrawUsage); im.part = new THREE.InstancedBufferAttribute(new Float32Array(16), 1); geo.setAttribute('aAnim', im.anim); geo.setAttribute('aPart', im.part); for (let i = 0; i < 16; i++) im.setColorAt(i, col.set(0xffffff)); }
-    for (const k of ['soft', 'soft-top', 'armour', 'armour-top']) { const im = this.inst(k, this.model(k), this.unit, 24); for (let i = 0; i < 24; i++) im.setColorAt(i, col.set(0xffffff)); }
+    for (const k of ['soft', 'soft-top', 'armour', 'armour-top']) { const light = this.sim.T.enemies.armour.turn, im = this.inst(k, light && k === 'armour' ? truck() : light && k === 'armour-top' ? turret() : this.model(k), this.unit, 24); for (let i = 0; i < 24; i++) im.setColorAt(i, col.set(0xffffff)); }
     if (this.sim.level.edge) { const im = this.inst('bike', bike(), this.unit, 24); for (let i = 0; i < 24; i++) im.setColorAt(i, col.set(0xffffff)); }
     { const im = this.inst('scar', new THREE.PlaneGeometry(2.6, 2.6).rotateX(-Math.PI / 2), this.paint({ map: soft, clear: true, heat: true }), 60); for (let i = 0; i < 60; i++) im.setColorAt(i, col.set(0xffffff)); }
     // Marks left by a hit: splashes thrown along +z, and single drops. White hot at first, gone once they cool.
@@ -307,13 +309,13 @@ export class Stage {
     if (this.skips.length > 150) this.skips.splice(0, this.skips.length - 150);
   }
   handle(ev) {
-    const P = this.puffs;
+    const P = this.puffs; if (ev.type === 'fall') return this.rocks?.start(ev); if (ev.type === 'breach') return this.rocks?.breach(ev);
     if (ev.type === 'struck') { const e = this.sim.enemies.find((o) => o.id === ev.id), dx = ev.x - ev.at.x, dz = ev.z - ev.at.z, l = Math.hypot(dx, dz) || 1; if (e?.look && this.time - (e.look.hitAt ?? -9) > 0.35) e.look.hitAt = this.time; this.splash(ev.x, ev.z, dx / l, dz / l, 0.9, 5); }
     if (ev.type === 'tracer' && ev.id !== undefined) { const o = (ev.side === 'squad' ? this.sim.squad : this.sim.enemies).find((q) => q.id === ev.id); if (o?.look) o.look.shotAt = this.time; }
     if (ev.type === 'tracer') { // start at the muzzle, with a flash
-      const { from: a, to: b } = ev, l = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1, r = { armour: 10, soft: 3.4, door: 2.6 }[ev.side] ?? 1.7, y = { armour: 0.6, soft: 0.3 }[ev.side] ?? 0.2, from = { x: a.x + (b.x - a.x) / l * r, y: a.y + (b.y - a.y) / l * r + y, z: a.z + (b.z - a.z) / l * r }, big = ev.side === 'armour';
-      this.tracers.push({ ...ev, from, age: 0, life: 0.14 }); if (!this.sim.inView(from.x, from.z)) return; P.add(from.x, from.y, from.z, { r: big ? [2, 4.6] : [0.75, 0.45], life: big ? 0.16 : 0.055 }); this.lamp(from.x, from.y, from.z, big ? 3 : 0.7, big ? 26 : 7, big ? 0.14 : 0.05); if (big) P.smoke(from.x, from.y - 1, from.z, 5, 1.2, 5, 2, 0.45, 0.85);
-      if (!big && Math.random() < 0.4) P.add(b.x + Math.random() * 2 - 1, heightAt(b.x, b.z) + 0.4, b.z + Math.random() * 2 - 1, { vy: 2.4, r: [0.3, 1], life: 0.4, alpha: 0.4, shade: [0.7, 0.5] });
+      const { from: a, to: b } = ev, l = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1, r = ev.gun === 'hmg' ? 4 : { armour: 10, soft: 3.4, door: 2.6 }[ev.side] ?? 1.7, y = { armour: 0.6, soft: 0.3 }[ev.side] ?? 0.2, from = { x: a.x + (b.x - a.x) / l * r, y: a.y + (b.y - a.y) / l * r + y, z: a.z + (b.z - a.z) / l * r }, heavy = ev.gun === 'hmg', big = ev.side === 'armour' && !heavy;
+      this.tracers.push({ ...ev, from, age: 0, life: 0.14 }); if (!this.sim.inView(from.x, from.z)) return; P.add(from.x, from.y, from.z, { r: big ? [2, 4.6] : heavy ? [1.5, 0.8] : [0.75, 0.45], life: big ? 0.16 : 0.055 }); this.lamp(from.x, from.y, from.z, big ? 3 : 0.7, big ? 26 : 7, big ? 0.14 : 0.05); if (big) P.smoke(from.x, from.y - 1, from.z, 5, 1.2, 5, 2, 0.45, 0.85);
+      if (!big && Math.random() < (heavy ? 0.8 : 0.4)) P.add(b.x + Math.random() * 2 - 1, heightAt(b.x, b.z) + 0.4, b.z + Math.random() * 2 - 1, { vy: 2.4, r: [0.3, 1], life: 0.4, alpha: 0.4, shade: [0.7, 0.5] });
     }
     if (ev.type === 'incoming') P.add(ev.x, heightAt(ev.x, ev.z) + 46, ev.z, { vy: -30, r: [0.5, 0.5], life: 1.5 });
     if (ev.type === 'phase' && ev.phase === 'hold') this.marker = { x: this.sim.transport.x, next: 0 };
@@ -443,7 +445,7 @@ export class Stage {
     // Vehicles lie on the slope and turn their guns separately from the hull.
     const vehicle = (type, x, z, hull, gun, glow, { lift = 0, wreck = null, slump = 0 } = {}) => {
       const i = n[type] ?? 0; if (i >= P[type].cap || !this.seen(x, heightAt(x, z) + 2, z, 9 * f + (wreck ? 24 : 0))) return; n[type] = n[type + '-top'] = i + 1; const k = f * 0.86, r = 5, y = heightAt(x, z), nx = heightAt(x - r, z) - heightAt(x + r, z), nz = heightAt(x, z - r) - heightAt(x, z + r);
-      const Q = this.q1 ??= new THREE.Quaternion(), Q2 = this.q2 ??= new THREE.Quaternion(), T = type === 'armour' ? [0, 1.58, 0.15] : [0, 1.02, -1.2]; Q.setFromUnitVectors(up, v.set(nx, r * 2, nz).normalize()).multiply(Q2.setFromAxisAngle(up, hull)); if (lift) Q.multiply(Q2.setFromAxisAngle(s3.set(1, 0, 0), lift)); if (wreck) Q.multiply(Q2.setFromAxisAngle(s3.set(0, 0, 1), wreck.tip));
+      const Q = this.q1 ??= new THREE.Quaternion(), Q2 = this.q2 ??= new THREE.Quaternion(), T = type === 'armour' ? S.T.enemies.armour.turn ? TURRET : [0, 1.58, 0.15] : [0, 1.02, -1.2]; Q.setFromUnitVectors(up, v.set(nx, r * 2, nz).normalize()).multiply(Q2.setFromAxisAngle(up, hull)); if (lift) Q.multiply(Q2.setFromAxisAngle(s3.set(1, 0, 0), lift)); if (wreck) Q.multiply(Q2.setFromAxisAngle(s3.set(0, 0, 1), wreck.tip));
       P[type].setMatrixAt(i, m4.compose(v.set(x, y, z), Q, s3.setScalar(k))); P[type].setColorAt(i, col.setScalar(glow));
       const top = v.set(...T).multiplyScalar(k).applyQuaternion(Q), blown = !!wreck; if (blown) { const h = Math.min(1, wreck.age / 1.3); top.set(Math.sin(wreck.turn) * 8 * h, 1 + 22 * h * (1 - h), Math.cos(wreck.turn) * 8 * h); Q.setFromEuler(this.euler.set(h * 6.6, wreck.turn, 0)); } else { Q.multiply(Q2.setFromAxisAngle(up, gun - hull)); if (slump) Q.multiply(Q2.setFromAxisAngle(s3.set(1, 0, 0), -slump)); }
       P[type + '-top'].setMatrixAt(i, m4.compose(top.add(this.at ??= new THREE.Vector3()).set(top.x + x, top.y + y, top.z + z), Q, s3.setScalar(k))); P[type + '-top'].setColorAt(i, col.setScalar(glow));
@@ -501,7 +503,7 @@ export class Stage {
         if (d.fly && t >= 1 && !d.down) { d.down = true; if (d.up > 1) { this.puffs.smoke(x, y, z, 2, 0.6, 2.2, 0.9, 0.35, 0.62); this.splats.push({ x, z, yaw: d.yaw, r: 1.3, flip: 1, map: 'splat1', at: this.time }); } }
         if (d.up > 1 && t < 1 && Math.random() < dt * 40) this.puffs.add(x, y + 1.5 + d.up * 4 * t * (1 - t), z, { r: [0.3, 0.7], life: 0.35, alpha: 0.5, shade: [0.97, 0.7] });
         figure('hostile', x, y + d.up * 4 * t * (1 - t), z, d.yaw, c, c, 0, 0, cooled(age - 2, 20)); if (t < 1) add('shadow', x, y + 0.2, z, 0, f * 0.5); } else vehicle(d.kind, d.x, d.z, d.hull, d.hull, cooled(age, 45), { wreck: { age, tip: d.tip, turn: d.turn } }); }
-    this.fling(dt, n); this.topple(dt);
+    this.fling(dt, n); this.topple(dt); this.rocks?.update(dt, n);
     this.scars = this.scars.filter((s) => this.time - s.at < 16);
     for (const s of this.scars) { const i = n.scar ?? 0; if (i >= P.scar.cap) break; n.scar = i + 1; this.lay(P.scar, i, s.x, s.z, s.x, s.r, s.r * 0.8, 0.22); const t = Math.min(1, (this.time - s.at) / 14); P.scar.setColorAt(i, col.setScalar(1.7 * (1 - t) ** 2.4)); }
     // Splashes spread for a moment, then cool from white to nothing.
@@ -531,7 +533,7 @@ export class Stage {
     if (this.rotor) { this.rotor.rotation.y = this.time * 27; this.tail.rotation.x = this.time * 44; }
     // Signal smoke marks the pickup point during the last stand.
     if (this.marker && (S.phase === 'hold' || S.phase === 'board') && this.time > this.marker.next) { const [x, z] = S.level.exfil.to, zz = z + (S.level.exfil.kind === 'boat' ? -17 : 12); this.marker.next = this.time + 0.14; this.puffs.add(x + 5, heightAt(x + 5, zz) + 0.6, zz, { vy: 2.6, vx: 2.2, drag: 0.25, r: [0.8, 5.5], life: 4.2, alpha: 0.4, shade: [0.99, 0.6] }); }
-    if ((S.phase === 'move1' || S.phase === 'move2') && S.path) {
+    if (S.marching && S.path) {
       let x = S.center.x, z = S.center.z, want = 10 - (this.time * 3) % 8, walked = 0;
       for (let k = S.leg; k < S.path.length; k++) { const [tx, tz] = S.path[k], d = Math.hypot(tx - x, tz - z); while (want < walked + d) { const t = (want - walked) / d; add('chevron', x + (tx - x) * t, heightAt(x + (tx - x) * t, z + (tz - z) * t) + 0.5, z + (tz - z) * t, Math.atan2(tx - x, tz - z)); want += 8; if ((n.chevron ?? 0) >= 14) break; } walked += d; x = tx; z = tz; if ((n.chevron ?? 0) >= 14) break; }
     }
@@ -539,7 +541,7 @@ export class Stage {
     if (S.mate) { const a = this.mate ??= { x: S.mate.x, z: S.mate.z }, e = Math.hypot(S.mate.x - a.x, S.mate.z - a.z) > 60 ? 1 : 1 - Math.exp(-dt * 12); a.x += (S.mate.x - a.x) * e; a.z += (S.mate.z - a.z) * e; if (S.inView(a.x, a.z)) for (let k = 0; k < 4; k++) add('mate', a.x, heightAt(a.x, a.z) + 1, a.z, Math.PI / 4 + k * Math.PI / 2, 4.5); } else this.mate = null;
     // Effects
     let i = 0; const T = P.tracer;
-    for (const t of this.tracers) { t.age += dt; const a = Math.min(1, t.age / t.life), b = Math.min(1, a + 0.2), L = (k) => ({ x: t.from.x + (t.to.x - t.from.x) * k, y: t.from.y + (t.to.y - t.from.y) * k, z: t.from.z + (t.to.z - t.from.z) * k }); if (i < T.cap && S.inView(t.from.x, t.from.z)) this.segment(T, i++, L(a), L(b), t.side === 'armour' ? 0.32 : t.side === 'door' ? 0.17 : 0.09, (t.side === 'squad' || t.side === 'door' ? 0xffffff : 0xb8b8b8)); }
+    for (const t of this.tracers) { t.age += dt; const a = Math.min(1, t.age / t.life), b = Math.min(1, a + 0.2), L = (k) => ({ x: t.from.x + (t.to.x - t.from.x) * k, y: t.from.y + (t.to.y - t.from.y) * k, z: t.from.z + (t.to.z - t.from.z) * k }); if (i < T.cap && S.inView(t.from.x, t.from.z)) this.segment(T, i++, L(a), L(b), t.gun === 'hmg' ? 0.2 : t.side === 'armour' ? 0.32 : t.side === 'door' ? 0.17 : 0.09, (t.side === 'squad' || t.side === 'door' ? 0xffffff : 0xb8b8b8)); }
     this.tracers = this.tracers.filter((t) => t.age < t.life);
     // An airburst's streaks reach the ground almost at once, stand there for a blink, and then their tails catch up.
     if (this.darts.length) { for (const d of this.darts) { d.age += dt; const A = d.from, B = d.to, L = (k) => ({ x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k, z: A.z + (B.z - A.z) * k }), head = Math.min(1, d.age / d.fly), tail = Math.max(0, d.age - 0.06) / d.out; if (tail < 1 && i < T.cap) this.segment(T, i++, L(tail * tail), L(head), d.w * (1 - tail * 0.6), 0xffffff); } this.darts = this.darts.filter((d) => d.age - 0.06 < d.out); }

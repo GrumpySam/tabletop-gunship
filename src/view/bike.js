@@ -3,17 +3,17 @@
 import { Mesh, tone } from './plants.js';
 const TYRE = 0.16, HUB = 0.3, FRAME = 0.3, SEAT = 0.2, HOT = 0.8;
 // A slanted box between two points, w wide across and h thick.
-function bar(m, t, a, b, w, h, l = 1) {
+export function bar(m, t, a, b, w, h, l = 1) {
   const dy = b[1] - a[1], dz = b[2] - a[2], n = Math.hypot(dy, dz) || 1, uy = dz / n * h / 2, uz = -dy / n * h / 2, X = w / 2, x = a[0], P = (p, s, k) => [x + s * X, p[1] + uy * k, p[2] + uz * k];
   const face = (q, N, k) => { const i = q.map((p) => m.at(...p, ...N, t, l * k)); m.tri(i[0], i[1], i[2], i[0], i[2], i[3]); };
   face([P(a, 1, 1), P(b, 1, 1), P(b, -1, 1), P(a, -1, 1)].reverse(), [0, uy, uz], 1.08); face([P(a, 1, -1), P(b, 1, -1), P(b, -1, -1), P(a, -1, -1)], [0, -uy, -uz], 0.7);
   face([P(a, 1, -1), P(b, 1, -1), P(b, 1, 1), P(a, 1, 1)].reverse(), [1, 0, 0], 0.88); face([P(a, -1, -1), P(b, -1, -1), P(b, -1, 1), P(a, -1, 1)], [-1, 0, 0], 0.88);
   face([P(b, 1, -1), P(b, -1, -1), P(b, -1, 1), P(b, 1, 1)].reverse(), [0, dy, dz], 0.95); face([P(a, 1, -1), P(a, -1, -1), P(a, -1, 1), P(a, 1, 1)], [0, -dy, -dz], 0.8);
 }
-function wheel(m, z, r, w, n = 9) {
-  const t = tone(TYRE), h = tone(HUB), ring = (x, q, N, k, c) => Array.from({ length: n }, (_, i) => { const a = i / n * Math.PI * 2; return m.at(x, r + Math.cos(a) * q, z + Math.sin(a) * q, ...(N ?? [0, Math.cos(a), Math.sin(a)]), c, k); }), A = ring(w / 2, r, null, 1, t), B = ring(-w / 2, r, null, 1, t);
+export function wheel(m, z, r, w, n = 9, X = 0) {
+  const t = tone(TYRE), h = tone(HUB), ring = (x, q, N, k, c) => Array.from({ length: n }, (_, i) => { const a = i / n * Math.PI * 2; return m.at(X + x, r + Math.cos(a) * q, z + Math.sin(a) * q, ...(N ?? [0, Math.cos(a), Math.sin(a)]), c, k); }), A = ring(w / 2, r, null, 1, t), B = ring(-w / 2, r, null, 1, t);
   for (let i = 0; i < n; i++) { const j = (i + 1) % n; m.tri(A[i], B[i], B[j], A[i], B[j], A[j]); }
-  for (const s of [1, -1]) { const o = ring(s * w / 2, r, [s, 0, 0], 0.9, t), c = m.at(s * w * 0.6, r, z, s, 0, 0, h, 1.1); for (let i = 0; i < n; i++) { const j = (i + 1) % n; s > 0 ? m.tri(c, o[j], o[i]) : m.tri(c, o[i], o[j]); } }
+  for (const s of [1, -1]) { const o = ring(s * w / 2, r, [s, 0, 0], 0.9, t), c = m.at(X + s * w * 0.6, r, z, s, 0, 0, h, 1.1); for (let i = 0; i < n; i++) { const j = (i + 1) % n; s > 0 ? m.tri(c, o[j], o[i]) : m.tri(c, o[i], o[j]); } }
 }
 export function bike() {
   const m = new Mesh(), f = tone(FRAME), hot = tone(HOT);

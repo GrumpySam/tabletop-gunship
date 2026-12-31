@@ -78,11 +78,17 @@ The gun stops a car first: it rolls to a halt, steams, and its crew may climb ou
 
 Rockets and missiles lean slightly towards an enemy close to where you aimed, to make up for hand shake. The guns barely do. Piper does not at all: it follows your aim.
 
-There are two maps and three missions. *Shore landing* and *Air assault* are the radar raid in the village, by boat or by helicopter. *Canyon rescue* is in a desert canyon.
+There are two maps and three missions. *Shore landing* and *Air assault* are the radar raid in the village, by boat or by helicopter. *Canyon rescue* is in a desert canyon. The village has two places on the beach for the boat and two on the hill for the helicopter. Which ones a mission uses is drawn anew each time, and the squad leader says where the pickup will be.
 
 On the way in the squad leader explains why they are there and how the mission will go. The radar has to stay whole until they have the part, so there is a warning if you fire at it. After that their charge destroys it, or you can do it yourself.
 
-In the canyon the squad lands on the dry riverbed, fights its way past gardens and a village to a walled yard, cuts open the cells and takes four prisoners further up the canyon to the helicopter. Only your own fire can hurt the prisoners; if all four are lost, so is the mission. The walls are about 56 m high, so from low down and from the side they hide the floor. There is always a side that shows the squad: when rock hides them, the game says which way round is shorter. Some enemies come out of side gullies or fire from the rim.
+In the canyon the squad lands on the dry riverbed. The street through the village is barricaded, so they wind through walled compounds on both sides of it to the yard where four prisoners are held, cut open the cells and take them further up the canyon to the helicopter. Only your own fire can hurt the prisoners; if all four are lost, so is the mission. The walls are about 56 m high, so from low down and from the side they hide the floor. There is always a side that shows the squad: when rock hides them, the game says which way round is shorter. Some enemies come out of side gullies or fire from the rim.
+
+On the way out the enemy blows the canyon wall, and the rocks shut the road. The squad moves up to the large compound next to it, sets a charge, stands clear and goes through the hole. Cover them while they work. The layout is in `src/sim/canyon.js`, the rocks in `src/sim/rocks.js`.
+
+Soldiers on the rim sometimes carry a charge to a place above the squad's path. The game says so and a light blinks where they work. They need about 8 seconds, and then a short fuse burns. Shoot them before that and nothing happens. If the rocks come down, the squad climbs over them at less than half its pace. The settings are `director.rim.charge` in `src/tuning.js`.
+
+There are no tanks in the canyon. In their place come armoured 4x4s: pickups with steel plates and a heavy machine gun on the roof that fires in bursts. They drive like cars. One missile stops one, or three standard rockets, or the 30 mm gun; the lighter guns need long, steady fire. The settings are `enemies.light` in `src/tuning.js`.
 
 Motorbikes come only in the canyon, alone or up to four together, with two soldiers on each. Some race up the riverbed, and their riders get off 30 to 45 metres from the squad. Others ride over the plateau to the edge of the cliff, and their riders fire down from there. The squad radio says which direction they come from, and the compass marks it. A blast usually kills both riders; bullets often leave one dazed on the ground, who then gets up and fights. The settings are `director.bikes` and `enemies.bike` in `src/tuning.js`, the rules in `src/sim/bikes.js`.
 
