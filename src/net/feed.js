@@ -1,10 +1,10 @@
 // The phone that runs the mission. Sends the other phone what is happening and carries out the shots it fires.
 import { Out, In, Sure, Heard, NEWS, ORDERS } from './pack.js';
-export const PHASES = ['insert', 'move1', 'objective', 'move2', 'hold', 'board', 'leave', 'breach'], STAGES = [null, 'fall', 'close', 'plant', 'clear'], TYPES = ['soldier', 'soft', 'armour', 'bike'], GUNS = ['cannon', 'rockets', 'atgm'];
-export const KILLERS = [null, ...GUNS, 'grenade', 'launcher'], LOBS = ['grenade', 'smoke', 'launcher'], PLAIN = ['taken', 'detonate', 'surround', 'rush', 'won', 'lost', 'blocked', 'set'];
-export const SHOOTERS = [['squad', 'rifle'], ['squad', 'saw'], ['soldier'], ['soft'], ['armour'], ['door', 'mini'], ['bike']];
-export const SHOT = 1, KILL = 2, CRUSH = 3, DOWN = 4, TRACER = 5, LOB = 6, RPG = 7, INCOMING = 8, CONTACT = 9, WORD = 10, SHELL = 11, BROKE = 12, PARKED = 13, ROCK = 14; // ROCK: a charge on the rim, or rock that came down, or the hole in the wall
-export const ROCKS = ['rig', 'stopped', 'lit', 'fall', 'breach'];
+export const PHASES = ['insert', 'move1', 'objective', 'move2', 'hold', 'board', 'leave', 'breach'], STAGES = [null, 'pinned', 'still', 'fall', 'close', 'ask'], TYPES = ['soldier', 'soft', 'armour', 'bike'], GUNS = ['cannon', 'rockets', 'atgm'];
+export const KILLERS = [null, ...GUNS, 'grenade', 'launcher'], LOBS = ['grenade', 'smoke', 'launcher'], PLAIN = ['taken', 'detonate', 'surround', 'rush', 'won', 'lost', 'pinned', 'ask'];
+export const SHOOTERS = [['squad', 'rifle'], ['squad', 'saw'], ['soldier'], ['soft'], ['armour'], ['door', 'mini'], ['bike'], ['bunker']];
+export const SHOT = 1, KILL = 2, CRUSH = 3, DOWN = 4, TRACER = 5, LOB = 6, RPG = 7, INCOMING = 8, CONTACT = 9, WORD = 10, SHELL = 11, BROKE = 12, PARKED = 13, ROCK = 14; // ROCK: a charge on the rim, or rock that came down, or the hole in the wall, or the end of the bunker
+export const ROCKS = ['rig', 'stopped', 'lit', 'fall', 'breach', 'cracked'];
 const ROOM = 520, LOOSE = 30, code = (list, x) => Math.max(0, list.indexOf(x)), at = (kind, when) => new Out(40).u8(kind).u16(Math.round(when * 60));
 // A car that broke down, and how it was rolling at that moment.
 const broken = (h, e, when) => at(BROKE, when).u16(h.id).pos(h.x, h.z).turn(h.hull).face(h.yaw).i16(h.v * 100).u8(code(KILLERS, e.weapon)).u8((e.who ?? 0) + (e.crew ? 2 : 0));
@@ -17,7 +17,7 @@ const WRITE = {
   kill: (e) => { const o = at(KILL, e.when).u16(e.id).u8(code(TYPES, e.kind)).u8(code(KILLERS, e.weapon)).u8(e.who + (e.at ? 2 : 0) + (e.hulk ? 4 : 0)).pos(e.x, e.z).face(e.yaw); return e.at ? o.near(e.at.x - e.x, e.at.z - e.z) : o; },
   broke: (e) => broken(e.h, e, e.when),
   parked: (e) => parked(e, e.when),
-  rig: (e) => rock('rig', e.id, e.when), stopped: (e) => rock('stopped', e.id, e.when), lit: (e) => rock('lit', e.id, e.when), fall: (e) => rock('fall', e.id, e.when), breach: (e) => rock('breach', 0, e.when),
+  rig: (e) => rock('rig', e.id, e.when), stopped: (e) => rock('stopped', e.id, e.when), lit: (e) => rock('lit', e.id, e.when), fall: (e) => rock('fall', e.id, e.when), breach: (e) => rock('breach', 0, e.when), cracked: (e) => rock('cracked', 0, e.when),
   down: (e) => at(DOWN, e.when).u8(e.id),
   lob: (e) => at(LOB, e.when).u8(code(LOBS, e.kind)).u8(e.by).pos(e.p.x0, e.p.z0, e.p.x, e.p.z).u8(Math.min(255, Math.round(e.p.time * 32))),
   rpg: (e) => at(RPG, e.when).u8(e.by).pos(e.x, e.z).u16(e.p.target.id).pos(e.p.target.x, e.p.target.z).near(e.p.dx, e.p.dz).u8(e.left),
@@ -31,7 +31,7 @@ export class Feed {
   // join: which time the other phone has come in. Anything meant for an earlier time is ignored.
   constructor(sim, join) {
     this.sim = sim; this.join = join; this.sure = new Sure(); this.heard = new Heard(); this.loose = []; this.lag = 0.05; this.shots = 0; this.off = false;
-    this.props = new Map(sim.level.props.map((p, i) => [p, i])); for (const id of sim.fell.keys()) this.sure.add(rock('fall', id, 0, true).done()); if (sim.through) this.sure.add(rock('breach', 0, 0, true).done()); for (const [id, r] of sim.rigs) if (!r.over) this.sure.add(rock(r.fuse ? 'lit' : 'rig', id, sim.time, true).done());
+    this.props = new Map(sim.level.props.map((p, i) => [p, i])); if (sim.level.breach?.post.gone) this.sure.add(rock('cracked', 0, 0, true).done()); for (const id of sim.fell.keys()) this.sure.add(rock('fall', id, 0, true).done()); if (sim.through) this.sure.add(rock('breach', 0, 0, true).done()); for (const [id, r] of sim.rigs) if (!r.over) this.sure.add(rock(r.fuse ? 'lit' : 'rig', id, sim.time, true).done());
     sim.level.props.forEach((p, i) => { if (p.down && !p.gone) this.sure.add(crushed(i, 0, 'soft', sim.time)); }); for (const h of sim.hulks) this.sure.add(broken(h, {}, 0).done()); for (const b of sim.parked) this.sure.add(parked(b, 0).done());
   }
   note(events) {
@@ -64,7 +64,7 @@ export class Feed {
       this.sure.heard(r.u16()); const clock = r.u16(), aiming = r.u8();
       if (aiming) { const eye = { x: r.pos(), y: r.pos(), z: r.pos() }; S.mate = { eye, x: r.pos(), z: r.pos(), weapon: GUNS[r.u8()] ?? 'cannon' }; } else S.mate = null;
       this.heard.read(r, (q) => {
-        const weapon = GUNS[q.u8()], id = q.u16(), fired = q.u16(), x = q.pos(), y = q.pos(), z = q.pos(), dx = q.near(), dz = q.near(), e = id ? S.enemies.find((o) => o.id === id) : null, eye = S.mate?.eye; this.shots++; if (!weapon || !eye) return;
+        const weapon = GUNS[q.u8()], id = q.u16(), fired = q.u16(), x = q.pos(), y = q.pos(), z = q.pos(), dx = q.near(), dz = q.near(), e = id ? S.works.find((o) => o.id === id) ?? S.enemies.find((o) => o.id === id) : null, eye = S.mate?.eye; this.shots++; if (!weapon || !eye) return;
         // Aimed at an enemy: the shot keeps its place next to that enemy, who has moved a little since it was seen there.
         const to = e ? { x: e.x + dx, y, z: e.z + dz } : { x, y, z };
         const from = { x: eye.x + (to.x - eye.x) * 0.08, y: eye.y + (to.y - eye.y) * 0.08 - 2, z: eye.z + (to.z - eye.z) * 0.08 };

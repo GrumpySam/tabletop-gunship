@@ -11,7 +11,8 @@ const BRANCH = {
   basin: [[-90, 345, 70], [-30, 322, 72], [30, 300, 70], [84, 290, 62]],
   north: [[30, 300, 60], [30, 240, 44], [10, 180, 48], [-20, 110, 56], [-80, 30, 70]], // the green ground on the left of the picture
   finger: [[36, 200, 30], [75, 178, 18], [115, 160, 13], [160, 134, 10], [200, 98, 8], [213, 74, 5]],
-  fork: [[401, 152, 34], [421, 124, 15], [447, 94, 13], [480, 66, 12], [540, 36, 12], [600, 4, 13], [660, -40, 14]], // "Soquel Canyon"
+  fork: [[401, 152, 34], [421, 124, 16], [434, 108, 20], [450, 90, 27], [468, 74, 20], [488, 60, 12], [540, 36, 12], [600, 4, 13], [660, -40, 14]], // "Soquel Canyon". It opens into a bowl, where a helicopter can land
+  south: [[152, 314, 30], [158, 346, 17], [151, 378, 26], [136, 408, 18], [120, 438, 13], [112, 470, 11]], // a side canyon, and the other way in
   // Side gullies. Short, narrow and blind: this is where people come out of the rock.
   g1: [[176, 322, 16], [172, 296, 8], [180, 276, 6], [176, 262, 4]], g2: [[262, 352, 16], [274, 380, 8], [268, 398, 6], [276, 412, 4]], g3: [[330, 326, 16], [358, 341, 8], [378, 338, 6], [394, 348, 4]],
   g4: [[308, 206, 16], [278, 206, 8], [262, 196, 6], [246, 200, 4]], g6: [[344, 126, 16], [338, 94, 8], [347, 78, 6], [342, 62, 4]],
@@ -19,7 +20,7 @@ const BRANCH = {
 const LINES = Object.fromEntries(Object.entries(BRANCH).map(([k, pts]) => [k, curve(pts.map(at), 8)]));
 const HOLES = ['g1', 'g2', 'g3', 'g4', 'g6'].map((k) => { const l = LINES[k], [x, z] = l.at(-1), [a, b] = l.at(-4); return { x, z, yaw: Math.atan2(a - x, b - z) }; }); // yaw: looking out
 // How high the rim stands above the floor. High enough to hide the floor from anyone who looks across the canyon at up to about 45 degrees.
-const WALL = 56;
+const WALL = 56, FOOT = 2.3, LEVEL = 2.6; // FOOT: how far up the loose stones at the foot people can walk. LEVEL: how much the ground may rise across 4 m where people walk on the plateau
 const MAP = { x0: -400, z0: -400, cell: 4, w: 200, h: 160 }, STEP = 4, W = MAP.w * MAP.cell / STEP + 1, H = MAP.h * MAP.cell / STEP + 1, FAR = 80;
 // Metres outside the floor of the nearest branch, negative inside, for every point of the ground grid.
 function edges() {
@@ -60,44 +61,81 @@ const YARDS = [{ t0: V, t1: V + 36, s: -1, v0: 7, gates: [['in', 14.2], ['road',
 // The largest compound stands where the enemy blows up the rock wall. It has no gate on the squad's side: that is the wall they have to breach.
 const B = arc(303, 160) - 19, BLOCK = { t0: B, t1: B + 38, s: 1, v0: 8, gates: [['out', 17]], weak: 17 };
 const THROUGH = [[-33, 0, 7], [-25, 3, 6], [-17, 8, 5], [-9, 14, 3], [-3, 17, 2.2], [3, 17, 2.2], [10, 18, 6], [19, 18, 6], [28, 18, 6], [35, 17, 2.2], [42, 17, 2.2], [50, 10, 5], [59, 0, 7]];
-const mission = {
-  land: 'canyon', light: true, rescue: 4, // how many prisoners there are
-  garrison: [[-5.5, -13], [4.5, -17.5], [-7.5, 22], [7.5, 22.5], [-7.5, -22.5]], // guards who are there from the start
-  insert: { kind: 'helicopter', from: [-470, 60], to: TRACK[START] },
-  route1: [...part(LINE.at[START], V - 21), ...wind(V, ZIGZAG), ...part(V + 125, LINE.at[HOME] - 0.01), [0, 0]], route2: [[0, 0], ...part(LINE.at[HOME], B - 34), P(B - 33, 0), ...part(B - 32, LINE.at[END] + 0.01)],
-  exfil: { kind: 'helicopter', from: [240, -208], to: world(411, 159) },
+// Two places to be set down and two to be picked up. Which ones a mission uses is dealt anew every time. to: where the helicopter stands. from: where it comes
+// from, and leaves to. by: the point it steers for first, so that it flies the last stretch along the canyon and not over a wall. way: between there and the track. join: where on the track that is.
+const lane = (pts, step = 6) => curve(pts.map((p) => world(...p)), step);
+const STARTS = {
+  west: { to: TRACK[START], from: [-470, 60], way: [], join: LINE.at[START] },
+  south: { to: world(150, 380), from: world(60, 560), by: world(128, 425), way: lane([[152, 367], [157, 348], [160, 330], [168, 321], [176, 325]]), join: arc(176, 325) + 2 },
 };
-// What happens when the enemy blocks the way. at: how far along route2 the rock comes down. path: the way round it, through the compound. stage: where on it
-// the squad waits while one of them sets the charge. charge: where that is.
-const breach = (() => { const path = [...wind(B, THROUGH), ...part(B + 61, LINE.at[END] + 0.01)], near = ([x, z], l) => nearest(l, [x, z]); return { at: near(P(B - 33, 0), mission.route2), path, stage: near(P(B - 17, 8), path), charge: P(B - 1.5, 17), wall: P(B, 17), t: B }; })();
+const ENDS = {
+  east: { to: world(411, 159), from: world(640, 210), by: world(443, 200), way: [], leave: LINE.at[END] },
+  north: { to: world(451, 89), from: world(700, -60), by: world(490, 59), way: lane([[378, 134], [393, 134], [408, 133], [421, 122], [434, 107]]), leave: arc(374, 133) - 2 },
+};
+const SPOTS = [...Object.values(STARTS), ...Object.values(ENDS)].map((o) => o.to);
+const HALT = P(B - 33, 0), BUNKER = P(B + 12, -3); // where the squad is stopped, and by what
+function build(start, end) {
+  const A = STARTS[start], Z = ENDS[end], out = (t) => [...part(t, Z.leave + 0.01), ...Z.way], route2 = [[0, 0], ...part(LINE.at[HOME], B - 34), P(B - 33, 0), ...out(B - 32)], path = [...wind(B, THROUGH), ...out(B + 61)];
+  return {
+    land: 'canyon', light: true, rescue: 4, // how many prisoners there are
+    sides: [start, end], spare: SPOTS,
+    garrison: [[-5.5, -13], [4.5, -17.5], [-7.5, 22], [7.5, 22.5], [-7.5, -22.5]], // guards who are there from the start
+    insert: { kind: 'helicopter', from: A.from, by: A.by, to: A.to }, exfil: { kind: 'helicopter', from: Z.from, by: Z.by, to: Z.to },
+    route1: [...A.way, ...part(A.join, V - 21), ...wind(V, ZIGZAG), ...part(V + 125, LINE.at[HOME] - 0.01), [0, 0]], route2,
+    // What happens on the way out. at: how far along route2 the bunker stops the squad. faces, guards: which way it looks, and who stands round it. Once it is gone the
+    // enemy blocks the canyon right there. path: the way round that, through the compound. stage: where on it the squad waits while the gunship opens the wall.
+    // wall: where the hole has to be, and charge: the same place on the squad's side.
+    breach: { at: nearest(route2, P(B - 33, 0)), path, stage: nearest(path, P(B - 25, 3)), charge: P(B - 1.5, 17), wall: P(B, 17), t: B, bunker: BUNKER, faces: Math.atan2(HALT[0] - BUNKER[0], HALT[1] - BUNKER[1]), guards: [P(B + 6, 3.5), P(B + 5, -10), P(B + 18, -11), P(B + 17, 4.5)] },
+  };
+}
+const mission = { ...build('west', 'east'), deal: (rng) => { const i = Math.floor(rng.next() * 4); return build(Object.keys(STARTS)[i & 1], Object.keys(ENDS)[i >> 1]); } };
 // Where the rock can come down. The first is the great collapse, which closes the canyon beside the large compound. At the others, enemies on the rim can plant
-// a charge; the rock then lies across the way and slows everyone down. t: metres along the track. s: from which wall. half: half its length. toe: how far past the track.
-const FALLS = [{ t: B + 19, s: -1, half: 9, skirt: 8, toe: 6.6, big: true }, { t: V - 83, s: -1 }, { t: V - 46, s: 1 }, { t: arc(338, 293), s: -1 }, { t: arc(319, 213), s: -1 }, { t: B + 89, s: 1 }, { t: B + 122, s: -1 }].map((f, id) => ({ half: 7, skirt: 6, toe: 7, big: false, ...f, id }));
+// a charge; the rock then lies across the way and slows everyone down. t: metres along the track. s: from which wall. half: half its length. toe: how far past the track. last: seconds it takes to come down.
+const FALLS = [{ t: B + 20, s: -1, half: 15, skirt: 9, toe: 7, last: 4.4, big: true }, { t: V - 83, s: -1 }, { t: V - 46, s: 1 }, { t: arc(338, 293), s: -1 }, { t: arc(319, 213), s: -1 }, { t: B + 89, s: 1 }, { t: B + 122, s: -1 }].map((f, id) => ({ half: 7, skirt: 6, toe: 7, last: 2.6, big: false, ...f, id }));
 const YARD = 20;
 function make() {
   const EDGE = edges(), HG = Float32Array.from(EDGE, (e, p) => height(MAP.x0 + (p % W) * STEP, MAP.z0 + Math.floor(p / W) * STEP, e));
   const edge = (x, z) => { const u = Math.max(0, Math.min(W - 1.001, (x - MAP.x0) / STEP)), v = Math.max(0, Math.min(H - 1.001, (z - MAP.z0) / STEP)), i = u | 0, j = v | 0, a = u - i, b = v - j, p = j * W + i; return (EDGE[p] * (1 - a) + EDGE[p + 1] * a) * (1 - b) + (EDGE[p + W] * (1 - a) + EDGE[p + W + 1] * a) * b; };
-  // Rock that comes down fills the floor from the foot of the wall and leaves a slope of rubble where the cliff was. add: metres for each point of the grid.
+  // Rock that comes down fills the floor from the foot of the wall and leaves a slope of rubble where the cliff was. add: for each point of the grid, how many metres, and how late in the fall it gets there (0 to 1).
   const BASE = HG.slice(), place = (x, z, t0) => { let d = Infinity, t = 0, v = 0; for (let i = 1; i < TRACK.length; i++) { if (LINE.at[i] < t0 - 45 || LINE.at[i - 1] > t0 + 45) continue; const a = TRACK[i - 1], b = TRACK[i], [q, k] = nearSeg(x, z, a, b); if (q < d) { d = q; t = LINE.at[i - 1] + (LINE.at[i] - LINE.at[i - 1]) * k; v = Math.sign((b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])) * q; } } return [t, v]; };
+  // The ground is a grid of 4 m squares with a height at each corner, so what a square is can be read off exactly.
+  // shut: it climbs the cliff, and nobody can walk there. Only the floor itself and the loose stones at its edge are left open.
+  const square = (x, z, G) => { const i = Math.floor((x - MAP.x0) / STEP), j = Math.floor((z - MAP.z0) / STEP); if (i < 0 || j < 0 || i >= W - 1 || j >= H - 1) return null; const p = j * W + i, a = G[p], b = G[p + 1], c = G[p + W], d = G[p + W + 1]; return [Math.min(a, b, c, d), Math.max(a, b, c, d), p]; };
+  const mid = new Set(); for (const l of Object.values(LINES)) for (let k = 1; k < l.length; k++) for (let i = 0; i < 10; i++) for (const [u, v] of [[0, 0], [1.1, 0], [-1.1, 0], [0, 1.1], [0, -1.1]]) { const s = square(l[k - 1][0] + (l[k][0] - l[k - 1][0]) * i / 9 + u, l[k - 1][1] + (l[k][1] - l[k - 1][1]) * i / 9 + v, BASE); if (s) mid.add(s[2]); } // the middle of every branch stays open, however narrow
+  const shut = (x, z) => { const s = square(x, z, BASE); return !s || !mid.has(s[2]) && (s[1] > floorAt(x, z) + FOOT || edge(x, z) > 4); };
+  // top: the plateau above, up to the edge of the cliff, where it is level enough to walk. room: metres to keep from that edge.
+  const top = (x, z, room = 0) => { if (room) return top(x, z) && top(x - room, z) && top(x + room, z) && top(x, z - room) && top(x, z + room); const s = square(x, z, HG); return !!s && s[0] > floorAt(x, z) + WALL * 0.8 && s[1] - s[0] < LEVEL; };
   const falls = FALLS.map((f) => {
     const add = new Map(), [cx, cz] = P(f.t, f.s * 20), rng = makeRng(501 + f.id * 37), rocks = [], foot = (t) => { let v = 3; while (v < 60 && edge(...P(t, f.s * v)) < -0.5) v += 0.5; return v; };
-    const lift = (x, z, e, above) => { const [t, v] = place(x, z, f.t), u = v * f.s + f.toe; if (u <= 0 || e > 26) return 0; const w = smooth((f.half + f.skirt - Math.abs(t - f.t)) / f.skirt) * smooth((26 - e) / 6); if (w <= 0) return 0; const n = noise(x, z, 6), T = f.big ? 4.8 * smooth(u / 5) + Math.max(0, u - 5) * 0.24 + n * 1.3 * smooth(u / 5) + Math.max(0, e) * 1.9 : 0.9 * smooth(u / 5) + Math.max(0, u - 12) * 0.13 + n * 0.45 * smooth(u / 5) + Math.max(0, e) * 2.3; return w * (e < 0 ? Math.max(0, T - Math.max(0, above)) : T - above); };
-    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = MAP.x0 + i * STEP, z = MAP.z0 + j * STEP; if (Math.hypot(x - cx, z - cz) > 75) continue; const p = j * W + i, a = lift(x, z, EDGE[p], BASE[p] - floorAt(x, z)); if (Math.abs(a) > 0.05) add.set(p, a); }
+    const lift = (x, z, e, above) => {
+      const wide = f.big ? 36 : 26, [t, v] = place(x, z, f.t), u = v * f.s + f.toe; if (u <= 0 || e > wide) return 0; const w = smooth((f.half + f.skirt - Math.abs(t - f.t)) / f.skirt) * smooth((wide - e) / 6); if (w <= 0) return 0; const n = noise(x, z, 6);
+      // The great one is a steep heap: higher than a house right up to the compound's wall, and from there on up to the bite it has taken out of the cliff.
+      const T = f.big ? 5.4 * smooth(u / 4.5) + Math.max(0, u - 4.5) * 0.42 + (n * 1.9 + noise(x + 70, z, 13) * 1.6) * smooth(u / 7) + Math.max(0, e) * 0.83 : 0.9 * smooth(u / 5) + Math.max(0, u - 12) * 0.13 + n * 0.45 * smooth(u / 5) + Math.max(0, e) * 2.3;
+      return w * (e < 0 ? Math.max(0, T - Math.max(0, above)) : f.big && e > 15 ? Math.min(0, T - above) : T - above);
+    };
+    const late = (x, z, e) => e > 0 ? 0.16 * (1 - Math.min(1, e / 26)) : Math.min(0.58, 0.2 + 0.4 * (1 - Math.min(1, Math.max(0, place(x, z, f.t)[1] * f.s + f.toe) / 34)) + noise(x, z, 9) * 0.06); // the cliff goes first, then the rubble runs out over the floor
+    for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { const x = MAP.x0 + i * STEP, z = MAP.z0 + j * STEP; if (Math.hypot(x - cx, z - cz) > 75) continue; const p = j * W + i, a = lift(x, z, EDGE[p], BASE[p] - floorAt(x, z)); if (Math.abs(a) > 0.05) add.set(p, [a, late(x, z, EDGE[p])]); }
     const cells = { shut: [], tall: [], rough: [] }; for (let j = 0; j < MAP.h; j++) for (let i = 0; i < MAP.w; i++) { const x = MAP.x0 + (i + 0.5) * MAP.cell, z = MAP.z0 + (j + 0.5) * MAP.cell, e = edge(x, z); if (Math.hypot(x - cx, z - cz) > 75 || e > 1.6) continue; const a = lift(x, z, Math.min(e, 0), 0), c = j * MAP.w + i; if (f.big) { if (a > 1.1) cells.shut.push(c); if (a > 3) cells.tall.push(c); } else if (a > 0.42) cells.rough.push(c); }
     // The boulders: where each comes to rest, where in the cliff it broke loose, and when.
-    for (let i = 0; i < (f.big ? 54 : 24); i++) {
-      const t = f.t + rng.range(-1, 1) * (f.half + f.skirt * 0.55), back = foot(t), u = f.toe + back, d = f.big ? rng.range(1.5, u + 7) : 1 + (u + 4) * Math.sqrt(rng.next()), v = f.s * (d - f.toe), [x, z] = P(t, v), big = rng.next() < (f.big ? 0.62 : 0.3), k = big ? rng.range(0.7, f.big ? 1.7 : 1) : rng.range(0.8, 1.7);
+    if (!f.big) for (let i = 0; i < 24; i++) {
+      const t = f.t + rng.range(-1, 1) * (f.half + f.skirt * 0.55), back = foot(t), u = f.toe + back, d = 1 + (u + 4) * Math.sqrt(rng.next()), v = f.s * (d - f.toe), [x, z] = P(t, v), big = rng.next() < 0.3, k = big ? rng.range(0.7, 1) : rng.range(0.8, 1.7);
       const [fx, fz] = P(t + rng.range(-3, 3), f.s * (back + rng.range(11, 18))); rocks.push({ x, z, k, big, yaw: rng.range(0, 6.28), fx, fz, wait: rng.range(0, 1.1) + (1 - d / (u + 7)) * 0.35, time: rng.range(1.1, 1.7), spin: rng.range(4, 9) });
     }
-    let b = foot(f.t); while (b < 90 && edge(...P(f.t, f.s * b)) < 22.5) b += 0.5; const [x, z] = P(f.t, 0), brow = P(f.t, f.s * b); return { ...f, x, z, brow, add, cells, rocks, middle: P(f.t, f.s * (foot(f.t) * 0.45)) };
+    // The great one: slabs as large as houses, boulders all over the heap, and loose ones that roll on past its ends. A few more come down after the rest.
+    else for (let i = 0; i < 150; i++) {
+      const slab = i < 15, loose = i >= 88, t = f.t + rng.range(-1, 1) * (f.half + f.skirt * (loose ? 2.4 : slab ? 0.1 : 0.7)), back = foot(t), u = f.toe + back, d = loose ? rng.range(-3, u - 2) : slab ? rng.range(5, u) : rng.range(1.5, u + 12), v = f.s * (d - f.toe), [x, z] = P(t, v); if (loose && (Math.abs(t - f.t) < f.half + f.skirt * 0.6 && d > 0 || edge(x, z) > -1.5 || THROUGH.some((p, k) => k && nearSeg(x, z, P(p[0] + B, p[1]), P(THROUGH[k - 1][0] + B, THROUGH[k - 1][1]))[0] < 5))) continue;
+      const big = slab || rng.next() < (loose ? 0.25 : 0.66), k = slab ? rng.range(2.1, 3.1) : loose ? rng.range(0.55, 1.15) : big ? rng.range(0.8, 1.8) : rng.range(0.9, 1.9), after = !slab && i % 11 === 5;
+      const [fx, fz] = P(t + rng.range(-4, 4) - (loose ? (t - f.t) * 0.35 : 0), f.s * (back + rng.range(12, 24))); rocks.push({ x, z, k, big, yaw: rng.range(0, 6.28), fx, fz, wait: after ? rng.range(3.4, 5.6) : slab ? rng.range(0.25, 1.5) : rng.range(0.3, 2.3), time: rng.range(1.3, 2.2) * (loose ? 1.25 : 1), spin: rng.range(4, 9) * (slab ? 0.5 : 1) });
+    }
+    let b = foot(f.t); while (b < 90 && !top(...P(f.t, f.s * b), 1.6)) b += 0.5; const [x, z] = P(f.t, 0), brow = P(f.t, f.s * b); return { ...f, x, z, brow, add, cells, rocks, middle: P(f.t, f.s * (foot(f.t) * 0.45)) };
   });
   const holes = HOLES.map((o) => ({ ...o, out: [o.x + Math.sin(o.yaw) * 5, o.z + Math.cos(o.yaw) * 5] }));
   return {
     name: 'canyon', MAP, STEP, PEAK: Math.ceil(HG.reduce((a, b) => Math.max(a, b), 0)) + 1, ROAD: 5, FIELDS: [], HG, holes, edge,
-    ROADS: [TRACK, lineOf(LINES.fork), [...lineOf(LINES.basin)]],
+    ROADS: [TRACK, lineOf(LINES.fork), lineOf(LINES.basin), lineOf(LINES.south)],
     OBJECTIVE: { x: 10, z: 0, yaw: -Math.PI / 2, stand: [7.4, 0] }, // the cell block's door
-    free: (x, z, r) => edge(x, z) + r < -1.2, shut: (x, z) => edge(x, z) > 1.5, high: (x, z) => edge(x, z) > 5, bare: (x, z) => edge(x, z) > -2.5, coast: () => 1e6, gate: (ax) => ax <= 6,
-    breach, falls, fresh: () => HG.set(BASE), raise: (id, k) => { for (const [p, a] of falls[id].add) HG[p] = BASE[p] + a * k; }, // k: how much of it has come down, 0 to 1
+    free: (x, z, r) => edge(x, z) + r < -1.2, shut, top, ground: floorAt, high: (x, z) => edge(x, z) > 5, bare: (x, z) => edge(x, z) > -2.5, coast: () => 1e6, gate: (ax) => ax <= 6,
+    falls, fresh: () => HG.set(BASE), raise: (id, k) => { const f = falls[id]; for (const [p, [a, d]] of f.add) HG[p] = BASE[p] + a * (f.big ? smooth((k - d) / 0.42) : k); }, // k: how much of it has come down, 0 to 1
     lay: (kit) => lay(kit, edge, holes),
   };
 }
@@ -110,11 +148,14 @@ function lay({ rng, m, land, props, solid, strips, box, footprint, toWorld, plot
   for (const [kind, x, z, yaw, k] of [['guard', 16.6, -16.4, 0, 1.2], ['guard', -16.8, 17, Math.PI, 1.2], ['crates', -8.4, -15.6, 0.5, 1.2], ['car', 9.4, 15, 0.35, 1.35], ['well', -7.6, 0.6, 0, 1.1], ['sandbags', 8.6, -14.4, 1.2, 1], ['sandbags', -8.6, 24.8, 0, 1.4], ['sandbags', 8.8, 25, 0, 1.4], ['sandbags', -9, -25, Math.PI, 1.4], ['sandbags', 9.2, -24.8, Math.PI, 1.4]]) { props.push({ kind, x, z, yaw, k }); if (kind === 'guard') solid.push([x, z, 3]); }
   for (const h of holes) { const p = put({ kind: 'cave', x: h.x - Math.sin(h.yaw) * 2.6, z: h.z - Math.cos(h.yaw) * 2.6, k: 1.3, yaw: h.yaw }, { on: any, road: -9 }); if (p) land.add(box(...h.out, 0, 4, 4)); }
 
+  // The bunker that stops the squad on the way out, and sandbags for the men beside it.
+  { const { bunker: [x, z], faces, guards } = m.breach, c = Math.cos(faces), s = Math.sin(faces), p = { kind: 'bunker', x, z, yaw: faces, k: 1 }; props.push(p); land.add(footprint(p)); for (const u of [-3.4, 0, 3.4]) for (const v of [-2, 2]) solid.push([x + u * c + v * s, z - u * s + v * c, 3]); for (const [a, b] of guards.slice(0, 2)) { const q = { kind: 'sandbags', x: a + s * 2.2, z: b + c * 2.2, yaw: faces, k: 1.2 }; props.push(q); land.add(footprint(q)); } }
+
   // Places are given as metres along the track and metres to one side of it. How far it is from there to the foot of the wall:
   const from = (t, side) => { const [x, z, ux, uz] = along(L, Math.max(0, Math.min(L.len, t))); return { nx: -uz * side, nz: ux * side, ux, uz, at: (v) => [x - uz * side * v, z + ux * side * v] }; };
   const room = (o) => { let v = 3; while (v < 60 && edge(...o.at(v)) < -1.6) v += 0.5; return v; };
   // The squad's way is kept clear, and so is the street between the compounds where they cross it.
-  for (const way of [m.route1, breach.path]) for (let i = 1; i < way.length; i++) { const [ax, az] = way[i - 1], [bx, bz] = way[i]; land.add(box((ax + bx) / 2, (az + bz) / 2, Math.atan2(bx - ax, bz - az), 1.9, Math.hypot(bx - ax, bz - az) / 2)); }
+  for (const way of [m.route1, m.breach.path]) for (let i = 1; i < way.length; i++) { const [ax, az] = way[i - 1], [bx, bz] = way[i]; land.add(box((ax + bx) / 2, (az + bz) / 2, Math.atan2(bx - ax, bz - az), 1.9, Math.hypot(bx - ax, bz - az) / 2)); }
   const high = (a, b, gaps, more = {}) => { // a high wall from a to b with gates in it. gaps: the places it leaves open
     const l = Math.hypot(b[0] - a[0], b[1] - a[1]), ux = (b[0] - a[0]) / l, uz = (b[1] - a[1]) / l, cut = gaps.map(([x, z]) => (x - a[0]) * ux + (z - a[1]) * uz).sort((p, q) => p - q); let at = 0;
     for (const g of [...cut, l + 2.9]) { const end = Math.min(l, g - 2.9), run = end - at; if (run > 1.2) { const n = Math.max(1, Math.round(run / 4.86)); for (let i = 0; i < n; i++) { const t = at + run * (i + 0.5) / n, p = { kind: 'mudwall', x: a[0] + ux * t, z: a[1] + uz * t, k: 1.1, sz: run / n / (4.42 * 1.1) * 0.995, yaw: Math.atan2(ux, uz), high: true, ...(more.weak && Math.hypot(a[0] + ux * t - more.weak[0], a[1] + uz * t - more.weak[1]) < 3.4 && { weak: true }) }; props.push(p); land.add(footprint(p)); } } at = g + 2.9; }
@@ -163,7 +204,7 @@ function lay({ rng, m, land, props, solid, strips, box, footprint, toWorld, plot
   for (const [x, y, yaw] of [[383, 121, 0.4], [391, 126, 0.1], [420, 178, 2.6], [366, 146, 3.4], [440, 156, -1.2]]) { const [a, b] = world(x, y); put({ kind: 'tent', x: a, z: b, k: 1.25, yaw }, { gap: 1 }); }
   // Fallen rock along the foot of every wall, and enough of it out in the open for people to fight from.
   const boulder = (x, z, big, rules) => { const p = put({ kind: big ? 'rock2' : 'rock', x, z, k: big ? rng.range(0.8, 1.25) : rng.range(0.8, 1.5), yaw: rng.range(0, 6.28) }, { gap: 0.3, road: 0.6, ...rules }); if (p && big) solid.push([x, z, 3]); return p; };
-  for (const l of [TRACK, lineOf(LINES.fork), lineOf(LINES.finger), lineOf(LINES.north), lineOf(LINES.basin)]) { const M = measure(l); for (const side of [-1, 1]) for (let t = rng.range(0, 8); t < M.len; t += rng.range(5, 13)) { const [x, z, ux, uz] = along(M, t); let v = 3; while (v < 110 && edge(x - uz * side * v, z + ux * side * v) < -2.2) v += 0.5; v -= rng.range(0.4, 2.6); boulder(x - uz * side * v, z + ux * side * v, rng.next() < 0.3); } }
+  for (const l of [TRACK, lineOf(LINES.fork), lineOf(LINES.finger), lineOf(LINES.north), lineOf(LINES.basin), lineOf(LINES.south)]) { const M = measure(l); for (const side of [-1, 1]) for (let t = rng.range(0, 8); t < M.len; t += rng.range(5, 13)) { const [x, z, ux, uz] = along(M, t); let v = 3; while (v < 110 && edge(x - uz * side * v, z + ux * side * v) < -2.2) v += 0.5; v -= rng.range(0.4, 2.6); boulder(x - uz * side * v, z + ux * side * v, rng.next() < 0.3); } }
   { let side = 1; for (let t = Math.max(0, L.at[START] - 60); t < Math.min(L.len, L.at[END] + 170); t += rng.range(7, 12)) { side = rng.next() < 0.75 ? -side : side; const o = from(t, side), v = rng.range(5.5, 15), [x, z] = o.at(v), what = rng.next(); if (what < 0.75) boulder(x, z, what < 0.4); else if (what < 0.92) { const [a, b] = from(t + rng.range(4, 9), side).at(v + rng.range(-2, 2)); if (edge(x, z) < -2 && edge(a, b) < -2 && roadDist(x, z) > 4.2 && roadDist(a, b) > 4.2) fence(x, z, a, b, { kind: 'lowwall', gaps: 0.1 }); } else put({ kind: 'sandbags', x, z, yaw: rng.range(0, 6) }, { gap: 0.4 }); } }
   // Thorn trees and scrub, thicker where water stands after rain. A little of it grows on the plateau too.
   for (let gx = MAP.x0 + 5; gx < MAP.x0 + MAP.w * MAP.cell - 5; gx += 9) for (let gz = MAP.z0 + 5; gz < MAP.z0 + MAP.h * MAP.cell - 5; gz += 9) {

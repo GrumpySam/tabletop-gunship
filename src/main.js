@@ -397,16 +397,16 @@ const shown = new WeakMap(), css = (el, k, v) => { let was = shown.get(el); if (
 const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Reach the enemy radar', null], objective: ['Taking the radar\'s processor', 'Hold them off'], move2: ['Get the part out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
 const RESCUE = { move1: ['Reach the prisoners', null], objective: ['Opening the cells', 'Hold them off'], move2: ['Bring the prisoners out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad and prisoners boarding', 'Keep them covered'] };
 // The canyon closes on the way out. What the squad is doing about it, step by step.
-const BREACH = { fall: ['The canyon wall is coming down', 'Cover the squad'], close: ['The way out is blocked', 'Moving up to the compound'], plant: ['Setting a charge on the wall', 'Hold them off'], clear: ['Charge is set', 'Stand clear of the wall'] };
+const BREACH = { pinned: ['Squad pinned down by a bunker', 'Destroy it. Follow the marker'], still: ['Bunker destroyed', ''], fall: ['The canyon wall is coming down', ''], close: ['The way out is blocked', 'Blow open the wall at the marker'], ask: ['The way out is blocked', 'Blow open the wall at the marker'] };
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 // On the way in the squad leader says why they are here, what they are after and how it will go. Each line: when it is said, how long it stays, what it says.
 const briefing = () => sim.level.rescue
-  ? [[0.8, 4.6, 'Four of our people are held in this canyon, in a walled yard past the village'], [5.5, 3.2, 'We fight our way up the riverbed and get them out of the cells'], [8.8, 5.6, 'Then further up the canyon to the helicopter. Watch the rims for shooters']]
+  ? [[0.8, 4.6, 'Four of our people are held in this canyon, in a walled yard past the village'], [5.5, 3.2, 'We fight our way up the riverbed and get them out of the cells'], sim.level.sides[1] === 'north' ? [8.8, 5.8, 'Then into the side canyon to the north, to the helicopter. Watch the rims'] : [8.8, 6.5, 'Then up the canyon to the east, to the helicopter. Watch the rims']]
   : sim.level.missionKey === 'heloIn'
   ? [[0.8, 6.1, 'New enemy radar in the village. It sees every aircraft we send'], [7, 4.2, 'We take its processor, so we can learn how to blind it'], [11.3, 7.6, `Hill, walled yard, take the part, blow the radar. Then the boat, south-${sim.level.sides[1]}`]]
   : [[0.8, 6.1, 'New enemy radar in the village. It sees every aircraft we send'], [7, 4.2, 'We take its processor, so we can learn how to blind it'], [11.3, 7.4, `Beach, walled yard, take the part, blow the radar. Then the helicopter, north-${sim.level.sides[1]}`]];
 function brief() {
-  if (g.spoke !== sim && sim.phaseTime > 0.8 && sim.phaseTime < 3 && (sim.level.rescue ? audio.bark('rescue-why', 6, ['rescue-what', 'rescue-plan']) : audio.bark('brief-why', 6, ['brief-what', sim.level.missionKey === 'heloIn' ? 'brief-helo' : 'brief-boat']))) g.spoke = sim;
+  if (g.spoke !== sim && sim.phaseTime > 0.8 && sim.phaseTime < 3 && (sim.level.rescue ? audio.bark('rescue-why', 6, ['rescue-what', 'rescue-' + sim.level.sides[1]]) : audio.bark('brief-why', 6, ['brief-what', sim.level.missionKey === 'heloIn' ? 'brief-helo' : 'brief-boat']))) g.spoke = sim;
   while (g.brief?.length && sim.phaseTime > g.brief[0][0]) { const [at, long, line] = g.brief.shift(); if (sim.phaseTime < at + long) say(line, at + long - sim.phaseTime); }
 }
 function hud() {
@@ -414,9 +414,10 @@ function hud() {
   if (g.said !== sim.phase) { g.said = sim.phase; const line = { move1: 'landed', objective: saving ? 'cells' : 'objective', hold: 'pickup', leave: 'aboard' }[sim.phase]; if (line) audio.bark(line, 5); g.chatAt = g.time + 18; }
   if (g.time > (g.chatAt ?? 0)) { g.chatAt = g.time + 16 + Math.random() * 14; if (sim.phase === 'move1' || sim.phase === 'move2') audio.bark('spread'); }
   if (g.outAt && g.time > g.outAt) { g.outAt = 0; audio.bark('norpg', 4); say('Squad is out of rockets. Vehicles are yours', 3, true); }
+  if (sim.works[0] && g.time > (g.nagAt ?? 0)) { g.nagAt = g.time + 16; if (sim.phaseTime > 8) audio.bark(sim.works[0].type + '-still', 4); } // still waiting for the gunship
   text('detail', b ?? `${Math.round(Math.hypot(sim.goal[0] - sim.center.x, sim.goal[1] - sim.center.z))} m to go${sim.contact ? ', slowed by contact' : ''}`);
   if (sim.phase === 'hold' && g.barks?.length && sim.phaseTime > g.barks[0][0]) { const [, line] = g.barks.shift(); audio.bark(line, 4); if (line === 'inbound') say('Pickup inbound. Hold the line!', 3); }
-  const M = TUNING.mission, p = sim.phase === 'objective' || sim.stage === 'plant' ? sim.progress : sim.phase === 'hold' ? sim.phaseTime / M.hold : 0;
+  const M = TUNING.mission, p = sim.phase === 'objective' || sim.works[0] ? sim.progress : sim.phase === 'hold' ? sim.phaseTime / M.hold : 0;
   if ($('bar').hidden !== !p) $('bar').hidden = !p; css($('bar').firstElementChild, 'transform', `scaleX(${p.toFixed(3)})`);
   sim.squad.forEach((m, i) => { const el = $('pips').children[i]; css(el, '--hp', `${Math.round(Math.max(0, m.hp))}%`); el.classList.toggle('out', !m.alive); });
   for (const k of WKEYS) { const w = sim.weapons[k], W = arms()[k], ready = W.heatPerShot ? 1 - w.heat : W.series ? (w.ammo + (w.reload > 0 ? 1 - w.reload / W.reload : 0)) / W.mag : w.reload > 0 ? 1 - w.reload / W.reload : w.ammo / W.mag; const wait = w.locked || (W.series ? !w.ammo : w.reload > 0); wbtn.querySelector('span').children[WKEYS.indexOf(k)].classList.toggle('off', wait); if (k === g.weapon) { css(wbtn.querySelector('u'), 'transform', `scaleX(${ready.toFixed(2)})`); wbtn.classList.toggle('wait', wait); if (W.charge) text('f-note', w.loaded ? `${w.loaded} loaded` : w.ammo ? 'Hold to load' : 'Reloading'); } }
@@ -429,10 +430,10 @@ function hud() {
 // In the canyon rock can come between the player and the squad. Then the game says which way round is the shorter, and the arrow on that side blinks.
 function masked() {
   if (!sim.level.edge || g.time < (g.lookAt ?? 0)) return; g.lookAt = g.time + 0.5; const men = sim.alive.filter((m) => !m.aboard), c = sim.center, seat = tracker?.kind === 'seat'; let way = 0;
-  const o = stage.toSim(org, fwd).origin, dx = o.x - c.x, dz = o.z - c.z, sees = (a) => { const s = Math.sin(a), k = Math.cos(a), e = { x: c.x + dx * k + dz * s, y: o.y, z: c.z + dz * k - dx * s }; return men.filter((m) => sim.visible(e, m)).length * 3 >= men.length; };
+  const o = stage.toSim(org, fwd).origin, dx = o.x - c.x, dz = o.z - c.z, goal = sim.works[0], sees = (a) => { const s = Math.sin(a), k = Math.cos(a), e = { x: c.x + dx * k + dz * s, y: o.y, z: c.z + dz * k - dx * s }; return goal ? sim.visible(e, goal) : men.filter((m) => sim.visible(e, m)).length * 3 >= men.length; }; // while there is something to destroy, that is what has to be in sight
   if (sim.phase === 'insert' || !men.length || sees(0)) g.hid = 0; else if ((g.hid = (g.hid ?? 0) + 0.5) >= 2) for (let d = 10; d <= 120 && !way; d += 10) way = sees(d * Math.PI / 180) ? 1 : sees(-d * Math.PI / 180) ? -1 : 0;
   arrows.forEach((b, i) => b.classList.toggle('hint', seat && way === (i ? 1 : -1)));
-  if (way && g.time > sayUntil && g.time > (g.hidAt ?? 0)) { g.hidAt = g.time + 14; say(`Rock hides your squad. ${seat ? 'Fly' : 'Move'} round to the ${way > 0 ? 'right' : 'left'}`, 3.2); }
+  if (way && g.time > sayUntil && g.time > (g.hidAt ?? 0)) { g.hidAt = g.time + 14; say(`Rock hides ${goal ? 'the target' : 'your squad'}. ${seat ? 'Fly' : 'Move'} round to the ${way > 0 ? 'right' : 'left'}`, 3.2); }
 }
 // Left-right position of a battlefield point as the player sees it, for panning sound.
 function side(x, z) {
@@ -472,9 +473,10 @@ function events() {
     if (e.type === 'rig') { const i = point(e.x - sim.center.x, e.z - sim.center.z), [key, name] = POINTS[i]; dial.call(i, g.time); audio.bark('rigging', 4, 'from-' + key); say(`They are mining the cliff to the ${name}. Take them out!`, 5, true); }
     if (e.type === 'stopped') { audio.bark('hit', 2); say('Cliff charge stopped', 2.4); }
     if (e.type === 'lit') { audio.bark('cliff', 5); say('The charge is lit. Rocks coming down!', 3.2, true); }
-    if (e.type === 'fall') { if (e.big) { audio.bark('cliff', 6); say('They are blowing the cliff. Get back!', 4, true); } else { audio.bark('rockslide', 4); say('Rocks on the path. The squad will be slow getting over', 4, true); } sight.jolt(e.big ? 11 : 5); buzz(e.big ? [120, 60, 300] : [60, 40, 120]); }
-    if (e.type === 'blocked') { audio.bark('blocked', 6); say('The way out is blocked. We will blow our way through that compound', 5); }
-    if (e.type === 'set') { audio.bark('charge-set', 6); say('Charge is set. Stand clear!', 2.6); }
+    if (e.type === 'fall') { if (e.big) { audio.bark('cliff', 6); say('They are blowing the cliff. Get back!', 4, true); } else { audio.bark('rockslide', 4); say('Rocks on the path. The squad will be slow getting over', 4, true); } sight.jolt(e.big ? 11 : 5); buzz(e.big ? [160, 40, 500, 60, 900, 80, 700, 120, 300] : [60, 40, 120]); }
+    if (e.type === 'pinned') { const [x, z] = sim.level.breach.bunker; dial.call(point(x - sim.center.x, z - sim.center.z), g.time); audio.bark('bunker', 6); g.nagAt = g.time + 18; say('Bunker ahead. We cannot get past it, take it out!', 5, true); buzz([60, 40, 60]); }
+    if (e.type === 'cracked') { audio.bark('hit', 3); say('Bunker destroyed', 1.8); sight.jolt(10); buzz(220); }
+    if (e.type === 'ask') { audio.bark('wall', 6); g.nagAt = g.time + 18; say('Blow a hole in the wall at the marker', 5.5, true); buzz([60, 40, 60]); }
     if (e.type === 'breach') { audio.bark('through', 6); say('We are through. Move, move!', 3); sight.jolt(8); buzz(200); }
     if (e.type === 'friendly' && own) { audio.bark('check', 3) ; say('Check fire! That is us', 2, true); }
     if (e.type === 'ricochet' && own) say('Rounds bouncing off armour', 1.4, true);
@@ -531,13 +533,13 @@ function frame(dt) {
       if (!smooth?.busy && quality.add(tracker.clock?.raw || dt)) { log.note(`level ${quality.level} at ${Math.round(sim.time)} s`); sight.set(quality.now); stage.puffs.max = quality.now.puffs; }
       if (g.what === 'stress') stress();
       ray = stage.toSim(org, fwd); while (g.acc >= DT && !sim.outcome) { g.acc -= DT; between.keep(sim); sim.step({ ...ray, trigger: aiming && (g.trigger || g.tap), weapon: g.weapon, zoom: g.zoom ?? undefined }); g.tap = false; }
-      between.show(sim, g.acc / DT, () => { stage.update(dt); stage.aim(aiming ? stage.toSim(org, fwd) : null, g.weapon, dt, g.close); }); events(); engines(); if (sight && sim) g.load = sight.gauge.update(dt, g.weapon, sim.weapons[g.weapon], arms()[g.weapon], { ...(turned.way && !sideways() ? { wide: innerHeight, high: innerWidth } : { wide: innerWidth, high: innerHeight }), way: sideways() }); for (const c of sim ? g.cues.step(sim, g.weapon) : []) audio.cue(c); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
+      between.show(sim, g.acc / DT, () => { stage.update(dt); stage.aim(aiming ? stage.toSim(org, fwd) : null, g.weapon, dt, g.close); }); events(); engines(); if (sight && sim) { sight.page = { ...(turned.way && !sideways() ? { wide: innerHeight, high: innerWidth } : { wide: innerWidth, high: innerHeight }), way: sideways() }; g.load = sight.gauge.update(dt, g.weapon, sim.weapons[g.weapon], arms()[g.weapon], sight.page); } if (stage?.rocks?.rumble) sight.jolt(stage.rocks.rumble * 8); for (const c of sim ? g.cues.step(sim, g.weapon) : []) audio.cue(c); if (stage?.boom) { sight.flash = Math.max(sight.flash, 0.55); stage.boom = 0; } if (stage && sim && g.time >= (g.hudAt ?? 0)) { g.hudAt = g.time + 0.1; hud(); } // in AR every change here makes the phone redraw a screen-sized layer
     } else between.show(sim, g.acc / DT, () => { stage.update(0); stage.aim(null); }); // paused: nothing moves, but what is in view still changes
     pump(ray);
   }
-  if (tracker?.kind === 'seat') { tracker.seat.cruise = ran; if (ran && g.trigger) tracker.seat.shoot(); g.under = ran && tracker.seat.under > 5 ? (g.under ?? 0) + dt : 0; if (g.under > 0.5) say('Lift the phone. The battlefield is out in front of you', 0.4); } const drawing = performance.now(); g.work = drawing - began; if (!ran) smooth?.reset(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
+  if (tracker?.kind === 'seat') { if (ran && g.trigger) tracker.seat.shoot(); g.under = ran && tracker.seat.under > 5 ? (g.under ?? 0) + dt : 0; if (g.under > 0.5) say('Lift the phone. The battlefield is out in front of you', 0.4); } const drawing = performance.now(); g.work = drawing - began; if (!ran) smooth?.reset(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
   // When the sight covers the screen there is no need to draw the battlefield behind it as well.
-  scene.matrixWorldAutoUpdate = true; if (stage) { stage.root.visible = true; const full = sight.draw(camera, [tracker?.room]); drawCost = performance.now() - drawing; stage.root.visible = !full; if (tracker?.room) tracker.room.visible = !full && options.look !== 'full'; scene.matrixWorldAutoUpdate = !full; } // the picture hides everything else, so nothing else needs working out
+  scene.matrixWorldAutoUpdate = true; if (stage) { stage.root.visible = true; sight.goal = g.mode === 'play' ? stage.goal : null; const full = sight.draw(camera, [tracker?.room]); drawCost = performance.now() - drawing; stage.root.visible = !full; if (tracker?.room) tracker.room.visible = !full && options.look !== 'full'; scene.matrixWorldAutoUpdate = !full; } // the picture hides everything else, so nothing else needs working out
   if ($('debug').checked && g.time >= (g.statsAt ?? 0)) { g.statsAt = g.time + 0.25; $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}${sight ? `\npicture ${sight.target.width}x${sight.target.height}, level ${quality.level}${quality.auto ? ' auto' : ''}, ${Math.round((sight.drawn?.tris ?? 0) / 1000)}k triangles` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }
 }
 function stress() {

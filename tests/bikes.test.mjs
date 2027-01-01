@@ -23,12 +23,13 @@ test('bikes: up the riverbed they stop near the squad, and both riders get off a
 });
 test('bikes: along the clifftop they stop short of the edge, and the riders fire down from it', () => {
   let done = 0; for (const seed of [2, 3, 4, 5, 6]) {
-    const s = ready(seed), before = s.stats.kills.soldier, n = sendBikes(s, 3, true); if (!n) continue; run(s, 45, () => { for (const e of s.enemies) if (e.type === 'bike') assert.ok(LAND.edge(e.x, e.z) > 13, 'never over the edge'); return !s.convoy.length && !s.enemies.some((e) => e.type === 'bike'); });
+    const s = ready(seed); let n = 0; for (let i = 0; i < 60 && !(n = sendBikes(s, 3, true)); i++) run(s, 3); if (!n) continue; const before = s.stats.kills.soldier; // on the way, at the first place with a cliff edge to ride to
+    run(s, 45, () => { for (const e of s.enemies) if (e.type === 'bike') assert.ok(LAND.top(e.x, e.z), 'never over the edge'); return !s.convoy.length && !s.enemies.some((e) => e.type === 'bike'); });
     const up = s.enemies.filter((e) => e.rim); assert.equal(up.length + s.stats.kills.soldier - before, n * 2); let shots = 0; const reach = new Set(); run(s, 14, (ev) => { shots += ev.filter((e) => e.type === 'tracer' && e.side === 'soldier').length; for (const e of s.enemies) if (e.rim && Math.hypot(e.rim[0] - e.x, e.rim[1] - e.z) < 3) reach.add(e.id); }); assert.ok(reach.size >= up.length / 2 && shots > 0, `${reach.size} of ${up.length} at the edge, ${shots} shots`); done++;
   } assert.ok(done >= 3, `${done} lots`);
 });
 test('bikes: shot from under them, the riders die or get up again, and nobody is lost or counted twice', () => {
-  let dead = 0, up = 0; for (const [weapon, seed] of [...'abcdefgh'].map((_, i) => [i % 2 ? 'rockets' : 'cannon', i + 1])) {
+  let dead = 0, up = 0; for (const [weapon, seed] of [...'abcdefghijklmnop'].map((_, i) => [i % 2 ? 'rockets' : 'cannon', i + 1])) {
     const s = ready(seed); sendBikes(s, 2, false); run(s, 20, () => s.enemies.filter((e) => e.type === 'bike').length === 2 && s.enemies.every((e) => s.inView(e.x, e.z)));
     const e = s.enemies.find((o) => o.type === 'bike'), before = { ...s.stats.kills }; if (!e) continue; s.hurtEnemy(e, 200, weapon, { x: e.x + 1, z: e.z }, 0); s.hurtEnemy(e, 200, weapon, { x: e.x + 1, z: e.z }, 0); s.step(null); const ev = s.drain().filter((o) => o.type === 'kill'), thrown = s.enemies.filter((o) => o.dazed);
     const fell = s.stats.kills.soldier - before.soldier; assert.equal(s.stats.kills.bike, before.bike + 1); assert.equal(fell + thrown.length, 2); assert.equal(ev.filter((o) => o.kind === 'soldier').length, fell); assert.ok(!s.enemies.includes(e)); dead += fell; up += thrown.length;

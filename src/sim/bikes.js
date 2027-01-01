@@ -16,7 +16,7 @@ export function sendBikes(S, n, top) {
     n = Math.min(n, Math.floor((B.most - heads(S.enemies.filter((e) => e.rim)) - S.convoy.filter((p) => p.rim).length * 2) / 2)); const o = n > 0 && S.lookout(); if (!o) return 0;
     const l = Math.hypot(o.x1 - o.x, o.z1 - o.z) || 1, ox = (o.x1 - o.x) / l, oz = (o.z1 - o.z) / l; from = (i) => [o.x1 + oz * (i - (n - 1) / 2) * 4, o.z1 - ox * (i - (n - 1) / 2) * 4];
     // The bikes stop a little way back from the edge. The riders walk the last few metres and spread out along it.
-    const at = (k, back) => { let x = o.x + oz * k + ox * back, z = o.z - ox * k + oz * back; for (let i = 0; i < 5 && LAND.edge(x, z) < 20; i++) { x += ox * 3; z += oz * 3; } return [x, z]; };
+    const at = (k, back) => { let x = o.x + oz * k + ox * back, z = o.z - ox * k + oz * back; for (let i = 0; i < 8; i++) { if (LAND.top(x, z, 1.2)) return [x, z]; x += ox * 2.5; z += oz * 2.5; } return [o.x + ox * back, o.z + oz * back]; };
     goals = (i) => at((i - (n - 1) / 2) * 9, 8); posts = (i) => [-2.3, 2.3].map((k) => at((i - (n - 1) / 2) * 9 + k, 0));
   } else { const way = S.wayIn('soldier', null); if (!way) return 0; from = () => [way.x, way.z]; }
   let at = S.time; const side = S.rng.next() < 0.5 ? -1 : 1;
@@ -42,7 +42,7 @@ export function ride(S, e, E, dt) {
   const err = wrap(want + clamp(steer, -0.9, 0.9) - e.hull); if (S.fires.length && !S.shy(e, s, c, 1)[2]) slow = 0;
   e.v = Math.max(0, e.v + clamp((e.stopping ? 0 : E.speed * slow * (1 - 0.6 * Math.min(1, Math.abs(err) / 1.1))) - e.v, -E.brake * dt, E.pull * dt));
   e.wheel += (clamp(err * 2.6, -1, 1) - e.wheel) * Math.min(1, dt * 7); e.hull = wrap(e.hull + e.wheel * Math.min(e.v / E.turn, 2.4) * dt);
-  const shut = (a, b) => e.rim ? LAND.edge(a, b) < 14 : isBlocked(L, a, b);
+  const shut = (a, b) => e.rim ? !LAND.top(a, b) : isBlocked(L, a, b);
   if (S.time < (e.slip ?? 0)) { e.v = 4; e.hull += clamp(wrap(want - e.hull), -3.5 * dt, 3.5 * dt); } // walked round a corner it had run into
   const way = S.time < (e.slip ?? 0) ? want : e.hull, x = e.x + Math.sin(way) * e.v * dt, z = e.z + Math.cos(way) * e.v * dt;
   if (!shut(x, z)) { e.x = x; e.z = z; e.snag = Math.max(0, e.snag - dt * 0.5); } else { if (!shut(x, e.z)) e.x = x; else if (!shut(e.x, z)) e.z = z; e.v *= 1 - Math.min(1, dt * 4); if ((e.snag += dt) > 0.4 && S.time > (e.slip ?? 0)) e.slip = S.time + 1.2; if (e.snag > 2.5) { e.slip = 0; e.stopping = true; } } // no way on: get off here
@@ -57,7 +57,7 @@ export function dismount(S, e) {
 }
 // Rider 0 steers, rider 1 sits behind.
 function rider(S, e, i, out) {
-  const side = i ? -1 : 1, s = Math.sin(e.hull), c = Math.cos(e.hull), k = out * side; let x = e.x + c * k, z = e.z - s * k; if (!e.rim && isBlocked(S.level, x, z)) { x = e.x; z = e.z; }
+  const side = i ? -1 : 1, s = Math.sin(e.hull), c = Math.cos(e.hull), k = out * side; let x = e.x + c * k, z = e.z - s * k; if (e.rim ? !LAND.top(x, z) : isBlocked(S.level, x, z)) { x = e.x; z = e.z; }
   S.place('soldier', x, z, 0, { role: i ? 'flank' : 'push', side: e.i % 2 ? -e.way : e.way, plan: null, group: e.group }); const m = S.enemies.at(-1); if (e.rim) Object.assign(m, { rim: e.posts[i], role: 'base', blind: 0, arc: 0 }); return m;
 }
 // Shot from under them. A blast usually kills both. Bullets often leave one lying dazed on the ground, who then gets up and fights.
@@ -65,7 +65,7 @@ export function crash(S, e, weapon, at, who) {
   const W = S.T.weapons[weapon], E = S.T.enemies.bike, tally = (type) => { S.stats.kills[type]++; if (W) S.stats[who ? 'mateKills' : 'playerKills']++; }, luck = E.spill * (W && !W.bullets ? 0.25 : 1), ahead = e.v * 0.22;
   tally('bike'); S.emit('kill', { kind: 'bike', x: e.x, z: e.z, yaw: e.hull ?? e.yaw, weapon, id: e.id, at, body: e, who }); e.hull ??= e.yaw;
   for (const i of [0, 1]) {
-    if (S.rng.next() < luck) { const m = rider(S, e, i, 1.7), x = m.x + Math.sin(e.hull) * ahead, z = m.z + Math.cos(e.hull) * ahead; S.enemies.pop(); if (e.rim || !isBlocked(S.level, x, z)) { m.x = x; m.z = z; } Object.assign(m, { yaw: e.hull + (i ? 0.7 : -0.6), dazed: S.time + S.rng.range(1.3, 2.4), seen: e.seen, seenAt: e.seenAt }); S.spilled.push(m); continue; } // joins the others in the next step, after this shot is done
+    if (S.rng.next() < luck) { const m = rider(S, e, i, 1.7), x = m.x + Math.sin(e.hull) * ahead, z = m.z + Math.cos(e.hull) * ahead; S.enemies.pop(); if (e.rim ? LAND.top(x, z) : !isBlocked(S.level, x, z)) { m.x = x; m.z = z; } Object.assign(m, { yaw: e.hull + (i ? 0.7 : -0.6), dazed: S.time + S.rng.range(1.3, 2.4), seen: e.seen, seenAt: e.seenAt }); S.spilled.push(m); continue; } // joins the others in the next step, after this shot is done
     tally('soldier'); const k = i ? -1.2 : 0.4; S.emit('kill', { kind: 'soldier', x: e.x + Math.sin(e.hull) * k, z: e.z + Math.cos(e.hull) * k, yaw: e.hull, weapon, id: S.nextId++, at, body: null, who });
   }
 }

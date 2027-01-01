@@ -15,13 +15,14 @@ import { Ragdolls } from './ragdoll.js';
 import { noiseTexture } from './noise.js';
 import { bike } from './bike.js';
 import { Rocks } from './rocks.js';
+import { Works } from './works.js';
 import { truck, turret, TURRET } from './truck.js';
 export { SUN };
 
 // How warm the scenery is. People and engines have to be the only white things on the ground: see docs/experiments.md.
-const TONE = { house: 0.35, green: 0.3, crop: 0.45, prop: 0.6, fence: 0.45, pole: 0.35, objective: 0.5, car: 0.35, dish: 0.14, mudwall: 0.32, lowwall: 0.34, rock: 0.36, rock2: 0.36, stall: 0.4, tent: 0.45, cave: 0.35 };
+const TONE = { house: 0.35, green: 0.3, crop: 0.45, prop: 0.6, fence: 0.45, pole: 0.35, objective: 0.5, car: 0.35, dish: 0.14, mudwall: 0.32, lowwall: 0.34, rock: 0.36, rock2: 0.36, stall: 0.4, tent: 0.45, cave: 0.35, bunker: 0.47 };
 const NEAR = 5, TILE = 100, CELL = { squad: 0.14, hostile: 0.14, armour: 0.24, 'armour-top': 0.2, soft: 0.2, 'soft-top': 0.13, bale: 0.4, sandbags: 0.3, car: 0.25, objective: 0.1, radar: 0.08, crates: 0.25, brick: 0.4, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
-const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 6.5, palm: 8.4, acacia: 4.3, scrub: 0.7, rock: 1.7, rock2: 3.5, stall: 2.5, tent: 2.2 }; // rough heights for shadows
+const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 6.5, palm: 8.4, acacia: 4.3, scrub: 0.7, rock: 1.7, rock2: 3.5, stall: 2.5, tent: 2.2, bunker: 4.6 }; // rough heights for shadows
 const LIFT = 0.012; // terrain sits this far above the real surface, in real metres
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -53,7 +54,7 @@ export class Stage {
     this.pool = {}; this.fallen = {}; this.stillAt = null; this.corpses = []; this.tracers = []; this.skips = []; this.darts = []; this.spin = 0.9; this.fell = 0; this.fires = []; this.scars = []; this.boom = 0; this.euler = new THREE.Euler(0, 0, 0, 'YXZ');
     // skips: rounds that bounced off, and sparks. darts: metal thrown down by an airburst. spin, fell: the radar's antenna.
     this.looseFrame = frameOf('tumble', 0.3); this.looseBones = bones(CLIPS.tumble, 0.3); // the pose that loose pieces are taken from
-    this.terrain(); this.units(); this.effects(); this.frame(); if (sim.level.breach) this.rocks = new Rocks(this);
+    this.terrain(); this.units(); this.effects(); this.frame(); if (sim.level.breach) { this.rocks = new Rocks(this); this.works = new Works(this); }
   }
   model(name) {
     if (this.models[name]) return this.models[name]; if (name === 'fence' || PLANTS[name] || DESERT[name]) { const g = this.models[name] = (PLANTS[name] ?? DESERT[name])?.() ?? panel(geometry(name)); g.computeBoundingSphere(); this.lods.push({ g, cell: 1, full: g.index, low: g.index }); return g; }
@@ -309,7 +310,7 @@ export class Stage {
     if (this.skips.length > 150) this.skips.splice(0, this.skips.length - 150);
   }
   handle(ev) {
-    const P = this.puffs; if (ev.type === 'fall') return this.rocks?.start(ev); if (ev.type === 'breach') return this.rocks?.breach(ev);
+    const P = this.puffs; if (ev.type === 'fall') return this.rocks?.start(ev); if (ev.type === 'breach') return this.rocks?.breach(ev); if (ev.type === 'cracked') return this.works?.crack(ev);
     if (ev.type === 'struck') { const e = this.sim.enemies.find((o) => o.id === ev.id), dx = ev.x - ev.at.x, dz = ev.z - ev.at.z, l = Math.hypot(dx, dz) || 1; if (e?.look && this.time - (e.look.hitAt ?? -9) > 0.35) e.look.hitAt = this.time; this.splash(ev.x, ev.z, dx / l, dz / l, 0.9, 5); }
     if (ev.type === 'tracer' && ev.id !== undefined) { const o = (ev.side === 'squad' ? this.sim.squad : this.sim.enemies).find((q) => q.id === ev.id); if (o?.look) o.look.shotAt = this.time; }
     if (ev.type === 'tracer') { // start at the muzzle, with a flash
@@ -503,7 +504,7 @@ export class Stage {
         if (d.fly && t >= 1 && !d.down) { d.down = true; if (d.up > 1) { this.puffs.smoke(x, y, z, 2, 0.6, 2.2, 0.9, 0.35, 0.62); this.splats.push({ x, z, yaw: d.yaw, r: 1.3, flip: 1, map: 'splat1', at: this.time }); } }
         if (d.up > 1 && t < 1 && Math.random() < dt * 40) this.puffs.add(x, y + 1.5 + d.up * 4 * t * (1 - t), z, { r: [0.3, 0.7], life: 0.35, alpha: 0.5, shade: [0.97, 0.7] });
         figure('hostile', x, y + d.up * 4 * t * (1 - t), z, d.yaw, c, c, 0, 0, cooled(age - 2, 20)); if (t < 1) add('shadow', x, y + 0.2, z, 0, f * 0.5); } else vehicle(d.kind, d.x, d.z, d.hull, d.hull, cooled(age, 45), { wreck: { age, tip: d.tip, turn: d.turn } }); }
-    this.fling(dt, n); this.topple(dt); this.rocks?.update(dt, n);
+    this.fling(dt, n); this.topple(dt); this.rocks?.update(dt, n); this.works?.update(dt, n);
     this.scars = this.scars.filter((s) => this.time - s.at < 16);
     for (const s of this.scars) { const i = n.scar ?? 0; if (i >= P.scar.cap) break; n.scar = i + 1; this.lay(P.scar, i, s.x, s.z, s.x, s.r, s.r * 0.8, 0.22); const t = Math.min(1, (this.time - s.at) / 14); P.scar.setColorAt(i, col.setScalar(1.7 * (1 - t) ** 2.4)); }
     // Splashes spread for a moment, then cool from white to nothing.
@@ -587,6 +588,8 @@ export class Stage {
     const S = this.sim, p = ray && S.raycast(ray.origin, ray.dir, false); if (!p || !S.inView(p.x, p.z)) return this.mark.hide();
     this.mark.show(p, S.footprint(weapon), S.T.weapons[weapon].id, { thin: 1.9 / (this.pxPerMetre || 4), yaw: Math.atan2(ray.dir.x, ray.dir.z), dt, alarm, dim: loading(S.weapons[weapon], S.T.weapons[weapon]).wait });
   }
+  // What the squad wants destroyed, for the marker on the screen: where it is in the player's own room, and how large.
+  get goal() { const e = this.sim.works[0]; if (!e) return null; const W = this.sim.T.works[e.type], c = this.sim.center, g = this.goalAt ??= { point: new THREE.Vector3(), r: 0 }; g.point.set((e.x - c.x) / this.k, (heightAt(e.x, e.z) + W.up) / this.k + LIFT, (e.z - c.z) / this.k).applyMatrix4(this.root.matrixWorld); g.r = W.radius / this.k; return g; }
   toSim(origin, dir) {
     this.root.updateWorldMatrix(true, false); const inv = this.clip.uArea.value.copy(this.root.matrixWorld).invert();
     const o = origin.clone().applyMatrix4(inv), d = dir.clone().transformDirection(inv), c = this.sim.center;

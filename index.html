@@ -8,7 +8,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2315191c'/><path d='M16 5v7M16 20v7M5 16h7M20 16h7' stroke='%23ffc23d' stroke-width='3'/></svg>">
 <link rel="stylesheet" href="src/style.css?v=e9a11e45">
 <!-- versions -->
-<meta name="version" content="629603">
+<meta name="version" content="21c767">
 <script type="importmap">
 {
  "imports": {
@@ -21,11 +21,11 @@
   "./src/hangar/page.js": "./src/hangar/page.js?v=4a35f67e",
   "./src/hangar/scene.js": "./src/hangar/scene.js?v=2973db1f",
   "./src/launch.js": "./src/launch.js?v=d8b2ec13",
-  "./src/main.js": "./src/main.js?v=b0ee7231",
+  "./src/main.js": "./src/main.js?v=238435f2",
   "./src/menu.js": "./src/menu.js?v=e002c469",
-  "./src/net/feed.js": "./src/net/feed.js?v=779983a5",
+  "./src/net/feed.js": "./src/net/feed.js?v=e09c6fbc",
   "./src/net/link.js": "./src/net/link.js?v=9b785569",
-  "./src/net/mirror.js": "./src/net/mirror.js?v=87cd5de3",
+  "./src/net/mirror.js": "./src/net/mirror.js?v=9e25c83b",
   "./src/net/pack.js": "./src/net/pack.js?v=f27407d1",
   "./src/net/probe.js": "./src/net/probe.js?v=c2c5e495",
   "./src/net/relay.js": "./src/net/relay.js?v=f8059398",
@@ -39,31 +39,33 @@
   "./src/save.js": "./src/save.js?v=b29d7b66",
   "./src/share.js": "./src/share.js?v=8d05996d",
   "./src/sim/aim.js": "./src/sim/aim.js?v=ca542614",
-  "./src/sim/bikes.js": "./src/sim/bikes.js?v=16438ecb",
-  "./src/sim/canyon.js": "./src/sim/canyon.js?v=dcef8f82",
+  "./src/sim/bikes.js": "./src/sim/bikes.js?v=cb5cad7a",
+  "./src/sim/canyon.js": "./src/sim/canyon.js?v=8f3b46c9",
   "./src/sim/crops.js": "./src/sim/crops.js?v=b83d96dd",
-  "./src/sim/gunner.js": "./src/sim/gunner.js?v=82885bcd",
-  "./src/sim/level.js": "./src/sim/level.js?v=60757195",
+  "./src/sim/gunner.js": "./src/sim/gunner.js?v=0cefd651",
+  "./src/sim/level.js": "./src/sim/level.js?v=b9cf691b",
   "./src/sim/rng.js": "./src/sim/rng.js?v=6ded578d",
-  "./src/sim/rocks.js": "./src/sim/rocks.js?v=d8486053",
+  "./src/sim/rocks.js": "./src/sim/rocks.js?v=88efbb2d",
   "./src/sim/shapes.js": "./src/sim/shapes.js?v=f53c15bb",
-  "./src/sim/sim.js": "./src/sim/sim.js?v=87c85455",
+  "./src/sim/sim.js": "./src/sim/sim.js?v=507de250",
+  "./src/sim/works.js": "./src/sim/works.js?v=589bce6d",
   "./src/track/clock.js": "./src/track/clock.js?v=bb596b65",
   "./src/track/desktop.js": "./src/track/desktop.js?v=a3d8ffde",
   "./src/track/glide.js": "./src/track/glide.js?v=12e59f33",
   "./src/track/hold.js": "./src/track/hold.js?v=d376841d",
   "./src/track/scan.js": "./src/track/scan.js?v=9b8b67d3",
-  "./src/track/seat.js": "./src/track/seat.js?v=d32314cf",
+  "./src/track/seat.js": "./src/track/seat.js?v=0d5694d0",
   "./src/track/smooth.js": "./src/track/smooth.js?v=521dae21",
   "./src/track/viewer.js": "./src/track/viewer.js?v=9f5dd2d7",
   "./src/track/webxr.js": "./src/track/webxr.js?v=edbd66d4",
-  "./src/tuning.js": "./src/tuning.js?v=7281803b",
+  "./src/tuning.js": "./src/tuning.js?v=5a1be8c3",
   "./src/turned.js": "./src/turned.js?v=49652be6",
-  "./src/view/audio.js": "./src/view/audio.js?v=bdbcb84a",
+  "./src/view/audio.js": "./src/view/audio.js?v=e96fe2da",
   "./src/view/between.js": "./src/view/between.js?v=3fb50f58",
   "./src/view/bike.js": "./src/view/bike.js?v=8756ff6d",
   "./src/view/cues.js": "./src/view/cues.js?v=0fdd487d",
-  "./src/view/desert.js": "./src/view/desert.js?v=38caac34",
+  "./src/view/desert.js": "./src/view/desert.js?v=b1d98912",
+  "./src/view/marker.js": "./src/view/marker.js?v=3951ddfd",
   "./src/view/models.js": "./src/view/models.js?v=b803e463",
   "./src/view/noise.js": "./src/view/noise.js?v=022da0d1",
   "./src/view/paint.js": "./src/view/paint.js?v=41c41d0a",
@@ -73,11 +75,12 @@
   "./src/view/ragdoll.js": "./src/view/ragdoll.js?v=bae8e2b9",
   "./src/view/reticle.js": "./src/view/reticle.js?v=a12fe060",
   "./src/view/rig.js": "./src/view/rig.js?v=420c7721",
-  "./src/view/rocks.js": "./src/view/rocks.js?v=17c08cce",
+  "./src/view/rocks.js": "./src/view/rocks.js?v=2b9c67f5",
   "./src/view/sand.js": "./src/view/sand.js?v=072db51a",
-  "./src/view/sight.js": "./src/view/sight.js?v=ff691a63",
-  "./src/view/stage.js": "./src/view/stage.js?v=1bf4e9d1",
+  "./src/view/sight.js": "./src/view/sight.js?v=2d4f1926",
+  "./src/view/stage.js": "./src/view/stage.js?v=b7fb9056",
   "./src/view/truck.js": "./src/view/truck.js?v=a0280458",
+  "./src/view/works.js": "./src/view/works.js?v=35df7207",
   "./vendor/three.core.js": "./vendor/three.core.js?v=d1b39908",
   "./vendor/three.module.js": "./vendor/three.module.js?v=39285d39",
   "./vendor/trystero.js": "./vendor/trystero.js?v=03b10b80"
@@ -147,7 +150,7 @@
     <ol class="tiles">
       <li><div data-picture="chair"></div><b>1. Get comfortable</b><span>Hold the phone up in front of you, not down at your lap.</span></li>
       <li><div data-picture="turnaim"></div><b>2. Turn the phone to aim</b><span>There is nothing to mark, and no camera.</span></li>
-      <li><div data-picture="fly"></div><b>3. Fly round the battlefield</b><span>Hold an arrow to fly. By itself the helicopter drifts slowly, and hovers while you shoot.</span></li>
+      <li><div data-picture="fly"></div><b>3. Fly round the battlefield</b><span>Hold an arrow to see it from another side. The helicopter only moves when you do.</span></li>
     </ol>
     <div class="go"><p id="sit-note" class="note" role="status"></p><button id="go-sit" class="primary">Start</button></div>
   </section>
@@ -245,6 +248,6 @@
   <div id="turn" class="screen shade" hidden><div class="sheet"><h1>Turn your phone sideways</h1><p class="note">The game is laid out for landscape. If the screen stays upright, turn on auto-rotate.</p><button id="turn-skip">Play upright anyway</button></div></div>
   <pre id="stats" hidden></pre>
 </div>
-<script type="module" src="src/main.js?v=b0ee7231"></script>
+<script type="module" src="src/main.js?v=238435f2"></script>
 </body>
 </html>

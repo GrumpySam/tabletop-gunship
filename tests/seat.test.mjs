@@ -23,7 +23,7 @@ test('sitting down, the battlefield comes along when the phone turns past it, bu
 });
 test('sitting down, five minutes of play never bring the battlefield into the lap', () => {
   let q = 7; const R = () => (q = q * 16807 % 2147483647) / 2147483647; for (let game = 0; game < 4; game++) {
-    const s = new Seat(), h = s.half; let yaw = 0, pitch = -55, to = V(0, 0, 0), until = 0, lap = 0, worst = 0, aside = 0; s.hold(held(yaw, pitch)); s.cruise = true; const az = (v) => Math.atan2(-v.x, -v.z) / RAD, el = (v) => Math.asin(v.y) / RAD;
+    const s = new Seat(), h = s.half; let yaw = 0, pitch = -55, to = V(0, 0, 0), until = 0, lap = 0, worst = 0, aside = 0; s.hold(held(yaw, pitch)); const az = (v) => Math.atan2(-v.x, -v.z) / RAD, el = (v) => Math.asin(v.y) / RAD;
     for (let i = 0; i < 300 * 60; i++) { const t = i / 60; if (t > until) { to = V((R() - 0.5) * h * 1.8, 0, (R() - 0.5) * h * 1.8); until = t + 2 + R() * 5; if (R() < 0.08) { lap = t + 1.5; until = t + 5; } }
       if (t < lap) pitch += (-85 - pitch) * 0.08; else { const f = looks(s), g = to.clone().sub(s.eye).normalize(), lim = (v) => Math.max(-1.2, Math.min(1.2, v * 0.12)), dy = az(g) - az(f); yaw += lim(dy - Math.round(dy / 360) * 360); pitch = Math.max(-89, Math.min(60, pitch + lim(el(g) - el(f)))); }
       s.hold(held(yaw, pitch)); s.step(1 / 60, i % 2400 < 200 ? 1 : 0); worst = Math.max(worst, edge(s)); const m = s.middle(V(0, 0, 0)); aside = Math.max(aside, m.angleTo(s.front) / RAD); }
@@ -33,18 +33,19 @@ test('flying round keeps the crosshair on the same spot and shows it from the ot
   const s = new Seat(); s.hold(held(0, -40)); s.hold(held(-9, -36)); run(s, 0.2); const p = spot(s), from = s.eye.clone(); run(s, 4, 1); run(s, 2); assert.ok(spot(s).distanceTo(p) < 0.004, `${spot(s).distanceTo(p)}`);
   const turned = Math.atan2(s.eye.x, s.eye.z) / RAD; assert.ok(turned > 85 && turned < 105, `to the right, ${turned}`); assert.ok(Math.abs(s.eye.length() / from.length() - 1) < 0.12 && Math.abs(s.eye.y - from.y) < 1e-6); assert.equal(s.speed, 0, 'and it comes to a stop'); run(s, 6); assert.ok(Math.abs(lean(s)) < 2, 'level again');
 });
-test('sitting down, the helicopter flies its own way round, never over the player\'s lap, and the crosshair stays put', () => {
-  const s = new Seat(); s.hold(held(0, -30)); s.hold(held(-5, -29)); run(s, 0.2); const p = spot(s), paused = s.round; run(s, 5); assert.equal(s.round, paused, 'not while paused'); s.cruise = true; let off = 0, near = 9, fast = 0;
-  for (let i = 0; i < 960 * 60; i++) { const was = s.eye.clone(); s.step(1 / 60); off = Math.max(off, spot(s).distanceTo(p)); fast = Math.max(fast, was.distanceTo(s.eye) * 60); near = Math.min(near, Math.hypot(Math.max(0, Math.abs(s.eye.x) - s.half), Math.max(0, Math.abs(s.eye.z) - s.half))); }
-  assert.ok(s.round / RAD > 400, `all the way round, ${s.round / RAD}`); assert.ok(off < 0.001, `${off}`); assert.ok(near > 0.75, `the near edge, ${near}`); assert.ok(fast < 0.04, `slowly, ${fast}`);
-  const at = s.round; run(s, 2, -1); assert.ok((at - s.round) / RAD > 35, 'an arrow is much faster'); const then = s.round; run(s, 5); assert.ok(s.round < then - 3 * RAD, 'and the helicopter goes on that way'); assert.ok(spot(s).distanceTo(p) < 0.001);
-  // Aimed at the very edge for half a lap, the spot gives way, slowly, so that the battlefield does not come down over the player.
-  const e = new Seat(); e.hold(held(0, -30)); for (let a = 0; a < 11; a += 0.1) { e.hold(held(0, -30 - a)); e.step(1 / 60); } e.cruise = true; let rate = 0, low = 0; for (let i = 0; i < 480 * 60; i++) { const was = spot(e); e.step(1 / 60); rate = Math.max(rate, spot(e).distanceTo(was) * 60); low = Math.max(low, middle(e)); } assert.ok(low < SEAT.low + SEAT.sink[1] + 0.1, `${low}`); assert.ok(rate < 0.025, `${rate}`);
+test('sitting down, the helicopter stays where it is until an arrow is held, all the way round and never over the player\'s lap', () => {
+  const s = new Seat(); s.hold(held(0, -30)); s.hold(held(-5, -29)); run(s, 0.2); const p = spot(s), e0 = s.eye.clone(), at = s.round; run(s, 600); assert.equal(s.round, at, 'ten minutes without an arrow'); assert.deepEqual(s.eye, e0); assert.ok(spot(s).distanceTo(p) < 1e-6);
+  for (let i = 0; i < 60 * 60; i++) { s.hold(held(-5 + 4 * Math.sin(i / 50), -29 + 3 * Math.sin(i / 70))); s.step(1 / 60); } assert.deepEqual(s.eye, e0, 'nor does aiming move it'); s.hold(held(0, -30)); s.centre(); s.hold(held(-5, -29)); run(s, 0.2); let off = 0, near = 9; const q = spot(s);
+  for (let i = 0; i < 20 * 60; i++) { s.step(1 / 60, 1); off = Math.max(off, spot(s).distanceTo(q)); near = Math.min(near, Math.hypot(Math.max(0, Math.abs(s.eye.x) - s.half), Math.max(0, Math.abs(s.eye.z) - s.half))); }
+  assert.ok((s.round - at) / RAD > 400, `all the way round, ${s.round / RAD}`); assert.ok(off < 0.001, `${off}`); assert.ok(near > 0.85, `the near edge, ${near}`);
+  const then = s.round; run(s, 2, -1); assert.ok((then - s.round) / RAD > 35, 'and back'); run(s, 1.5); const stop = s.round; assert.equal(s.speed, 0, 'let go, it stops'); run(s, 60); assert.equal(s.round, stop, 'and stays there');
+  // Aimed at the very edge for half a lap, the spot gives way, so that the battlefield does not come down over the player.
+  const e = new Seat(); e.hold(held(0, -30)); for (let a = 0; a < 11; a += 0.1) { e.hold(held(0, -30 - a)); e.step(1 / 60); } let rate = 0, low = 0; for (let i = 0; i < 60 * 60; i++) { const was = spot(e); e.step(1 / 60, 1); rate = Math.max(rate, spot(e).distanceTo(was) * 60); low = Math.max(low, middle(e)); } assert.ok(low < SEAT.low + SEAT.sink[1] + 0.1, `${low}`); assert.ok(rate < 0.3, `gives way at ${rate}`);
 });
-test('sitting down, the helicopter hovers while shooting, and then only the phone moves the aim', () => {
-  const s = new Seat(); s.hold(held(0, -30)); s.cruise = true; run(s, 60); s.hold(held(-6, -33)); s.step(1 / 60); const shoot = (secs, fly = 0) => { for (let i = 0; i < secs * 60; i++) { s.shoot(); s.step(1 / 60, fly); } };
-  assert.ok(Math.abs(s.speed) / RAD > 0.3, 'drifting'); shoot(0.9); assert.equal(s.speed, 0, 'soon still'); const e = s.eye.clone(), m = s.middle(V(0, 0, 0)); for (let i = 0; i < 120; i++) { s.hold(held(-6 + 3 * Math.sin(i / 9), -33 + 2 * Math.sin(i / 13))); shoot(1 / 60); } assert.deepEqual(s.eye, e); assert.ok(s.middle(V(0, 0, 0)).angleTo(m) / RAD < 0.05, 'the battlefield stays exactly where it is');
-  run(s, 2); assert.equal(s.speed, 0, 'and for a moment after the last shot'); run(s, 0.6); const slow = Math.abs(s.speed); run(s, 0.5); assert.ok(Math.abs(s.speed) > slow && Math.abs(s.speed) / RAD < 0.4, 'off again gently'); run(s, 6); assert.ok(Math.abs(s.speed) / RAD > 0.3); shoot(2, 1); assert.ok(s.speed / RAD > 20, 'the arrows fly it all the same');
+test('sitting down, only the phone moves the aim while shooting', () => {
+  const s = new Seat(); s.hold(held(0, -30)); run(s, 3, 1); run(s, 2); s.hold(held(-6, -33)); s.step(1 / 60); const shoot = (secs, fly = 0) => { for (let i = 0; i < secs * 60; i++) { s.shoot(); s.step(1 / 60, fly); } };
+  shoot(0.1); const e = s.eye.clone(), m = s.middle(V(0, 0, 0)); for (let i = 0; i < 120; i++) { s.hold(held(-6 + 3 * Math.sin(i / 9), -33 + 2 * Math.sin(i / 13))); shoot(1 / 60); } assert.deepEqual(s.eye, e); assert.ok(s.middle(V(0, 0, 0)).angleTo(m) / RAD < 0.05, 'the battlefield stays exactly where it is');
+  shoot(2, 1); assert.ok(s.speed / RAD > 20, 'the arrows fly it all the same');
 });
 test('the phone turned the other way round is put right at once, and a tilted hand slowly, without moving the aim', () => {
   const s = new Seat(); s.hold(held(0, -40)); run(s, 0.1); s.hold(held(0, -40, 180)); s.step(1 / 60); s.step(1 / 60); assert.ok(Math.abs(lean(s)) < 2); s.hold(held(0, -40, 195)); s.step(1 / 60); const p = spot(s); assert.ok(Math.abs(lean(s)) > 8); run(s, 12); assert.ok(Math.abs(lean(s)) < 1); assert.ok(spot(s).distanceTo(p) < 0.005);

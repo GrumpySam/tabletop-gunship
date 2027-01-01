@@ -1,6 +1,7 @@
 // Stands in for an old phone, to catch code that is too heavy before it reaches one.
-//   node tools/old-phone.mjs [--slow 8] [--level 2] [--dir other/copy] [--port 8120] [--loadout g25,r70f,m179] [--mission canyon] [--only script]
+//   node tools/old-phone.mjs [--slow 8] [--level 2] [--dir other/copy] [--port 8120] [--loadout g25,r70f,m179] [--mission canyon] [--moment slide] [--only script]
 // With a loadout it keeps switching between the three weapons and fires them all.
+// --moment slide measures the canyon wall coming down instead of the last stand.
 // Plays the last stand, firing, in a hidden Edge or Chrome made to look like a touch phone. Two measurements:
 //   script    our own code and the browser's drawing calls, with the processor slowed down `slow` times
 //   graphics  the same frames drawn without a graphics card, so every pixel, corner and pass costs time
@@ -22,7 +23,7 @@ async function session(port, flags, work) {
     return await work(call, run);
   } finally { try { ws?.send(JSON.stringify({ id: 1e6, method: 'Browser.close' })); } catch { /* gone */ } await wait(400); browser.kill(); server.kill(); }
 }
-const lastStand = `game.options.mission='${arg('mission', 'boatIn')}';await game.begin('mission',false);await wait(500);document.getElementById('place-set').click();await wait(200);document.getElementById('place-set').click();await wait(400);const s=game.sim();game.g.paused=true;for(let n=0;!(s.phase==='hold'&&s.phaseTime>22)&&n<30000;n++){for(const m of s.squad)m.hp=100;s.step(null);if(n%20==0)s.drain();}s.drain();game.g.paused=false;`;
+const lastStand = `game.options.mission='${arg('mission', 'boatIn')}';await game.begin('mission',false);await wait(500);document.getElementById('place-set').click();await wait(200);document.getElementById('place-set').click();await wait(400);const s=game.sim();game.g.paused=true;for(let n=0;!(${arg('moment') === 'slide' ? `s.stage==='fall'` : `s.phase==='hold'&&s.phaseTime>22`});n++){if(n>40000)throw new Error('never got there');for(const m of s.squad)m.hp=100;if(s.works[0]&&s.phaseTime>4)s.hurtWork(s.works[0],5);s.step(null);if(n%20==0)s.drain();}s.drain();game.g.paused=false;`;
 // Script time: everything the page's main thread does per frame, from the browser's own counters.
 const kit = arg('loadout', ''), fit = kit && `{const[gun,rocket,missile]='${kit}'.split(',');game.pilot.change((d)=>Object.assign(d.loadouts[d.using],{gun,rocket,missile}));}`, mix = kit ? `let n=0;setInterval(()=>{n++;game.g.trigger=n%4!==0;if(n%4===0)game.g.weapon=['cannon','rockets','atgm'][n/4%3];},250);` : '';
 const script = await session(port, [], async (call, run) => {

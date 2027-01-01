@@ -1,16 +1,15 @@
 // Playing from a chair. The phone only has to know which way it points, so there is no camera, no AR and nothing to mark, and it works on
 // phones without AR and in Safari on an iPhone. The battlefield hangs in one place in front of the player, far enough out that it is never in
-// their lap. The helicopter slowly flies its own way round it, and two buttons fly it faster or the other way, which is what walking round the table does in AR.
+// their lap. The helicopter stays where it is until the player flies it round with two buttons, which is what walking round the table does in AR.
 import * as THREE from '../../vendor/three.module.js';
 import { Clock } from './clock.js';
 // The battlefield is 1 metre wide here. gap: from its nearest edge to the helicopter, over the ground, and high: how far above it, both in metres.
 // low: the middle of the battlefield is never further below level than this in the room, and sink: how much further it may sink for a while when flying round, freely and at the most, in degrees, and how gently it is held in between, in seconds.
-// path: the helicopter's own way round, in degrees a second. It is not a plain circle: sway is how much nearer, higher and faster it gets at times,
-// as a share. fly: with an arrow held, in degrees a second. ease, level: seconds.
-// hover: shooting brings the helicopter to a stop. stay: how long after the last shot it stays there, on and off: how quickly it stops and starts again, in seconds.
+// fly: with an arrow held, in degrees a second. ease, level: seconds.
 // home: the share of the phone's own movement that also brings the battlefield back to its place, along that movement and across it. Small enough not to be noticed.
+// calm: seconds after the last shot before that starts again.
 // lens: the width of the view along the screen's long side, in degrees, close to a phone's AR camera. margin: how far past the edge one can aim before the battlefield comes along, in degrees.
-export const SEAT = { size: 1, gap: 1.05, high: 1.08, low: 30, sink: [3, 10, 9], path: 0.5, sway: { gap: 0.12, high: 0.07, path: 0.35 }, fly: 24, hover: { stay: 2.5, on: 0.2, off: 1.5 }, ease: 0.22, level: 2.5, home: [0.35, 0.12], lens: 65, margin: 3 };
+export const SEAT = { size: 1, gap: 1.05, high: 1.08, low: 30, sink: [3, 10, 9], fly: 24, ease: 0.22, level: 2.5, home: [0.35, 0.12], calm: 2.5, lens: 65, margin: 3 };
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THREE.Quaternion(), UP = V(0, 1, 0), Z = V(0, 0, 1), O = V(), RAD = Math.PI / 180, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), rise = (v) => Math.asin(clamp(v.y, -1, 1));
 
 // Turns the way the phone points into a view of the battlefield. The squad is where the phone pointed when the view was last centred, or, if that
@@ -18,15 +17,15 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), Q = () => new THR
 // "Room" is the player's own surroundings, where the phone turns. turn leads from there to the battlefield.
 export class Seat {
   constructor(half = SEAT.size / 2) {
-    this.half = half; this.round = 0; this.speed = 0; this.flown = 0; this.way = 1; this.cruise = false; this.centred = 0; this.floor = 0; this.eye = V(); this.view = Q(); this.held = Q(); this.was = Q(); this.turn = Q(); this.fresh = true;
+    this.half = half; this.round = 0; this.speed = 0; this.centred = 0; this.floor = 0; this.eye = V(); this.view = Q(); this.held = Q(); this.was = Q(); this.turn = Q(); this.fresh = true;
     this.front = V(0, 0, -1); // where in the room the middle of the battlefield belongs
-    this.hover = 0; this.rest = 0; // hover: 1 while standing still to shoot. rest: seconds left of that
+    this.rest = 0; // seconds left in which nothing but the phone may move the aim, because the player is shooting
     this.under = 0; // how far below the battlefield the phone points, in degrees
     this.f = V(); this.p = V(); this.a = V(); this.b = V(); this.c = V(); this.d = V(); this.q = Q(); this.r = Q(); this.m = new THREE.Matrix4(); this.stand();
   }
   // The way round is a square with well rounded corners, so the near edge stays about as far away at a corner as along a side.
   stand() {
-    const s = Math.sin(this.round), c = Math.cos(this.round), t = this.flown, wide = this.half / (s ** 4 + c ** 4) ** 0.25 + SEAT.gap * 2 * this.half * (1 + SEAT.sway.gap * Math.sin(t / 56)), high = SEAT.high * 2 * this.half * (1 + SEAT.sway.high * Math.sin(t / 40)); this.eye.set(s * wide, high, c * wide);
+    const s = Math.sin(this.round), c = Math.cos(this.round), wide = this.half / (s ** 4 + c ** 4) ** 0.25 + SEAT.gap * 2 * this.half; this.eye.set(s * wide, SEAT.high * 2 * this.half, c * wide);
   }
   // Starts from another side of the battlefield. round: 0 is south of it, a quarter turn east.
   from(round) { this.round = round; this.stand(); this.centre(); }
@@ -47,12 +46,10 @@ export class Seat {
   // Moves the battlefield in the room, about this axis there.
   shift(axis, angle) { this.turn.multiply(this.q.setFromAxisAngle(axis, -angle)); }
   // Called while Fire is held. Then nothing moves the aim but the phone.
-  shoot() { this.rest = SEAT.hover.stay; }
-  // fly: -1 left, 1 right, 0 the helicopter's own way, which goes on in the direction last flown. cruise is off while the game is paused.
+  shoot() { this.rest = SEAT.calm; }
+  // fly: -1 left, 1 right, 0 stay here.
   step(dt, fly = 0) {
-    const still = this.rest > 0, H = SEAT.hover; this.rest = Math.max(0, this.rest - dt); this.hover += (still - this.hover) * (1 - Math.exp(-dt / (still ? H.on : H.off))); if (still && this.hover > 0.98) this.hover = 1; const free = 1 - this.hover;
-    if (fly) this.way = fly; const own = this.cruise ? this.way * SEAT.path * free * (1 + SEAT.sway.path * Math.sin(this.flown / 48)) : 0; if (this.cruise) this.flown += dt * free;
-    this.speed += ((fly * SEAT.fly || own) * RAD - this.speed) * (1 - Math.exp(-dt / SEAT.ease)); if (!fly && !own && Math.abs(this.speed) < 0.002) this.speed = 0;
+    this.rest = Math.max(0, this.rest - dt); this.speed += (fly * SEAT.fly * RAD - this.speed) * (1 - Math.exp(-dt / SEAT.ease)); if (!fly && Math.abs(this.speed) < 0.002) this.speed = 0;
     // Flying, the crosshair stays on the same spot on the ground, so a target can be looked at from its other side.
     if (this.speed) {
       const h = this.half, p = this.ground(this.p); p.set(clamp(p.x, -h, h), this.floor, clamp(p.z, -h, h)); const at = this.room(this.a.copy(p).sub(this.eye).normalize()), d = this.speed * dt; this.round += d; this.stand();
@@ -62,11 +59,11 @@ export class Seat {
     }
     this.settle(); const out = this.follow(); this.straighten(dt, out ? 0.35 : SEAT.level); this.look();
   }
-  // Brings the battlefield back to its place, hidden in the phone's own movement: a phone held still never sees it move.
+  // Brings the battlefield back to its place, hidden in the phone's own movement: a phone held still never sees it move. Not while shooting.
   settle() {
-    const turned = this.r.copy(this.was).invert().premultiply(this.held); this.was.copy(this.held); if (turned.w < 0) turned.set(-turned.x, -turned.y, -turned.z, -turned.w); const w = this.b.set(turned.x, turned.y, turned.z).multiplyScalar(2), much = w.length(); if (much < 1e-6) return;
+    const turned = this.r.copy(this.was).invert().premultiply(this.held); this.was.copy(this.held); if (this.rest) return; if (turned.w < 0) turned.set(-turned.x, -turned.y, -turned.z, -turned.w); const w = this.b.set(turned.x, turned.y, turned.z).multiplyScalar(2), much = w.length(); if (much < 1e-6) return;
     const mid = this.middle(this.c), off = mid.angleTo(this.front); if (off < 1e-4) return; const axis = this.d.crossVectors(mid, this.front).normalize(), along = Math.abs(w.dot(axis));
-    this.shift(axis, Math.min(off, (1 - this.hover) * (along * SEAT.home[0] + Math.sqrt(Math.max(0, much * much - along * along)) * SEAT.home[1])));
+    this.shift(axis, Math.min(off, along * SEAT.home[0] + Math.sqrt(Math.max(0, much * much - along * along)) * SEAT.home[1]));
   }
   // Turned further than the battlefield reaches, the phone takes it along. That also takes out whatever the phone's sense of direction has drifted,
   // and the player turning in the chair. Down it only comes as far as its lowest place: below that, the player looks under it, as under a table.

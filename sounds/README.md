@@ -15,7 +15,7 @@ Each of the eleven weapons has its own sound when it fires, and where it matters
 | Bodkin | `dart`, `pierce` going through armour |
 | Piper, Downpour | `laser`, `heavy`, then `airburst` and `hail` |
 
-The canyon: `hmg-1` and `hmg-2` are the armoured 4x4's heavy machine gun, `rockslide` is rock coming down. The squad calls: `v-guntruck` (followed by a direction), `v-rigging` (men with a charge on the rim, followed by a direction), `v-cliff` (it is about to go), `v-rockslide`, `v-blocked`, `v-charge-set` and `v-through`.
+The canyon: `hmg-1` and `hmg-2` are the armoured 4x4's heavy machine gun, `rockslide` is rock coming down, `cliff-fall` the great collapse. The squad calls: `v-guntruck` (followed by a direction), `v-rigging` (men with a charge on the rim, followed by a direction), `v-cliff` (it is about to go), `v-rockslide`, `v-bunker` (the bunker has stopped them) and `v-bunker-still` (a reminder), `v-wall` (open the wall for us) and `v-wall-still`, and `v-through`. `v-rescue-east` and `v-rescue-north` are the briefing, by where the pickup will be.
 
 Motorbikes: `bike` is one engine loop for all of them, louder as the nearest gets closer and higher as it goes faster. `crash` is one going down.
 

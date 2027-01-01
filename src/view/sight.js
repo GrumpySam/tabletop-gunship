@@ -6,6 +6,7 @@
 import * as THREE from '../../vendor/three.module.js';
 import { noiseTexture } from './noise.js';
 import { Gauge } from './reticle.js';
+import { Marker } from './marker.js';
 const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 // Shrinks to a quarter. rgb keeps only what is bright enough to glow, a keeps plain brightness.
 const DOWN = `precision mediump float; uniform sampler2D tMap; uniform highp vec2 uPx; uniform float uFirst, uKnee; varying highp vec2 vUv;
@@ -42,7 +43,7 @@ export class Sight {
     const pass = (fragmentShader, uniforms, vertexShader = VERT) => new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, depthTest: false, depthWrite: false });
     this.pass = { down: pass(DOWN, { tMap: u(null), uPx: u(new THREE.Vector2()), uFirst: u(0), uKnee: u(0.75) }), meter: pass(METER, { tMap: u(null), tWas: u(null), uK: u(1) }) };
     this.mat = pass(FINISH, { tMap: u(this.target.texture), tGlow: u(this.quarter.texture), tWide: u(this.wide.texture), tMeter: u(null), tNoise: u(noiseTexture()), uPx: u(new THREE.Vector2()), uGrain: u(new THREE.Vector2()), uShift: u(new THREE.Vector2()), uAlpha: u(0), uFlash: u(0), uRoll: u(0), uLine: u(1), uSide: u(0), uOurs: u(new THREE.Color(...BLUE)), uKey: u(0.2) }, FINISH_VERT); this.mat.transparent = true;
-    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); this.quad.frustumCulled = false; this.quad.matrixAutoUpdate = false; this.quad.renderOrder = 999; this.quad.visible = false; scene.add(this.quad); this.gauge = new Gauge(); this.quad.add(this.gauge.mesh);
+    this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.mat); this.quad.frustumCulled = false; this.quad.matrixAutoUpdate = false; this.quad.renderOrder = 999; this.quad.visible = false; scene.add(this.quad); this.gauge = new Gauge(); this.marker = new Marker(); this.goal = null; this.page = { wide: 800, high: 400 }; this.quad.add(this.gauge.mesh, this.marker.mesh);
     this.flat = new THREE.Scene(); this.flat.matrixWorldAutoUpdate = false; this.sheet = new THREE.Mesh(this.quad.geometry, this.pass.down); this.sheet.frustumCulled = false; this.flat.add(this.sheet); this.eye = new THREE.Camera(); this.eye.matrixWorldAutoUpdate = false;
     this.p = new THREE.Vector3(); this.q = new THREE.Quaternion(); this.s = new THREE.Vector3(); this.size = new THREE.Vector2(); this.was = new THREE.Color();
   }
@@ -69,7 +70,7 @@ export class Sight {
     const a = Math.max(0, Math.min(1, (this.zoom - 1.02) / 0.4)); this.quad.visible = false; if (a <= 0) return false;
     const r = this.renderer, xrCam = r.xr.isPresenting ? r.xr.getCamera().cameras[0] : null, lens = xrCam ?? camera;
     this.cam.projectionMatrix.copy(lens.projectionMatrix); const e = this.cam.projectionMatrix.elements; e[0] *= this.zoom; e[5] *= this.zoom; if (this.shake > 0.05) { const i = this.side ? 9 : 8; e[i] += (Math.random() - 0.5) * this.shake / 400; e[17 - i] += (Math.random() - 0.3) * this.shake / 200; } this.cam.projectionMatrixInverse.copy(this.cam.projectionMatrix).invert();
-    this.cam.matrixWorld.compose(this.pos, this.quat, this.s.set(1, 1, 1)); this.cam.matrixWorldInverse.copy(this.cam.matrixWorld).invert();
+    this.cam.matrixWorld.compose(this.pos, this.quat, this.s.set(1, 1, 1)); this.cam.matrixWorldInverse.copy(this.cam.matrixWorld).invert(); this.marker.place(this.goal, this.cam, this.dt, this.page);
     const v = xrCam?.viewport; if (v) this.size.set(v.z, v.w); else r.getDrawingBufferSize(this.size); const f = Math.min(1, this.now.px / Math.max(this.size.x, this.size.y)), w = Math.max(4, Math.round(this.size.x * f)), h = Math.max(4, Math.round(this.size.y * f)), n = this.mat.uniforms;
     if (this.target.width !== w || this.target.height !== h) { this.target.setSize(w, h); n.uPx.value.set(1 / w, 1 / h); this.quarter.setSize(Math.max(2, w >> 2), Math.max(2, h >> 2)); this.wide.setSize(Math.max(2, w >> 4), Math.max(2, h >> 4)); }
     const rows = Math.min(this.size.y, 420); n.uGrain.value.set(rows * this.size.x / this.size.y / 256, rows / 256); n.uSide.value = this.side ? 1 : 0; n.uLine.value = Math.PI * Math.min((this.side ? this.size.x : this.size.y) / 1.5, 330);
@@ -82,5 +83,5 @@ export class Sight {
     r.setRenderTarget(old); r.setClearColor(this.was, alpha); r.xr.enabled = xr; this.scene.background = bg; for (const o of shown) o.visible = true;
     const tick = Math.floor(this.time * 24); n.uShift.value.set((tick * 0.6180339) % 1, (tick * 0.7548776) % 1); n.uRoll.value = (this.time * 0.07) % 1; n.uFlash.value = this.flash; n.uAlpha.value = a; this.quad.visible = true; return a >= 1;
   }
-  dispose() { this.quad.removeFromParent(); this.quad.geometry.dispose(); this.mat.dispose(); this.gauge.mesh.geometry.dispose(); this.gauge.mesh.material.dispose(); for (const m of Object.values(this.pass)) m.dispose(); for (const t of [this.target, this.quarter, this.wide, ...this.meter]) t.dispose(); }
+  dispose() { this.quad.removeFromParent(); this.quad.geometry.dispose(); this.mat.dispose(); this.gauge.mesh.geometry.dispose(); this.gauge.mesh.material.dispose(); this.marker.dispose(); for (const m of Object.values(this.pass)) m.dispose(); for (const t of [this.target, this.quarter, this.wide, ...this.meter]) t.dispose(); }
 }
