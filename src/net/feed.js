@@ -1,16 +1,18 @@
 // The phone that runs the mission. Sends the other phone what is happening and carries out the shots it fires.
 import { Out, In, Sure, Heard, NEWS, ORDERS } from './pack.js';
-export const PHASES = ['insert', 'move1', 'objective', 'move2', 'hold', 'board', 'leave', 'breach'], STAGES = [null, 'trap', 'fall', 'close', 'ask'], TYPES = ['soldier', 'soft', 'armour', 'bike'], GUNS = ['cannon', 'rockets', 'atgm'];
+export const PHASES = ['insert', 'move1', 'objective', 'move2', 'hold', 'board', 'leave', 'breach', 'load'], STAGES = [null, 'trap', 'fall', 'close', 'ask'], TYPES = ['soldier', 'soft', 'armour', 'bike'], GUNS = ['cannon', 'rockets', 'atgm'];
 export const KILLERS = [null, ...GUNS, 'grenade', 'launcher'], LOBS = ['grenade', 'smoke', 'launcher'], PLAIN = ['taken', 'detonate', 'surround', 'rush', 'won', 'lost', 'trap', 'ask'];
 export const SHOOTERS = [['squad', 'rifle'], ['squad', 'saw'], ['soldier', 'sniper'], ['soldier'], ['soft'], ['armour'], ['door', 'mini'], ['bike']];
-export const SHOT = 1, KILL = 2, CRUSH = 3, DOWN = 4, TRACER = 5, LOB = 6, RPG = 7, INCOMING = 8, CONTACT = 9, WORD = 10, SHELL = 11, BROKE = 12, PARKED = 13, ROCK = 14; // ROCK: a charge on the rim, or rock that came down, or the hole in the wall
+export const SHOT = 1, KILL = 2, CRUSH = 3, DOWN = 4, TRACER = 5, LOB = 6, RPG = 7, INCOMING = 8, CONTACT = 9, WORD = 10, SHELL = 11, BROKE = 12, PARKED = 13, ROCK = 14, GOAL = 15; // ROCK: a charge on the rim, or rock that came down, or the hole in the wall
+// What only some missions have: the leader's car and plane, places that burn, lorries driving off. WHYS: why the mission was lost.
+export const GOALS = ['bosscar', 'bossout', 'bossaway', 'bossdead', 'rolling', 'close', 'inferno', 'driveoff'], WHYS = [null, 'plane', 'leader', 'blast', 'prisoners'], CRAFT = ['helicopter', 'boat', 'convoy'], FLIGHT = ['wait', 'roll'];
 export const ROCKS = ['rig', 'stopped', 'lit', 'fall', 'breach'];
 const ROOM = 520, LOOSE = 30, code = (list, x) => Math.max(0, list.indexOf(x)), at = (kind, when) => new Out(40).u8(kind).u16(Math.round(when * 60));
 // A car that broke down, and how it was rolling at that moment.
 const broken = (h, e, when) => at(BROKE, when).u16(h.id).pos(h.x, h.z).turn(h.hull).face(h.yaw).i16(h.v * 100).u8(code(KILLERS, e.weapon)).u8((e.who ?? 0) + (e.crew ? 2 : 0));
 const parked = (b, when) => at(PARKED, when).u16(b.id).pos(b.x, b.z).turn(b.hull); // a motorbike its riders have left
 const rock = (what, id, when, long = false) => at(ROCK, when).u8(ROCKS.indexOf(what) + (long ? 8 : 0)).u8(id);
-const word = (w, when) => at(WORD, when).u8(PLAIN.indexOf(w)).done();
+const word = (w, when, why) => at(WORD, when).u8(PLAIN.indexOf(w)).u8(code(WHYS, why)).done(), goal = (e) => at(GOAL, e.when).u8(GOALS.indexOf(e.type)).pos(e.x ?? 0, e.z ?? 0).u8(Math.round(e.extra ?? e.r ?? 0)).done();
 // How each event is written down. Tracers may get lost on the way; the rest are sent until they arrive.
 const WRITE = {
   fire: (e) => e.who ? null : at(SHOT, e.when).u8(code(GUNS, e.weapon)).pos(e.s.to.x, e.s.to.y, e.s.to.z).u16(e.s.target?.id ?? 0),
@@ -39,8 +41,9 @@ export class Feed {
       if (this.off && (e.type === 'fire' || e.type === 'tracer')) continue; // nobody is listening; keep only what changed the mission
       if (e.type === 'tracer') { if (this.loose.length < LOOSE) this.loose.push(at(TRACER, e.when).u8(SHOOTERS.findIndex(([s, g]) => s === e.side && (!g || g === e.gun))).u16(e.id).pos(e.to.x, e.to.z).done()); }
       else if (e.type === 'crush') this.sure.add(crushed(this.props.get(e.p), e.yaw, e.by, e.when));
-      else if (e.type === 'end') this.sure.add(word(e.outcome === 'won' ? 'won' : 'lost', e.when));
+      else if (e.type === 'end') this.sure.add(word(e.outcome === 'won' ? 'won' : 'lost', e.when, this.sim.why));
       else if (PLAIN.includes(e.type)) this.sure.add(word(e.type, e.when));
+      else if (GOALS.includes(e.type)) this.sure.add(goal(e));
       else { const o = WRITE[e.type]?.(e); if (o) this.sure.add(o.done()); }
     }
   }
@@ -48,9 +51,11 @@ export class Feed {
   packet(now, { paused = false, own = null } = {}) {
     const S = this.sim, tr = S.transport, o = new Out().u8(NEWS).u8(this.join & 255).u16(Math.round(S.time * 60)).u16(this.heard.upTo);
     o.bits(paused, S.contact, S.bound, S.detonated, tr.visible, S.taken, S.finale, own?.aim).u8(code(PHASES, S.phase)).u16(Math.round(S.phaseTime * 60)).u8(STAGES.indexOf(S.stage)).u8(Math.round(S.progress * 255)).u8(S.leg).pos(S.center.x, S.center.z);
-    o.u8(tr.kind === 'boat' ? 1 : 0).pos(tr.x, tr.y, tr.z).turn(tr.yaw).i16(tr.v * 100).i16(tr.turn * 1000).u8(tr.guns.length); for (const g of tr.guns) o.face(g.yaw);
+    o.u8(code(CRAFT, tr.kind)).pos(tr.x, tr.y, tr.z).turn(tr.yaw).i16(tr.v * 100).i16(tr.turn * 1000).u8(tr.guns.length); for (const g of tr.guns) o.face(g.yaw);
     for (const m of S.squad) { o.bits(m.alive, m.aboard, m.moving, m.planting, m.target, m.post, m.post?.q, m.post?.by?.big); if (!m.aboard) o.pos(m.x, m.z).face(m.yaw).u8(Math.max(0, Math.ceil(Math.min(200, m.hp)))); }
     if (S.level.rescue) { o.u8(S.freed.length); for (const p of S.freed) { o.bits(p.alive, p.aboard, p.moving, p.hidden, p.crouch, false, false, false); if (!p.aboard) o.pos(p.x, p.z).face(p.yaw); } }
+    if (S.flight) { const f = S.flight, p = f.plane; o.u8(code(FLIGHT, f.state)).u16(Math.round(f.left * 10)).pos(p.x, p.y, p.z).turn(p.yaw).u16(S.boss?.id ?? 0); }
+    if (S.level.evac || S.level.exfil.kind === 'convoy') { o.u8(S.cars.length); for (const c of S.cars) o.u8(c.state === 'gone' ? 1 : 0).pos(c.x, c.z).turn(c.yaw).i16(c.v * 100); }
     if (own?.aim) this.sight(o, own);
     o.u8(Math.min(255, S.stats.playerKills)).u8(Math.min(255, S.stats.mateKills)).u8(Math.min(255, S.stats.friendlyHits));
     const list = S.enemies.slice(0, 80); o.u8(list.length); for (const e of list) { o.u16(e.id).u8(code(TYPES, e.type) + (e.moving ? 4 : 0) + (e.engaged ? 8 : 0) + (e.fleeing ? 16 : 0) + (e.seen ? 32 : 0) + (e.hull !== undefined ? 64 : 0) + (e.dazed > S.time ? 128 : 0)).pos(e.x, e.z).face(e.yaw); if (e.hull !== undefined) o.turn(e.hull); }

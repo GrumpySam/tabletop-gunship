@@ -1,3 +1,4 @@
+import { SPOKEN } from '../story.js';
 import { POINTS } from '../compass.js';
 // Recorded effects and squad voices from /sounds. Until a file has loaded, a synthesised sound stands in. Threat sounds are panned to where the threat is relative to the camera.
 // The master table: [takes, or 0 for a single file; how hard it is overdriven; how loud it is at volume 1, in decibels]. Overdrive brings the quiet part of a blast forward and gives deep sounds overtones that
@@ -42,7 +43,8 @@ export function loudness(b, speech = false) {
 }
 // Brings a recording to the wanted loudness.
 export function level(b, want, speech) { const k = 10 ** ((want - loudness(b, speech)) / 20); for (const d of channels(b)) for (let i = 0; i < d.length; i++) d[i] *= k; return b; }
-export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'taken', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound', 'smoke', 'frag', 'broke', 'radar-down', 'cells', 'freed', 'careful-cells', 'lost-one', 'rim', 'bikes', 'bikes-rim', 'guntruck', 'rigging', 'rockslide', 'cliff', 'trap', 'sniper', 'sniper-still', 'sniper-down', 'wall', 'wall-still', 'through', 'brief-why', 'brief-what', 'brief-boat', 'brief-helo', 'rescue-why', 'rescue-what', 'rescue-east', 'rescue-north', ...POINTS.map(([k]) => 'from-' + k)];
+const OWN = { leader: 'air-', workers: 'oil-', staff: 'emb-', crew: 'mkt-' }; // spoken only in one mission
+export const LINES = ['norpg', 'contact', 'fire', 'rpg', 'down', 'mags', 'vehicle', 'armour', 'hit', 'check', 'landed', 'objective', 'taken', 'careful', 'pickup', 'aboard', 'spread', 'overrun', 'charge', 'inbound', 'smoke', 'frag', 'broke', 'radar-down', 'cells', 'freed', 'careful-cells', 'lost-one', 'rim', 'bikes', 'bikes-rim', 'guntruck', 'rigging', 'rockslide', 'cliff', 'trap', 'sniper', 'sniper-still', 'sniper-down', 'wall', 'wall-still', 'through', 'brief-why', 'brief-what', 'brief-boat', 'brief-helo', 'rescue-why', 'rescue-what', 'rescue-east', 'rescue-north', ...SPOKEN, ...POINTS.map(([k]) => 'from-' + k)];
 // The last step before the speaker: untouched up to 0.6, then rounded off so that it never passes 0.86.
 export const ceiling = (x) => { const a = Math.abs(x); return a < 0.6 ? x : Math.sign(x) * (0.6 + 0.26 * Math.tanh((a - 0.6) / 0.26)); };
 // Half a second of nothing, as a sound file.
@@ -119,11 +121,11 @@ export class Audio {
   report() { const c = this.ctx; if (!c) return 'not available'; return `${this.stream ? 'through a player' : 'straight'}, ${c.state}, ${this.stuck > 1 ? 'but silent' : 'playing'}, ${Object.keys(this.clips ?? {}).length} of ${this.total ?? '?'} clips loaded, page counts as ${navigator.audioSession?.type ?? 'unknown'}, player ${this.player ? this.player.paused ? `stopped ${this.refused ?? ''}` : 'on' : 'not used'}, restarts ${this.renewed}`; }
   rest() { this.player?.pause(); }
   stop() { this.on = this.testing = false; clearTimeout(this.soon); this.hush(); this.rest(); this.ctx?.suspend().catch(() => {}); }
-  // Which weapons are on board. Only their recordings are loaded, and those of weapons left behind are let go.
-  carry(ids) { this.arms = new Set(ids); if (this.clips) this.ready = this.load(); }
+  // Which weapons are on board and which mission it is. Only their recordings are loaded, and the others are let go.
+  carry(ids, goal) { this.arms = new Set(ids); this.goal = goal; if (this.clips) this.ready = this.load(); }
   async load() {
     this.clips ??= {};
-    const c = this.ctx, wanted = [...Object.entries(SOUND).filter(([, [, , , arm]]) => !arm || this.arms?.has(arm)).flatMap(([k, [n]]) => n ? Array.from({ length: n }, (_, i) => `${k}-${i + 1}`) : k), ...LINES.map((l) => 'v-' + l)]; this.total = wanted.length;
+    const c = this.ctx, wanted = [...Object.entries(SOUND).filter(([, [, , , arm]]) => !arm || this.arms?.has(arm)).flatMap(([k, [n]]) => n ? Array.from({ length: n }, (_, i) => `${k}-${i + 1}`) : k), ...LINES.filter((l) => !SPOKEN.includes(l) || l.startsWith(OWN[this.goal] ?? '?')).map((l) => 'v-' + l)]; this.total = wanted.length;
     for (const n in this.clips) if (!wanted.includes(n)) delete this.clips[n]; const names = wanted.filter((n) => !this.clips[n]);
     await Promise.all(names.map(async (n) => { try { const r = await fetch(new URL(`../../sounds/${n}.mp3`, import.meta.url), { cache: 'no-cache' }); if (r.ok) { const b = await c.decodeAudioData(await r.arrayBuffer()), [, drive, want] = SOUND[n.replace(/-\d+$/, '')] ?? []; if (drive) shape(b, drive); this.clips[n] = level(b, want ?? VOICE, !want); } } catch { /* the synthesised sound stays in use */ } }));
     this.rotor();

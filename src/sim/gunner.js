@@ -1,6 +1,6 @@
 // A simulated gunner for headless balance runs. Its hand shake is synthetic, not recorded from a person.
 import { makeRng } from './rng.js';
-import { heightAt } from './level.js';
+import { heightAt } from './level.js'; import { hotAt } from './goals.js';
 import { TUNING } from '../tuning.js';
 const EYE = { x: 0, y: 0.6 * TUNING.scale.span, z: 0.57 * TUNING.scale.span }; // a phone about 0.8 m from a 1 m area
 export const SKILL = { reaction: 0.4, slewDeg: 50, tremorDeg: 0.45, wanderDeg: 0.55, flyDeg: 20 };
@@ -38,7 +38,7 @@ export class Gunner {
     for (const e of [...sim.works, ...sim.enemies]) {
       if (!sim.inView(e.x, e.z, 0.97) || !sim.visible(o, e)) continue;
       const d = Math.hypot(e.x - cx, e.z - cz);
-      let s = value[kind(e)] * 14 - d + (this.side ? this.side * (e.x - cx) * 0.25 : 0) + (e.id === this.target?.id ? 8 : 0) + (e === sim.pinner ? 45 : 0); // the marker is on whoever pins the squad
+      let s = value[kind(e)] * 14 - d + (this.side ? this.side * (e.x - cx) * 0.25 : 0) + (e.id === this.target?.id ? 8 : 0) + (e === sim.pinner || e.boss ? 45 : 0); // the marker is on whoever pins the squad
       if (this.policy !== 'mixed' && sim.T.weapons[this.policy].vs[kind(e)] === 0) s -= 500;
       if (this.policy === 'mixed' && !Object.values(sim.T.weapons).some((W) => W.vs[kind(e)] > 0)) s -= 500; // nothing on board can hurt it
       if (s > score) { score = s; best = e; }
@@ -64,6 +64,7 @@ export class Gunner {
         const step = Math.min(e, (this.k.slewDeg * Math.PI / 180) * dt, e * dt * 9 + 1e-5);
         if (e > 1e-6) { this.yaw += ey / e * step; this.pitch += ep / e * step; }
         if (this.policy === 'mixed' && !sim.weapons[this.weapon].loaded) this.weapon = this.pickFor(sim, type);
+        if (sim.boss === t || hotAt(sim.level, t.x, t.z, 6 + this.k.wanderDeg * 6)) this.weapon = 'cannon'; // the leader is wanted alive, and some places must not burn
         const danger = this.weapon !== 'cannon' && sim.squad.some((m) => m.alive && !m.aboard && Math.hypot(m.x - t.x, m.z - t.z) < sim.reach(this.weapon) + 1.5);
         const useful = sim.T.weapons[this.weapon].vs[type] > 0;
         trigger = useful && !danger && e < 0.035;

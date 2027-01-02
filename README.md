@@ -78,7 +78,18 @@ The gun stops a car first: it rolls to a halt, steams, and its crew may climb ou
 
 Rockets and missiles lean slightly towards an enemy close to where you aimed, to make up for hand shake. The guns barely do. Piper does not at all: it follows your aim.
 
-There are two maps and three missions. *Shore landing* and *Air assault* are the radar raid in the village, by boat or by helicopter. *Canyon rescue* is in a desert canyon. The village has two places on the beach for the boat and two on the hill for the helicopter. Which ones a mission uses is drawn anew each time, and the squad leader says where the pickup will be. The canyon has two places to land, west and south, and two to be picked up, east and north, drawn the same way.
+There are six maps and seven missions. Tap one to play it. Each card has a switch: **Random** draws the way in and the way out in the background, **Choose route** asks which two you want and shows them on a small map. The weapons come after that.
+
+The first three are the village and the canyon. *Shore landing* and *Air assault* are the radar raid in the village, by boat or by helicopter. *Canyon rescue* is in a desert canyon. The village has two places on the beach for the boat and two on the hill for the helicopter. Which ones a mission uses is drawn anew each time, and the squad leader says where the pickup will be. The canyon has two places to land, west and south, and two to be picked up, east and north, drawn the same way.
+
+| Mission | What the squad has to do | What is different |
+| --- | --- | --- |
+| Night airfield | Take a militia leader alive before their plane leaves | The plane leaves after about a minute and a half. Stop the leader's car with the gun and you win 45 seconds. A missile would kill them, and the mission is lost. Only the gun near the plane, too |
+| Oil field | Free four workers | Marked circles round the tanks, the wells and the refinery. Only the gun inside them: the first heavy hit at the edge is a warning, the next one, or one right in the middle, sets it all off |
+| Embassy | Get six staff into two lorries, then walk out | The squad holds the yard while the staff board, the lorries drive away, and then it is the squad's turn |
+| Crash site | Get a helicopter crew of three out of a market district | A convoy of three armoured lorries picks everybody up on a wide avenue |
+
+Each of the four has two ways in and two ways out, so four routes. Near a marked circle the crosshair turns red with a heavy weapon, and the game says "Only the gun in here".
 
 On the way in the squad leader explains why they are there and how the mission will go. The radar has to stay whole until they have the part, so there is a warning if you fire at it. After that their charge destroys it, or you can do it yourself.
 
@@ -90,7 +101,7 @@ The soldiers on the cliffs have sniper rifles. They do no more harm than a rifle
 
 Soldiers on the rim sometimes carry a charge to a place above the squad's path. The game says so and a light blinks where they work. They need about 8 seconds, and then a short fuse burns. Shoot them before that and nothing happens. If the rocks come down, the squad climbs over them at less than half its pace. The settings are `director.rim.charge` in `src/tuning.js`.
 
-There are no tanks in the canyon. In their place come armoured 4x4s: pickups with steel plates and a heavy machine gun on the roof that fires in bursts. They drive like cars. One missile stops one, or three standard rockets, or the 30 mm gun; the lighter guns need long, steady fire. The settings are `enemies.light` in `src/tuning.js`.
+Only the village has tanks. In their place come armoured 4x4s: pickups with steel plates and a heavy machine gun on the roof that fires in bursts. They drive like cars. One missile stops one, or three standard rockets, or the 30 mm gun; the lighter guns need long, steady fire. The settings are `enemies.light` in `src/tuning.js`.
 
 Motorbikes come only in the canyon, alone or up to four together, with two soldiers on each. Some race up the riverbed, and their riders get off 30 to 45 metres from the squad. Others ride over the plateau to the edge of the cliff, and their riders fire down from there. The squad radio says which direction they come from, and the compass marks it. A blast usually kills both riders; bullets often leave one dazed on the ground, who then gets up and fights. The settings are `director.bikes` and `enemies.bike` in `src/tuning.js`, the rules in `src/sim/bikes.js`.
 
@@ -108,7 +119,7 @@ Nothing marks where enemies will come from. Buildings block sight and gunfire fo
 
 ## Hangar and loadouts
 
-**Play** opens the hangar: the helicopter in the mist, with all eleven weapons on the floor in front of it. Tap a weapon to walk up to it and see what it is good against, then **Fit this one**. The weapons that fly have an amber outline. There are three loadouts at the top, each with a gun, a rocket and a missile, and the pencil names the one that is chosen. **Choose mission** goes on.
+After the mission comes the hangar: the helicopter in the mist, with all eleven weapons on the floor in front of it. Tap a weapon to walk up to it and see what it is good against, then **Fit this one**. The weapons that fly have an amber outline. There are three loadouts at the top, each with a gun, a rocket and a missile, and the pencil names the one that is chosen. **Continue** goes on.
 
 Everything is open from the first game. Until the first mission is finished, the game recommends the standard weapons, with one button back to them. It also says when nothing in a loadout can stop a tank. Two players always fly with the standard weapons.
 
@@ -170,12 +181,14 @@ On iPhones and iPads, the page then loads Variant's script, which sends Variant 
 
 - `src/tuning.js`: every number that shapes the game
 - `src/options.js`: player choices and design comparisons
+- `src/missions.js`: the mission cards and the choice of a route
 - `src/menu.js`: the pages around a mission, the settings, the sound controls and the developer code
 - `src/save.js`: what a save holds, how it is checked and repaired, and the backup link. `src/pilot.js` is its page, `src/arsenal.js` the list of weapons
 - `src/pictures.js`: the drawings in the menus and for marking the play area
 - `img/`: menu pictures, taken from the game itself
 - `src/sim/`: the mission, seeded and independent of the browser
-- `src/sim/level.js`: the village, its hills, and how enemies find their way through either map
+- `src/sim/level.js`: the village, its hills, and how enemies find their way through every map
+- `src/sim/airfield.js`, `oilfield.js`, `embassy.js`, `market.js`: the four newer maps, with the tools they share in `src/sim/ground.js`. What is special about their missions is in `src/sim/goals.js`, every text and spoken line in `src/story.js`. `src/view/places.js` holds their buildings, `src/view/grounds.js` their ground, `src/view/extras.js` the plane, the lorries and the marked circles
 - `src/sim/canyon.js`: the canyon, traced from a depth map of a real one, and everything that stands in it. `src/view/desert.js` holds its buildings and plants, `src/view/sand.js` its ground
 - The village is planned like an old street village: farm plots side by side along two long streets, each boundary fenced once for both neighbours, with yards, orchards, beds and crop strips behind. Everything reserves its measured footprint before it is placed, and a test fails if two things overlap
 - `src/view/`: drawing and sound. `rig.js` holds the soldiers' skeleton and movement

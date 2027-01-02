@@ -6,9 +6,9 @@
 <meta name="theme-color" content="#15191c">
 <title>Tabletop Gunship</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%2315191c'/><path d='M16 5v7M16 20v7M5 16h7M20 16h7' stroke='%23ffc23d' stroke-width='3'/></svg>">
-<link rel="stylesheet" href="src/style.css?v=e9a11e45">
+<link rel="stylesheet" href="src/style.css?v=5bd48230">
 <!-- versions -->
-<meta name="version" content="768c5e">
+<meta name="version" content="f6b5b7">
 <script type="importmap">
 {
  "imports": {
@@ -18,19 +18,20 @@
   "./src/framelog.js": "./src/framelog.js?v=a7eb7707",
   "./src/hangar/arms3d.js": "./src/hangar/arms3d.js?v=0085bb1b",
   "./src/hangar/helicopter.js": "./src/hangar/helicopter.js?v=4ac21e9d",
-  "./src/hangar/page.js": "./src/hangar/page.js?v=4a35f67e",
+  "./src/hangar/page.js": "./src/hangar/page.js?v=b99b9417",
   "./src/hangar/scene.js": "./src/hangar/scene.js?v=2973db1f",
   "./src/launch.js": "./src/launch.js?v=d8b2ec13",
-  "./src/main.js": "./src/main.js?v=f2b9d9fc",
-  "./src/menu.js": "./src/menu.js?v=e002c469",
-  "./src/net/feed.js": "./src/net/feed.js?v=418eb79f",
+  "./src/main.js": "./src/main.js?v=3f1e3b17",
+  "./src/menu.js": "./src/menu.js?v=8e4cea63",
+  "./src/missions.js": "./src/missions.js?v=43e710f8",
+  "./src/net/feed.js": "./src/net/feed.js?v=547cfa91",
   "./src/net/link.js": "./src/net/link.js?v=9b785569",
-  "./src/net/mirror.js": "./src/net/mirror.js?v=ff150012",
+  "./src/net/mirror.js": "./src/net/mirror.js?v=23064fe4",
   "./src/net/pack.js": "./src/net/pack.js?v=f27407d1",
   "./src/net/probe.js": "./src/net/probe.js?v=c2c5e495",
   "./src/net/relay.js": "./src/net/relay.js?v=f8059398",
-  "./src/net/session.js": "./src/net/session.js?v=ac43fa5c",
-  "./src/options.js": "./src/options.js?v=2b698488",
+  "./src/net/session.js": "./src/net/session.js?v=90f93bcf",
+  "./src/options.js": "./src/options.js?v=f80fce5e",
   "./src/pictures.js": "./src/pictures.js?v=f6d6cb6d",
   "./src/pilot.js": "./src/pilot.js?v=f8098f9b",
   "./src/placement.js": "./src/placement.js?v=46910aa3",
@@ -39,17 +40,24 @@
   "./src/save.js": "./src/save.js?v=b29d7b66",
   "./src/share.js": "./src/share.js?v=8d05996d",
   "./src/sim/aim.js": "./src/sim/aim.js?v=ca542614",
+  "./src/sim/airfield.js": "./src/sim/airfield.js?v=35c9661c",
   "./src/sim/bikes.js": "./src/sim/bikes.js?v=43642179",
-  "./src/sim/canyon.js": "./src/sim/canyon.js?v=1a3de25f",
+  "./src/sim/canyon.js": "./src/sim/canyon.js?v=36e1b7a2",
   "./src/sim/crops.js": "./src/sim/crops.js?v=b83d96dd",
-  "./src/sim/gunner.js": "./src/sim/gunner.js?v=97e60c26",
-  "./src/sim/level.js": "./src/sim/level.js?v=1e0fe391",
+  "./src/sim/embassy.js": "./src/sim/embassy.js?v=3d5b55c2",
+  "./src/sim/goals.js": "./src/sim/goals.js?v=5bd88132",
+  "./src/sim/ground.js": "./src/sim/ground.js?v=4841e9be",
+  "./src/sim/gunner.js": "./src/sim/gunner.js?v=23014276",
+  "./src/sim/level.js": "./src/sim/level.js?v=67408ab5",
+  "./src/sim/market.js": "./src/sim/market.js?v=e0ea0aa3",
+  "./src/sim/oilfield.js": "./src/sim/oilfield.js?v=6051dd41",
   "./src/sim/rng.js": "./src/sim/rng.js?v=6ded578d",
   "./src/sim/rocks.js": "./src/sim/rocks.js?v=add03af8",
   "./src/sim/shapes.js": "./src/sim/shapes.js?v=f53c15bb",
-  "./src/sim/sim.js": "./src/sim/sim.js?v=04e8af7e",
+  "./src/sim/sim.js": "./src/sim/sim.js?v=639630ee",
   "./src/sim/snipers.js": "./src/sim/snipers.js?v=8aa060d8",
   "./src/sim/works.js": "./src/sim/works.js?v=1686f8a7",
+  "./src/story.js": "./src/story.js?v=aab1ca3d",
   "./src/track/clock.js": "./src/track/clock.js?v=bb596b65",
   "./src/track/desktop.js": "./src/track/desktop.js?v=a3d8ffde",
   "./src/track/glide.js": "./src/track/glide.js?v=12e59f33",
@@ -59,17 +67,20 @@
   "./src/track/smooth.js": "./src/track/smooth.js?v=521dae21",
   "./src/track/viewer.js": "./src/track/viewer.js?v=9f5dd2d7",
   "./src/track/webxr.js": "./src/track/webxr.js?v=edbd66d4",
-  "./src/tuning.js": "./src/tuning.js?v=514fd5ba",
+  "./src/tuning.js": "./src/tuning.js?v=288f9cc4",
   "./src/turned.js": "./src/turned.js?v=49652be6",
-  "./src/view/audio.js": "./src/view/audio.js?v=199bc4fc",
+  "./src/view/audio.js": "./src/view/audio.js?v=55e13f60",
   "./src/view/between.js": "./src/view/between.js?v=3fb50f58",
   "./src/view/bike.js": "./src/view/bike.js?v=8756ff6d",
   "./src/view/cues.js": "./src/view/cues.js?v=0fdd487d",
-  "./src/view/desert.js": "./src/view/desert.js?v=38caac34",
+  "./src/view/desert.js": "./src/view/desert.js?v=18d44bb7",
+  "./src/view/extras.js": "./src/view/extras.js?v=36e4cd04",
+  "./src/view/grounds.js": "./src/view/grounds.js?v=7a07b443",
   "./src/view/marker.js": "./src/view/marker.js?v=3951ddfd",
   "./src/view/models.js": "./src/view/models.js?v=b803e463",
   "./src/view/noise.js": "./src/view/noise.js?v=022da0d1",
   "./src/view/paint.js": "./src/view/paint.js?v=41c41d0a",
+  "./src/view/places.js": "./src/view/places.js?v=1162a6ca",
   "./src/view/plants.js": "./src/view/plants.js?v=6f89b703",
   "./src/view/puffs.js": "./src/view/puffs.js?v=5cae096d",
   "./src/view/quality.js": "./src/view/quality.js?v=73da0f7a",
@@ -79,7 +90,7 @@
   "./src/view/rocks.js": "./src/view/rocks.js?v=80501c6d",
   "./src/view/sand.js": "./src/view/sand.js?v=c352ab1f",
   "./src/view/sight.js": "./src/view/sight.js?v=2d4f1926",
-  "./src/view/stage.js": "./src/view/stage.js?v=baa18180",
+  "./src/view/stage.js": "./src/view/stage.js?v=6135e8d9",
   "./src/view/truck.js": "./src/view/truck.js?v=a0280458",
   "./src/view/works.js": "./src/view/works.js?v=05aa7d11",
   "./vendor/three.core.js": "./vendor/three.core.js?v=d1b39908",
@@ -129,12 +140,8 @@
   </section>
 
   <section id="missions" class="screen page" hidden>
-    <header><button class="back">Back</button><h1>Choose a mission</h1><button id="who" class="small" data-page="hangar"></button></header>
-    <div class="cards three">
-      <button class="card" data-mission="boatIn"><img src="img/boat.webp" alt=""><b>Shore landing</b><span>In by boat, out by helicopter</span></button>
-      <button class="card" data-mission="heloIn"><img src="img/helicopter.webp" alt=""><b>Air assault</b><span>In by helicopter, out by boat</span></button>
-      <button class="card" data-mission="canyon"><img src="img/canyon.webp" alt=""><b>Canyon rescue</b><span>Free the prisoners</span></button>
-    </div>
+    <header><button class="back">Back</button><h1>Choose a mission</h1><button id="who" class="small" data-page="pilot"></button></header>
+    <div id="mission-cards"></div>
   </section>
 
   <section id="area" class="screen page" hidden>
@@ -173,7 +180,7 @@
       <li><div data-picture="square"></div><b>Mark the play area</b><span>On the floor or on a table. Sitting down, there is nothing to mark.</span></li>
       <li><div data-picture="look"></div><b>Look around</b><span>Move the phone to aim. Your squad is blue and stays in the middle.</span></li>
       <li><div data-picture="weapon"></div><b>Change weapon</b><span>The gun for soldiers, rockets for cars, the missile for tanks. The 2× button looks closer.</span></li>
-      <li><div data-picture="fire"></div><b>Fire</b><span>Cover the squad until they have done their job and are picked up. In the canyon, move round when rock is in the way, and stop the motorbikes before their riders get off.</span></li>
+      <li><div data-picture="fire"></div><b>Fire</b><span>Cover the squad until they have done their job and are picked up. Where circles are marked on the ground, use only the gun. In the canyon, move round when rock is in the way.</span></li>
     </ol>
   </section>
 
@@ -249,6 +256,6 @@
   <div id="turn" class="screen shade" hidden><div class="sheet"><h1>Turn your phone sideways</h1><p class="note">The game is laid out for landscape. If the screen stays upright, turn on auto-rotate.</p><button id="turn-skip">Play upright anyway</button></div></div>
   <pre id="stats" hidden></pre>
 </div>
-<script type="module" src="src/main.js?v=f2b9d9fc"></script>
+<script type="module" src="src/main.js?v=3f1e3b17"></script>
 </body>
 </html>

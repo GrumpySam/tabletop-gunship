@@ -6,7 +6,7 @@ import { bring, open, settle } from '../sim/rocks.js';
 import { stand } from '../sim/works.js';
 import { press, relax } from '../sim/snipers.js';
 import { Out, In, Sure, Heard, NEWS, ORDERS } from './pack.js';
-import { PHASES, STAGES, ROCKS, ROCK, TYPES, GUNS, KILLERS, LOBS, PLAIN, SHOOTERS, SHOT, KILL, CRUSH, DOWN, TRACER, LOB, RPG, INCOMING, CONTACT, WORD, SHELL, BROKE, PARKED } from './feed.js';
+import { PHASES, STAGES, ROCKS, ROCK, TYPES, GUNS, KILLERS, LOBS, PLAIN, SHOOTERS, SHOT, KILL, CRUSH, DOWN, TRACER, LOB, RPG, INCOMING, CONTACT, WORD, SHELL, BROKE, PARKED, GOAL, GOALS, WHYS, CRAFT, FLIGHT } from './feed.js';
 const turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const KEEP = 40, OVER = 0.25, QUIET = 1.5; // updates kept; seconds of guessing ahead when none arrive; seconds without any before the guns wait
 
@@ -31,9 +31,11 @@ export class Mirror extends Sim {
   }
   read(r, tick) {
     const s = { t: tick / 60 }; [s.paused, s.contact, s.bound, s.detonated, s.visible, s.taken, s.finale, s.own] = r.bits(); s.phase = PHASES[r.u8()]; s.phaseTime = r.u16() / 60; s.stage = STAGES[r.u8()] ?? null; s.progress = r.u8() / 255; s.leg = r.u8(); s.c = [r.pos(), r.pos()];
-    s.craft = r.u8() ? 'boat' : 'helicopter'; s.tr = [r.pos(), r.pos(), r.pos()]; s.yaw = r.turn(); s.v = r.i16() / 100; s.turn = r.i16() / 1000; s.guns = Array.from({ length: r.u8() }, () => r.face());
+    s.craft = CRAFT[r.u8()]; s.tr = [r.pos(), r.pos(), r.pos()]; s.yaw = r.turn(); s.v = r.i16() / 100; s.turn = r.i16() / 1000; s.guns = Array.from({ length: r.u8() }, () => r.face());
     s.squad = this.squad.map(() => { const b = r.bits(); return { b, ...(!b[1] && { x: r.pos(), z: r.pos(), yaw: r.face(), hp: r.u8() }) }; });
     s.freed = !this.level.rescue ? [] : Array.from({ length: r.u8() }, () => { const b = r.bits(); return { b, ...(!b[1] && { x: r.pos(), z: r.pos(), yaw: r.face() }) }; });
+    if (this.flight) s.flight = { state: FLIGHT[r.u8()], left: r.u16() / 10, at: [r.pos(), r.pos(), r.pos()], yaw: r.turn(), boss: r.u16() };
+    s.cars = this.level.evac || this.level.exfil.kind === 'convoy' ? Array.from({ length: r.u8() }, () => ({ state: r.u8() ? 'gone' : 'go', x: r.pos(), z: r.pos(), yaw: r.turn(), v: r.i16() / 100 })) : [];
     if (s.own) s.own = { eye: { x: r.pos(), y: r.pos(), z: r.pos() }, x: r.pos(), z: r.pos(), weapon: GUNS[r.u8()] ?? 'cannon' };
     s.kills = [r.u8(), r.u8()]; s.friendly = r.u8(); s.enemies = new Map();
     for (let n = r.u8(); n > 0; n--) { const id = r.u16(), b = r.u8(), e = { type: TYPES[b & 3] ?? 'soldier', moving: !!(b & 4), engaged: !!(b & 8), fleeing: !!(b & 16), seen: !!(b & 32), dazed: !!(b & 128), x: r.pos(), z: r.pos(), yaw: r.face() }; if (b & 64) e.hull = r.turn(); s.enemies.set(id, e); }
@@ -67,7 +69,7 @@ export class Mirror extends Sim {
     const a = this.snaps[0], b = this.snaps[1] ?? a, k = b === a ? 0 : clamp((t - a.t) / (b.t - a.t), 0, 1 + OVER / (b.t - a.t)), now = k >= 1 ? b : a;
     const mix = (p, q) => p + (q - p) * k, go = (o, p, q) => { if (!q || Math.abs(p.x - q.x) + Math.abs(p.z - q.z) > 25) q = p; o.x = mix(p.x, q.x); o.z = mix(p.z, q.z); o.yaw = turn(p.yaw, q.yaw, Math.min(1, k)); };
     this.contact = now.contact; this.bound = now.bound ? {} : null; this.leg = now.leg; this.detonated = now.detonated; this.taken = now.taken; this.finale = now.finale ? this.finale ?? {} : null; this.mate = now.own || null;
-    if (now.phase !== this.phase) this.turnTo(now.phase); this.phaseTime = now.phaseTime + Math.max(0, t - now.t); this.stage = now.stage; this.progress = now.phase === 'breach' ? now.progress : clamp(this.phaseTime / this.T.mission.take, 0, 1); for (const r of this.rigs.values()) if (!r.fuse) r.done = this.rigged(r) ? r.done + DT : 0;
+    if (now.phase !== this.phase) this.turnTo(now.phase); this.phaseTime = now.phaseTime + Math.max(0, t - now.t); this.stage = now.stage; this.progress = now.phase === 'breach' || now.phase === 'load' ? now.progress : clamp(this.phaseTime / (this.level.take ?? this.T.mission.take), 0, 1); for (const r of this.rigs.values()) if (!r.fuse) r.done = this.rigged(r) ? r.done + DT : 0;
     { const e = stand(this); if (e) { const hp = this.T.works[e.type].hp * (1 - this.progress); if (hp < e.hp - 1) e.hitAt = this.time; e.hp = Math.max(1, hp); } }
     this.center.x = mix(a.c[0], b.c[0]); this.center.z = mix(a.c[1], b.c[1]); Object.assign(this.stats, { playerKills: now.kills[0], mateKills: now.kills[1], friendlyHits: now.friendly });
     const tr = this.transport; tr.visible = now.visible; if (tr.kind !== now.craft) tr.kind = now.craft; const jump = a.craft !== b.craft || Math.hypot(a.tr[0] - b.tr[0], a.tr[2] - b.tr[2]) > 25; [tr.x, tr.y, tr.z] = a.tr.map((p, i) => jump ? now.tr[i] : mix(p, b.tr[i])); tr.yaw = jump ? now.yaw : turn(a.yaw, b.yaw, k); tr.v = now.v; tr.turn = now.turn;
@@ -81,6 +83,8 @@ export class Mirror extends Sim {
       if (this.gone.has(id)) continue; const p = a.enemies.get(id), q = b.enemies.get(id), n = now.enemies.get(id) ?? p ?? q; if (k >= 1 && !q) continue; let e = this.bodies.get(id); if (!e) this.bodies.set(id, e = { id, type: n.type, hp: this.T.enemies[n.type].hp, sees: true, panic: 0, ...(n.type === 'soldier' && !n.dazed && this.seat(n, a, b)) });
       go(e, p ?? q, q ?? p); Object.assign(e, { moving: n.moving, engaged: n.engaged, fleeing: n.fleeing, seen: n.seen, dazed: n.dazed }); if (n.hull !== undefined) e.hull = turn((p ?? q).hull ?? n.hull, (q ?? p).hull ?? n.hull, Math.min(1, k)); this.enemies.push(e);
     }
+    if (now.flight) { const f = this.flight, p = f.plane, [A, B] = [a.flight, b.flight]; f.state = now.flight.state; f.left = mix(A.left, B.left); [p.x, p.y, p.z] = A.at.map((q, i) => mix(q, B.at[i])); p.yaw = turn(A.yaw, B.yaw, Math.min(1, k)); this.boss = this.enemies.find((e) => e.id === now.flight.boss) ?? null; }
+    this.cars = now.cars.map((n, i) => { const c = { ...n }, p = a.cars[i], q = b.cars[i]; if (p && q) go(c, p, q); return c; });
     if (this.bodies.size > 200) for (const [id] of this.bodies) if (!a.enemies.has(id) && !b.enemies.has(id)) this.bodies.delete(id);
   }
   // Somebody who turns up where a motorbike was a moment ago has just got off it. seat: 0 steered, 1 sat behind.
@@ -105,7 +109,8 @@ export class Mirror extends Sim {
     if (kind === CONTACT) { Object.assign(e, { x: r.pos(), z: r.pos() }); const f = r.u8(); return { ...e, what: TYPES[f & 3], rim: !!(f & 4), n: f >> 3 }; }
     if (kind === PARKED) return { ...e, id: r.u16(), x: r.pos(), z: r.pos(), hull: r.turn() };
     if (kind === ROCK) { const f = r.u8(); return { ...e, what: ROCKS[f & 7], long: f > 7, id: r.u8() }; }
-    if (kind === WORD) return { ...e, word: PLAIN[r.u8()] };
+    if (kind === WORD) return { ...e, word: PLAIN[r.u8()], why: WHYS[r.u8()] };
+    if (kind === GOAL) return { ...e, what: GOALS[r.u8()], x: r.pos(), z: r.pos(), n: r.u8() };
     return null;
   }
   happen() { if (!this.due.length) return; const now = this.due.filter((e) => e.t <= this.time); if (!now.length) return; this.due = this.due.filter((e) => e.t > this.time); now.sort((a, b) => a.t - b.t); for (const e of now) this.act(e, this.time - e.t > 1); }
@@ -130,8 +135,9 @@ export class Mirror extends Sim {
       if (e.what === 'fall') { this.rigs.delete(e.id); if (e.id < 2 && this.phase === 'breach') this.path = this.level.breach.path; return bring(this, e.id, stale || e.long); } if (e.what === 'breach') { open(this, stale || e.long); if (this.phase === 'move2') this.path = this.level.breach.path; return; }
       const [x, z] = this.level.falls[e.id]?.brow ?? [0, 0], r = this.rigs.get(e.id) ?? { done: 0, fuse: 0, at: [x, z] }; if (e.what === 'stopped') this.rigs.delete(e.id); else { if (e.what === 'lit') r.fuse = this.time + 3; this.rigs.set(e.id, r); } if (!stale && !e.long) this.emit(e.what, { id: e.id, x, z }); return;
     }
-    if (e.kind === WORD) { if (e.word === 'won' || e.word === 'lost') return this.finish(e.word); if (!stale) this.emit(e.word, { x: OBJECTIVE.x, z: OBJECTIVE.z }); }
+    if (e.kind === WORD) { if (e.word === 'won' || e.word === 'lost') { if (e.why) this.why = e.why; return this.finish(e.word); } if (!stale) this.emit(e.word, { x: OBJECTIVE.x, z: OBJECTIVE.z }); }
     if (stale) return;
+    if (e.kind === GOAL) return void this.emit(e.what, { x: e.x, z: e.z, r: e.n, extra: e.n });
     if (e.kind === TRACER && e.as) {
       const [side, gun] = e.as, o = side === 'squad' ? this.squad[e.id] : side === 'door' ? this.transport.guns[e.id] : this.bodies.get(e.id); if (!o || (side !== 'door' && o.x === undefined)) return; let from;
       if (side === 'door') { const [x, z] = this.beside(o.left, o.front); from = { x, y: Math.max(0, heightAt(x, z)) + this.transport.y + o.up, z }; } else from = ground(o.x, o.z, side === 'squad' ? 1.8 : this.T.enemies[side].height * 1.4);
@@ -146,6 +152,7 @@ export class Mirror extends Sim {
   }
   // Damage is decided by the other phone. Here a near miss only makes them flinch.
   hurtEnemy(e, dmg, weapon, at) { if (at && e.hp > 0 && e.type === 'soldier' && !this.gone.has(e.id)) this.emit('struck', { x: e.x, z: e.z, id: e.id, at }); }
+  spark() {}
   hurtHulk() {}
   hurtWork() {}
   blowRadar() {}

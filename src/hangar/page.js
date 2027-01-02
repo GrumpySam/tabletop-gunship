@@ -9,7 +9,7 @@ const ALL = Object.fromEntries(Object.entries(SLOTS).flatMap(([slot, s]) => Obje
 export const NO_TANKS = 'Nothing in this loadout stops a tank. Huntsman, Piper and Bodkin do.';
 
 export class HangarPage {
-  // on.closer(): a weapon is about to be shown up close, on.farther(): back to all of them, on.next(): on to the missions, on.rename().
+  // on.closer(): a weapon is about to be shown up close, on.farther(): back to all of them, on.next(): on with these weapons, on.rename().
   constructor(pilot, on) { Object.assign(this, { pilot, on, seen: null, flat: false }); $('hangar-name').onclick = () => on.rename(); }
   get order() { return this.scene ? this.layers[ALL[this.seen].slot] : Object.keys(SLOTS[ALL[this.seen].slot].weapons); }
   open() { this.seen = null; this.up = true; this.draw(); this.start(); }
@@ -49,7 +49,7 @@ export class HangarPage {
     } else {
       $('hangar-side').replaceChildren(...(this.flat ? [] : Object.values(flies).map((id) => make('button', { className: 'pick', onclick: () => this.look(id) }, make('small', { textContent: ALL[id].kind }), make('b', { textContent: ALL[id].name })))), ...(this.flat ? [] : advice));
       if (this.flat) $('hangar-list').replaceChildren(...advice, ...Object.entries(SLOTS).map(([slot, s]) => { const id = flies[slot]; return make('section', { className: 'group arm' }, make('h2', { textContent: s.label }), choice(s.label, Object.fromEntries(Object.entries(s.weapons).map(([v, a]) => [v, a.name])), id, (v) => { this.fit(v); this.draw(); }), make('p', { className: 'note' }, make('b', { textContent: ALL[id].kind }), `. ${ALL[id].what}`)); }), note('This phone cannot show the hangar itself, so here are the weapons as a list.'));
-      go.textContent = 'Choose mission'; go.onclick = () => this.on.next();
+      go.textContent = 'Continue'; go.onclick = () => this.on.next();
     }
     $('hangar-go').replaceChildren(go); this.mark(); this.scene?.look(seen, this.panel());
   }

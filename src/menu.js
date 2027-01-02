@@ -2,7 +2,7 @@
 import { OPTIONS } from './options.js';
 import { picture, ICONS } from './pictures.js';
 const $ = (id) => document.getElementById(id);
-const PARENT = { home: 'home', viewer: 'home', hangar: 'home', missions: 'hangar', area: 'missions', sit: 'missions', settings: 'home', guide: 'home', pilot: 'home', gate: 'home', dev: 'home' };
+const PARENT = { home: 'home', viewer: 'home', missions: 'home', hangar: 'missions', area: 'hangar', sit: 'hangar', settings: 'home', guide: 'home', pilot: 'home', gate: 'home', dev: 'home' };
 export const PAGES = Object.keys(PARENT);
 // Keeps players out of the unfinished parts. It is no secret: anyone who reads this file can see it.
 export const CODE = '3579';

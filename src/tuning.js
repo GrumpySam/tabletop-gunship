@@ -117,7 +117,7 @@ export const TUNING = {
       flank: { space: 11, standoff: -10, hold: [0.7, 1.5], dash: [1.3, 2.4], pace: 1.1, fan: 1.5, arc: [0.9, 1.9] }, // arc: how far round, in radians
     },
     standoff: 58,        // soldiers fall back, still firing, when the squad gets closer than this
-    intensity: { move1: 1, objective: 1.15, move2: 1.1, trap: 0, fall: 0, close: 0.3, ask: 0.5 }, // trap to ask: the steps on the way out of the canyon. Nobody new turns up while the cliffs come down, and few at the wall, so that the player looks there
+    intensity: { move1: 1, objective: 1.15, load: 1.5, move2: 1.1, trap: 0, fall: 0, close: 0.3, ask: 0.5 }, // trap to ask: the steps on the way out of the canyon. Nobody new turns up while the cliffs come down, and few at the wall, so that the player looks there
   },
   // The last stand at the pickup point. It replaces the director's usual pacing and does not back off.
   finale: {
@@ -141,6 +141,8 @@ export const TUNING = {
   },
   // insert: long enough for the squad to say why they are here. take: getting the part out of the radar. detonate: from then until it blows up.
   // breach: in the canyon. warn: from the squad's shout until the first cliff goes up. apart: from then until the second. wait: from the first until the squad moves up to the compound.
+  // The leader's car: metres a second, and how many seconds he loses when it is shot to a stop.
+  flee: { car: 10, bonus: 45 },
   mission: { insert: 20, take: 38, detonate: 8, hold: 46, transportLead: 11, board: 7, leave: 11, breach: { warn: 2.6, apart: 2.1, wait: 8.2 } },
   // Every weapon has the same zoom, wide enough to follow the fight, and a button that doubles it.
   // zoom: with the play area on the floor, the phone about 1.4 m above an area 0.9 m long, which is 435 m up in the battlefield.

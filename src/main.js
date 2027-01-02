@@ -1,6 +1,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { TUNING } from './tuning.js';
 import { OPTIONS, sanitise, defaults } from './options.js';
+import { cards, nameOf, route } from './missions.js';
 import { Pages, PAGES, CODE, letIn, lock, unlocked, choice, setting, soundPanel, volumes, loudness, pack, unpack, make } from './menu.js';
 import { picture, ICONS } from './pictures.js';
 import { Sim, DT, halfExtents } from './sim/sim.js';
@@ -8,7 +9,7 @@ import { Stage } from './view/stage.js';
 import { Audio } from './view/audio.js';
 import { Cues } from './view/cues.js';
 import { Dial, POINTS, point, facing } from './compass.js';
-import { Sight, zoomFor } from './view/sight.js';
+import { Sight, zoomFor } from './view/sight.js'; import { taleOf, clock, GOAL_OF } from './story.js'; import { risky } from './sim/goals.js';
 import { drawing } from './view/reticle.js';
 import { Quality } from './view/quality.js';
 import { loadModels } from './view/models.js';
@@ -69,13 +70,13 @@ const fill = (id, group) => $(id).replaceChildren(...Object.keys(OPTIONS).filter
 const FLAT = ['hangar', 'missions', 'area', 'sit'], lie = (id) => { const on = inViewer || (phone && !iPhone && FLAT.includes(id)); if (turned.on !== on) turned.use(on); };
 if (phone && !iPhone) addEventListener('devicemotion', (e) => { const a = e.accelerationIncludingGravity; if (g.mode === 'home' && turned.way && a?.x != null) turned.update(Math.min(0.1, (e.interval || 16) / 1000), a.x / 9.8, a.y / 9.8); }); // which way round the phone is held
 const hangar = new HangarPage(pilot, {
-  closer: () => { if (!inViewer) history.pushState({ page: 'hangar' }, ''); }, farther: () => inViewer ? hangar.open() : history.back(), next: () => pages.open('missions'),
+  closer: () => { if (!inViewer) history.pushState({ page: 'hangar' }, ''); }, farther: () => inViewer ? hangar.open() : history.back(), next: () => pages.open(options.play === 'chair' && !duo ? 'sit' : 'area'),
   rename: () => modal('Name this loadout', [nameLoadout(pilot)], [['Done', () => { $('modal').hidden = true; hangar.draw(); }, true]]),
 });
 const pages = new Pages({ busy: () => g.mode !== 'home', still: inViewer, show: (id) => { if (audio.on) audio.stop(); if (id !== 'hangar') hangar.leave(); lie(id); show(id); }, arrive: {
   hangar: () => hangar.open(),
   home: () => greet(), pilot: () => { $('pilot-title').textContent = g.earned ? 'Choose your call sign' : 'Pilot'; g.earned = false; pilotPage($('pilot-body'), pilot, { hangar: () => pages.open('hangar'), share: (b) => shareText(b, 'Gunship backup link', pilot.link(HERE), phone), other, swap: () => replace(other) }); },
-  missions: () => { $('who').replaceChildren(make('small', { textContent: pilot.data.call || 'Pilot' }), pilot.loadout.name); for (const b of document.querySelectorAll('[data-mission]')) b.setAttribute('aria-current', options.mission === b.dataset.mission); },
+  missions: () => { $('who').replaceChildren(make('small', { textContent: 'Pilot' }), pilot.data.call || 'No call sign'); $('mission-cards').replaceChildren(...cards(options, save, chosen)); },
   area: () => markArea(),
   settings: () => { $('set-sound').replaceChildren(sounds()); fill('set-rules', 'rules'); fill('set-view', 'view'); },
   dev: () => { fill('set-dev', 'dev'); $('posture').replaceChildren(choice('Position', { standing: 'Standing', seated: 'Seated' }, posture, (v) => { posture = v; })); savedPoses(); lobby(); if (iPhone) $('dev-note').textContent = 'Two players does not work on iPhone yet.'; else if (called) { $('duo-code').value = called; pair('guest', called); } called = null; },
@@ -108,7 +109,11 @@ addEventListener('hashchange', arrived);
 
 // Two phones can only line up by shared corners, so with two players the square is not offered.
 function markArea() { for (const b of document.querySelectorAll('[data-area]')) { b.hidden = !!duo && b.dataset.area === 'square'; b.setAttribute('aria-checked', b.dataset.area === (duo ? 'corners' : options.area)); } }
-for (const b of document.querySelectorAll('[data-mission]')) b.onclick = () => { options.mission = b.dataset.mission; save(); pages.open(options.play === 'chair' && !duo ? 'sit' : 'area'); };
+// A mission is chosen: if its card is set to Choose, one more question, then on to the weapons.
+function chosen(key) {
+  const on = () => { $('modal').hidden = true; options.mission = key; save(); pages.open('hangar'); }; if (options[`pick_${key}`] === 'random') { options.way = 'random'; return on(); }
+  let way; modal(`${nameOf(key)}: which way?`, [route(key, options.mission === key ? options.way : 'random', (v) => { way = v; })], [['Back', () => { $('modal').hidden = true; }], ['Choose weapons', () => { options.way = way; on(); }, true]]);
+}
 for (const b of document.querySelectorAll('[data-area]')) b.onclick = () => { if (!duo) { options.area = b.dataset.area; save(); } markArea(); };
 $('dev-standard').onclick = () => { const std = defaults(); for (const k in OPTIONS) if (OPTIONS[k].group === 'dev') options[k] = std[k]; save(); fill('set-dev', 'dev'); };
 $('dev-lock').onclick = () => { lock(); pages.open('home', 'replace'); };
@@ -116,20 +121,20 @@ $('dev-lock').onclick = () => { lock(); pages.open('home', 'replace'); };
 let arReady = false, away = false; // away: an iPhone outside the viewer, where the game first has to be opened in it
 // Standing is AR. Sitting down needs only the phone's sense of direction, so that also works where there is no AR.
 const plays = (how) => { options.play = how; save(); }; if (inViewer) plays('table'); $('play-chair').hidden = inViewer; $('play-chair').disabled = !phone;
-$('play').onclick = () => { plays('table'); pages.open(iPhone && !inViewer && !arReady ? 'viewer' : 'hangar'); }; $('play-chair').onclick = () => { plays('chair'); pages.open('hangar'); };
+$('play').onclick = () => { plays('table'); pages.open(iPhone && !inViewer && !arReady ? 'viewer' : 'missions'); }; $('play-chair').onclick = () => { plays('chair'); pages.open('missions'); };
 (iPhone ? ready() : Promise.resolve('here')).then(async (state) => {
   const ok = await WebXRTracker.supported(), b = $('go-ar'); arReady = ok; if (iPhone && pages.now === 'home') greet(); away = !ok && state === 'open'; b.disabled = !ok; b.textContent = ok ? 'Start' : 'AR is not available here'; if (pages.now === 'dev') lobby();
   if (away) {
     const why = elsewhere(); if (why?.sure) { away = 'link'; $('viewer-why').textContent = `${why.text} There the game can open in a small free viewer that shows AR, which iPhone browsers cannot do by themselves.`; $('viewer-steps').hidden = true; } else if (why) $('viewer-note').textContent = why.text;
     $('go-viewer').disabled = false; $('go-viewer').textContent = away === 'link' ? 'Copy the link' : 'Open the viewer'; return;
   }
-  if (ok) { if (pages.now === 'viewer') pages.open('hangar', 'replace'); return; }
+  if (ok) { if (pages.now === 'viewer') pages.open('missions', 'replace'); return; }
   const text = !isSecureContext ? 'AR needs a secure address. Open the https:// link instead.' : iPhone ? WHY[state] ?? WHY.silent : phone ? 'This phone or browser has no AR, so you can play sitting down. Standing needs Chrome on an Android phone that supports Google Play Services for AR.' : 'This game is played on a phone. Open this page there: Chrome on Android, or Safari on an iPhone.';
   $('ar-note').textContent = $('viewer-note').textContent = $('start-note').textContent = text; $('go-viewer').textContent = 'The viewer is not available'; if (!iPhone) $('play').disabled = true; for (const [id, on] of [['play', false], ['play-chair', phone && !inViewer]]) $(id).classList.toggle('primary', on); // sitting down is what works here
 });
 async function copyLink() { const u = bring ? `${HERE}#pilot=${packPilot(bring)}` : HERE; try { await navigator.clipboard.writeText(u); $('go-viewer').textContent = 'Copied. Paste it in Safari'; } catch { $('viewer-note').textContent = `Open this address in Safari: ${u}`; } }
-// The viewer starts in the hangar, with the choices made here.
-$('go-viewer').onclick = () => away === 'link' ? copyLink() : open({ ...options, ...Object.fromEntries(query), page: 'hangar', volume: pack(vol), ...(unlocked() ? { dev: CODE } : {}), ...(bring || pilot.data.changed ? { pilot: packPilot(bring ?? pilot.data) } : {}) });
+// The viewer starts at the missions, with the choices made here.
+$('go-viewer').onclick = () => away === 'link' ? copyLink() : open({ ...options, ...Object.fromEntries(query), page: 'missions', volume: pack(vol), ...(unlocked() ? { dev: CODE } : {}), ...(bring || pilot.data.changed ? { pilot: packPilot(bring ?? pilot.data) } : {}) });
 $('go-ar').onclick = $('duo-start').onclick = () => begin('mission', true);
 const STILL = iPhone ? 'The game may not feel how the phone moves. Close Safari completely, open the game again, and choose Allow.' : 'The game cannot feel how this phone moves. Allow motion sensors for this page in the browser\'s site settings. A phone without a gyroscope cannot play sitting down.';
 $('go-sit').onclick = async () => { const asked = SeatTracker.allowed(); text('sit-note', ''); if (await asked) begin('mission', 'seat'); else text('sit-note', STILL); };
@@ -154,7 +159,7 @@ const ask = (ms, f) => Promise.race([(async () => f())().catch(() => {}), new Pr
 // ar: true for AR, 'seat' for sitting down, false for the preview on a computer.
 async function begin(what, ar) {
   const seat = ar === 'seat'; if (ar !== true && matchMedia('(pointer: coarse)').matches) await ask(1500, () => document.documentElement.requestFullscreen?.());
-  hangar.drop(); g.what = what; g.mode = 'start'; if (audio.on) audio.stop(); audio.carry(Object.values(fitted(pilot.loadout))); audio.start(); show(null); $('ar-note').textContent = '';
+  hangar.drop(); g.what = what; g.mode = 'start'; if (audio.on) audio.stop(); audio.carry(Object.values(fitted(pilot.loadout)), GOAL_OF[options.mission]); audio.start(); show(null); $('ar-note').textContent = '';
   try { await loadModels(); } catch (e) { goHome('home'); $('ar-note').textContent = `The models could not be loaded (${e.message}). Check the connection and try again.`; return; }
   tracker = seat ? new SeatTracker(renderer, scene, camera, () => turned.way) : ar ? inViewer ? new ViewerTracker(renderer, scene, camera, $('app')) : new WebXRTracker(renderer, scene, camera, $('page')) : new DesktopTracker(renderer, scene, camera, $('look'), () => turned.way);
   try { await tracker.start({ onFrame: frame, onPose: ({ tracked }) => { g.tracked = tracked; }, onEnd: () => goHome() }); }
@@ -296,13 +301,14 @@ function launch() {
   const opt = { ...options, ...game?.options }, { metresPerMetre, half } = halfExtents(size.x, size.z, opt.scale, TUNING.scale);
   if (guest()) { sim = new Mirror({ seed: game.seed, tuning: kit, options: opt, half, join: duo.me.join + 1 }); g.areaN = duo.me.fits; duo.set({ round: game.round, join: sim.join, map: mapMark(sim.level), paused: false }); }
   else sim = new Sim({ seed, tuning: kit, options: opt, half });
+  if (audio.goal !== sim.level.goal) audio.carry([...audio.arms ?? []], sim.level.goal); // the other player chose the mission
   if (host()) { g.map = mapMark(sim.level); duo.rounds = (duo.rounds ?? Math.floor(Math.random() * 9e5)) + 1; duo.set({ stage: 'playing', paused: false, game: { round: duo.rounds, seed, options: opt } }); }
   stage = new Stage(sim, { sizeX: size.x, sizeZ: size.z, metresPerMetre, options }); stage.root.position.copy(position); stage.root.quaternion.copy(quaternion); scene.add(stage.root);
   sight = new Sight(renderer, scene, quality.now); stage.puffs.max = quality.now.puffs;
   if (tracker.setDirect) startSmooth();
   if (tracker.room) tracker.room.visible = options.look !== 'full'; // in AR there is no virtual room to hide
   if (tracker.kind === 'seat' && sim.level.edge) tracker.seat.from(clearSide());
-  g.mode = 'play'; show('hud'); hudFor(true); g.brief = briefing();
+  g.mode = 'play'; show('hud'); hudFor(true); g.brief = taleOf(sim.level).brief(sim.level);
 }
 
 // The side from which most of the landing place can be seen between the rocks.
@@ -374,15 +380,14 @@ function resume() { if (tracker?.moved?.() > 20) tracker.centre(); // the phone 
   g.paused = false; if (host() || guest()) duo.set({ paused: false }); $('modal').hidden = true; }
 $('pause').onclick = pause;
 function advice() { const n = tankers(arms()); return `${n.length ? `${n.join(' and ')} stop${n.length > 1 ? '' : 's'} tanks.` : 'Nothing you carried stops a tank. Huntsman, Piper and Bodkin do.'} Put rockets into cars before they reach the squad.`; }
-const home = () => { if (!sim.level.rescue) return 'We have the part from their new radar, and the radar is scrap.'; const n = sim.freed.filter((p) => p.alive).length; return n === sim.level.rescue ? 'All four prisoners are on their way home.' : `${n} of the four prisoners ${n === 1 ? 'is' : 'are'} on the way home.`; };
 function finish() {
   g.mode = 'over'; setFire(false); const s = sim.stats, won = sim.outcome === 'won', f = log.summary();
   const mm = `${Math.floor(sim.time / 60)}:${String(Math.floor(sim.time % 60)).padStart(2, '0')}`, stress = g.what === 'stress';
-  const rows = stress ? [] : [['Squad home', `${won ? sim.alive.length : 0} of ${sim.squad.length}`], ...(sim.level.rescue ? [['Prisoners home', `${won ? sim.freed.filter((p) => p.alive).length : 0} of ${sim.level.rescue}`]] : []), ['Time', mm], ['Your kills', sim.me ? s.mateKills : s.playerKills], ...(host() || guest() ? [['The other gunship\'s kills', sim.me ? s.playerKills : s.mateKills]] : []), ['Rounds on your own squad', s.friendlyHits]];
+  const rows = stress ? [] : [['Squad home', `${won ? sim.alive.length : 0} of ${sim.squad.length}`], ...(sim.level.rescue ? [[taleOf(sim.level).row, `${won ? sim.freed.filter((p) => p.alive).length : 0} of ${sim.level.rescue}`]] : []), ['Time', mm], ['Your kills', sim.me ? s.mateKills : s.playerKills], ...(host() || guest() ? [['The other gunship\'s kills', sim.me ? s.playerKills : s.mateKills]] : []), ['Rounds on your own squad', s.friendlyHits]];
   if (f && (stress || unlocked())) rows.push(['Typical frame rate', `${f.medianFps} fps`], ['Slowest 5% of frames', `${f.p95ms} ms or more`]);
   if (stress) rows.push(['Frames over 33 ms', `${f?.slow ?? '-'}%`]);
   if (!stress) { g.earned ||= rookie(pilot.data) && !pilot.data.call; pilot.change((d) => finished(d, sim.level.missionKey, won)); }
-  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? home() : sim.why === 'prisoners' ? 'All the prisoners were killed by your own fire. Keep it away from them once they are out.' : advice()), ...(g.earned ? [para('That was your first mission. Quit when you are ready, and choose your call sign.')] : []), ...(guest() ? [para('The other player starts the next mission.')] : []), table(rows)], guest() ? [['Mark the corners again', startPlacing], ...reportButton(), ['Quit', quit]] : [['Play again', launch, true], ...(tracker?.kind === 'seat' ? [] : [move()]), ...reportButton(), ['Quit', quit]]); perfReport();
+  modal(stress ? 'Heavy fight complete' : won ? 'Squad extracted' : taleOf(sim.level).lost?.[sim.why] ? 'Mission failed' : 'Squad lost', [para(stress ? (tracker?.kind === 'ar' ? 'Measured in AR on this phone.' : 'Measured without AR, so this is not an AR result.') : won ? taleOf(sim.level).home(sim) : taleOf(sim.level).lost?.[sim.why] ?? advice()), ...(g.earned ? [para('That was your first mission. Quit when you are ready, and choose your call sign.')] : []), ...(guest() ? [para('The other player starts the next mission.')] : []), table(rows)], guest() ? [['Mark the corners again', startPlacing], ...reportButton(), ['Quit', quit]] : [['Play again', launch, true], ...(tracker?.kind === 'seat' ? [] : [move()]), ...reportButton(), ['Quit', quit]]); perfReport();
 }
 
 // ---------- HUD ----------
@@ -394,38 +399,45 @@ function turnDial() { inv.copy(stage.root.quaternion).invert().multiply(sight.qu
 function say(text, secs = 2.6, bad = false) { const c = $('callout'); if (c.textContent !== text || g.time > sayUntil) audio.radio(); c.textContent = text; c.className = bad ? 'on bad' : 'on'; sayUntil = g.time + secs; }
 function hudFor(play) { twice(false); wbtn.hidden = $('fire').hidden = $('zoom').hidden = $('pips').hidden = $('dial').hidden = !play; $('orbit').hidden = !play || tracker?.kind !== 'seat'; text('load', ''); dial.clear(); audio.hush(); $('bar').hidden = true; $('mates').hidden = !play || !(host() || guest()); pick('cannon'); $('callout').className = ''; sayUntil = 0; if (play) $('pips').replaceChildren(...sim.squad.map(() => document.createElement('i'))); }
 const shown = new WeakMap(), css = (el, k, v) => { let was = shown.get(el); if (!was) shown.set(el, was = {}); if (was[k] !== v) { was[k] = v; el.style.setProperty(k, v); } }; // only touch the page when something changed
-const TASK = { insert: ['Squad inbound', 'Cover the landing'], move1: ['Reach the enemy radar', null], objective: ['Taking the radar\'s processor', 'Hold them off'], move2: ['Get the part out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad boarding', 'Keep them covered'], leave: ['Heading home', ''] };
-const RESCUE = { move1: ['Reach the prisoners', null], objective: ['Opening the cells', 'Hold them off'], move2: ['Bring the prisoners out', null], hold: ['Last stand', 'Hold until the pickup arrives'], board: ['Squad and prisoners boarding', 'Keep them covered'] };
+const buzz = (p) => { if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(p); };
+// What only some missions have: the leader's car and plane, places that must not burn, lorries that drive out.
+const GOALS = {
+  bosscar: (e) => { const i = point(e.x - sim.center.x, e.z - sim.center.z), [key, name] = POINTS[i]; dial.call(i, g.time); audio.bark('air-car', 5, 'from-' + key); say(`The leader's car, from the ${name}. Stop it with the gun!`, 5, true); buzz([60, 40, 60]); },
+  bossout: (e) => { audio.bark('air-out', 5); say(`The car is stopped. That wins us ${e.extra} seconds`, 4); buzz(120); },
+  bossaway: () => { audio.bark('air-away', 5); say('The car got through to the plane', 3.4, true); },
+  bossdead: () => { audio.bark('air-gone', 6); say('The leader is dead. We needed them alive', 4, true); },
+  rolling: () => { audio.bark('air-gone', 6); say('The plane is rolling. We are too late', 5, true); },
+  close: () => { audio.bark(sim.level.goal === 'workers' ? 'oil-close' : 'air-careful', 6); say(taleOf(sim.level).close, 4, true); sight.jolt(4); buzz([80, 40, 80]); },
+  inferno: () => { if (g.blast !== sim) { g.blast = sim; audio.bark('oil-blast', 6); say('It is all going up!', 3.4, true); } sight.jolt(14); buzz(300); },
+  driveoff: () => { const [line, words] = taleOf(sim.level).gone; audio.bark(line, 5); say(words, 3.4); },
+};
 // The canyon closes on the way out. What the squad is doing about it, step by step.
 const SHUT = ['Shut in on both sides', 'Blow open the wall at the marker'], BREACH = { trap: ['Charges on the cliffs', 'The squad is taking cover'], fall: ['The cliffs are coming down', 'Ahead of the squad and behind it'], close: SHUT, ask: SHUT };
 const PINNED = ['Squad pinned down by a sniper', 'Shoot the sniper at the marker'];
 const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
 // On the way in the squad leader says why they are here, what they are after and how it will go. Each line: when it is said, how long it stays, what it says.
-const briefing = () => sim.level.rescue
-  ? [[0.8, 4.6, 'Four of our people are held in this canyon, in a walled yard past the village'], [5.5, 3.2, 'We fight our way up the riverbed and get them out of the cells'], sim.level.sides[1] === 'north' ? [8.8, 7.5, 'Then up the side canyon to the north. The helicopter lands at an oasis. Watch the cliffs for snipers'] : [8.8, 7.5, 'Then on up the canyon to the east. The helicopter lands at an oasis. Watch the cliffs for snipers']]
-  : sim.level.missionKey === 'heloIn'
-  ? [[0.8, 6.1, 'New enemy radar in the village. It sees every aircraft we send'], [7, 4.2, 'We take its processor, so we can learn how to blind it'], [11.3, 7.6, `Hill, walled yard, take the part, blow the radar. Then the boat, south-${sim.level.sides[1]}`]]
-  : [[0.8, 6.1, 'New enemy radar in the village. It sees every aircraft we send'], [7, 4.2, 'We take its processor, so we can learn how to blind it'], [11.3, 7.4, `Beach, walled yard, take the part, blow the radar. Then the helicopter, north-${sim.level.sides[1]}`]];
+const speak = ([first, ...then]) => audio.bark(first, 6, then);
 function brief() {
-  if (g.spoke !== sim && sim.phaseTime > 0.8 && sim.phaseTime < 3 && (sim.level.rescue ? audio.bark('rescue-why', 6, ['rescue-what', 'rescue-' + sim.level.sides[1]]) : audio.bark('brief-why', 6, ['brief-what', sim.level.missionKey === 'heloIn' ? 'brief-helo' : 'brief-boat']))) g.spoke = sim;
+  if (g.spoke !== sim && sim.phaseTime > 0.8 && sim.phaseTime < 3 && speak(taleOf(sim.level).voice(sim.level))) g.spoke = sim;
   while (g.brief?.length && sim.phaseTime > g.brief[0][0]) { const [at, long, line] = g.brief.shift(); if (sim.phaseTime < at + long) say(line, at + long - sim.phaseTime); }
 }
 function hud() {
-  const saving = sim.level.rescue, sniper = sim.pinner, [a, b] = (sniper && !sim.works[0] && PINNED) || BREACH[sim.phase === 'breach' ? sim.stage ?? 'fall' : ''] || (saving && RESCUE[sim.phase]) || TASK[sim.phase] || ['', '']; text('task', a); if (sim.phase === 'insert') brief();
-  if (g.said !== sim.phase) { g.said = sim.phase; const line = { move1: 'landed', objective: saving ? 'cells' : 'objective', hold: 'pickup', leave: 'aboard' }[sim.phase]; if (line) audio.bark(line, 5); g.chatAt = g.time + 18; }
+  const tale = taleOf(sim.level), sniper = sim.pinner, [a, b] = (sniper && !sim.works[0] && PINNED) || BREACH[sim.phase === 'breach' ? sim.stage ?? 'fall' : ''] || tale.task[sim.phase] || ['', '']; text('task', a); if (sim.phase === 'insert') brief();
+  if (g.said !== sim.phase) { g.said = sim.phase; const line = { move1: 'landed', objective: tale.there, hold: 'pickup', leave: 'aboard' }[sim.phase]; if (line) audio.bark(line, 5); g.chatAt = g.time + 18; }
   if (g.time > (g.chatAt ?? 0)) { g.chatAt = g.time + 16 + Math.random() * 14; if (sim.phase === 'move1' || sim.phase === 'move2') audio.bark('spread'); }
   if (g.outAt && g.time > g.outAt) { g.outAt = 0; audio.bark('norpg', 4); say('Squad is out of rockets. Vehicles are yours', 3, true); }
   if (sim.works[0] && g.time > (g.nagAt ?? 0)) { g.nagAt = g.time + 16; if (sim.phaseTime > 8) audio.bark(sim.works[0].type + '-still', 4); } // still waiting for the gunship
   if (sniper && g.time > (g.pinAt ?? 0)) { g.pinAt = g.time + 15; audio.bark('sniper-still', 3); }
-  text('detail', b ?? `${Math.round(Math.hypot(sim.goal[0] - sim.center.x, sim.goal[1] - sim.center.z))} m to go${sim.contact ? ', slowed by contact' : ''}`);
+  const left = sim.flight?.state === 'wait' && sim.phase === 'move1' ? sim.flight.left : null; if (left !== null && left < 30 && g.late !== sim) { g.late = sim; audio.bark('air-late', 5); say('The plane leaves in 30 seconds!', 3, true); }
+  text('detail', sim.flight?.state === 'roll' ? 'The plane is leaving' : b ?? `${left !== null ? `Plane leaves in ${clock(left)}, ` : ''}${Math.round(Math.hypot(sim.goal[0] - sim.center.x, sim.goal[1] - sim.center.z))} m to go${sim.contact ? ', slowed by contact' : ''}`);
   if (sim.phase === 'hold' && g.barks?.length && sim.phaseTime > g.barks[0][0]) { const [, line] = g.barks.shift(); audio.bark(line, 4); if (line === 'inbound') say('Pickup inbound. Hold the line!', 3); }
-  const M = TUNING.mission, p = sim.phase === 'objective' || sim.works[0] ? sim.progress : sim.phase === 'hold' ? sim.phaseTime / M.hold : 0;
+  const M = TUNING.mission, p = sim.phase === 'objective' || sim.phase === 'load' || sim.works[0] ? sim.progress : sim.phase === 'hold' ? sim.phaseTime / M.hold : 0;
   if ($('bar').hidden !== !p) $('bar').hidden = !p; css($('bar').firstElementChild, 'transform', `scaleX(${p.toFixed(3)})`);
   sim.squad.forEach((m, i) => { const el = $('pips').children[i]; css(el, '--hp', `${Math.round(Math.max(0, m.hp))}%`); el.classList.toggle('out', !m.alive); });
   for (const k of WKEYS) { const w = sim.weapons[k], W = arms()[k], ready = W.heatPerShot ? 1 - w.heat : W.series ? (w.ammo + (w.reload > 0 ? 1 - w.reload / W.reload : 0)) / W.mag : w.reload > 0 ? 1 - w.reload / W.reload : w.ammo / W.mag; const wait = w.locked || (W.series ? !w.ammo : w.reload > 0); wbtn.querySelector('span').children[WKEYS.indexOf(k)].classList.toggle('off', wait); if (k === g.weapon) { css(wbtn.querySelector('u'), 'transform', `scaleX(${ready.toFixed(2)})`); wbtn.classList.toggle('wait', wait); if (W.charge) text('f-note', w.loaded ? `${w.loaded} loaded` : w.ammo ? 'Hold to load' : 'Reloading'); } }
   const ap = sim.aimPoint, near = (list, r) => ap && list.some((e) => Math.hypot(e.x - ap.x, e.z - ap.z) < r);
-  const cls = near(sim.alive.filter((m) => !m.aboard), sim.reach(g.weapon)) ? 'friend' : ''; g.close = !!cls;
-  const mark = `cross ${cls}${sight.gauge.was ? ' wait' : ''}`; text('load', g.load ?? ''); if ($('cross').className !== mark) $('cross').className = mark; text('warn', cls === 'friend' ? 'Squad in blast area' : '');
+  const cls = near(sim.alive.filter((m) => !m.aboard), sim.reach(g.weapon)) ? 'friend' : risky(sim, g.weapon, ap) ? 'friend hot' : ''; g.close = !!cls;
+  const mark = `cross ${cls}${sight.gauge.was ? ' wait' : ''}`; text('load', g.load ?? ''); if ($('cross').className !== mark) $('cross').className = mark; const hot = risky(sim, g.weapon, ap); stage.extras?.warn(!!hot); text('warn', cls === 'friend' ? 'Squad in blast area' : hot ? 'Only the gun in here' : '');
   turnDial(); masked(); if (g.zoom) text('s-zoom', `${g.zoom.toFixed(1)}×`);
   if (ap) { const o = stage.toSim(org, fwd).origin; text('s-range', `${Math.round(Math.hypot(ap.x - o.x, ap.y - o.y, ap.z - o.z))} m`); }
 }
@@ -449,7 +461,6 @@ function engines() {
   audio.engines(Math.min(1, how ** 0.6), pan, rev);
 }
 function events() {
-  const buzz = (p) => { if (navigator.userActivation?.hasBeenActive ?? true) navigator.vibrate?.(p); };
   const list = sim.drain(), me = sim.me ?? 0; feed?.note(list);
   for (const e of list) {
     const own = (e.who ?? me) === me; stage.handle(e); const s = e.x !== undefined ? side(e.x, e.z) : e.from ? side(e.from.x, e.from.z) : { pan: 0 };
@@ -485,9 +496,10 @@ function events() {
     if (e.type === 'friendly' && own) { audio.bark('check', 3) ; say('Check fire! That is us', 2, true); }
     if (e.type === 'ricochet' && own) say('Rounds bouncing off armour', 1.4, true);
     if (e.type === 'overheat') say('Gun overheated', 1.6, true);
-    if (e.type === 'phase' && e.phase === 'move1') say(sim.level.rescue ? 'Our people are in the yard ahead. Mind your fire near the cells' : 'We need that radar in one piece until we have the part', 5);
-    if (e.type === 'careful') { const held = sim.level.rescue; audio.bark(held ? 'careful-cells' : 'careful', 3); say(held ? 'Watch your fire! Our people are in there' : 'Watch your fire! We need that radar whole', 2.6, true); }
-    if (e.type === 'taken') { const held = sim.level.rescue; audio.bark(held ? 'freed' : 'taken', 5); say(held ? 'Cells are open. We have all four' : 'We have the part. Charges are set', 3); buzz(200); }
+    if (e.type === 'phase' && e.phase === 'move1') say(taleOf(sim.level).go, 5);
+    if (e.type === 'careful') { const [line, words] = taleOf(sim.level).careful; audio.bark(line, 3); say(words, 2.6, true); }
+    if (e.type === 'taken') { const [line, words] = taleOf(sim.level).taken; audio.bark(line, 5); say(words, 3); buzz(200); }
+    if (GOALS[e.type]) GOALS[e.type](e);
     if (e.type === 'detonate') { audio.bark('radar-down', 4); say('Radar destroyed', 2.4); sight.jolt(10); buzz(220); }
     if (e.type === 'phase' && e.phase === 'hold') { say('They are coming from everywhere. Danger close!', 4, true); g.barks = [[4, 'overrun'], [TUNING.mission.hold - TUNING.mission.transportLead + 1, 'inbound']]; }
     if (e.type === 'surround' && !sim.finale) { audio.bark('contact', 3); say('Contacts on all sides!', 2.6, true); }
@@ -541,7 +553,7 @@ function frame(dt) {
     } else between.show(sim, g.acc / DT, () => { stage.update(0); stage.aim(null); }); // paused: nothing moves, but what is in view still changes
     pump(ray);
   }
-  if (tracker?.kind === 'seat') { if (ran && g.trigger) tracker.seat.shoot(); g.under = ran && tracker.seat.under > 5 ? (g.under ?? 0) + dt : 0; if (g.under > 0.5) say('Lift the phone. The battlefield is out in front of you', 0.4); } const drawing = performance.now(); g.work = drawing - began; if (!ran) smooth?.reset(); if (ran && sim) log.part(TASK[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
+  if (tracker?.kind === 'seat') { if (ran && g.trigger) tracker.seat.shoot(); g.under = ran && tracker.seat.under > 5 ? (g.under ?? 0) + dt : 0; if (g.under > 0.5) say('Lift the phone. The battlefield is out in front of you', 0.4); } const drawing = performance.now(); g.work = drawing - began; if (!ran) smooth?.reset(); if (ran && sim) log.part(taleOf(sim.level).task[sim.phase]?.[0] ?? sim.phase, tracker.clock?.raw || dt, drawing - began, drawCost, sim.enemies.length);
   // When the sight covers the screen there is no need to draw the battlefield behind it as well.
   scene.matrixWorldAutoUpdate = true; if (stage) { stage.root.visible = true; sight.goal = g.mode === 'play' ? stage.goal : null; const full = sight.draw(camera, [tracker?.room]); drawCost = performance.now() - drawing; stage.root.visible = !full; if (tracker?.room) tracker.room.visible = !full && options.look !== 'full'; scene.matrixWorldAutoUpdate = !full; } // the picture hides everything else, so nothing else needs working out
   if ($('debug').checked && g.time >= (g.statsAt ?? 0)) { g.statsAt = g.time + 0.25; $('stats').hidden = false; const f = log.summary(); $('stats').textContent = `${tracker?.kind ?? ''} ${g.tracked ? 'tracking' : 'NOT TRACKING'}${g.anchored ? ' anchored' : ''}\nframe ${(dt * 1000).toFixed(1)} ms\n${f ? `median ${f.medianFps} fps, p95 ${f.p95ms} ms` : ''}${sight ? `\npicture ${sight.target.width}x${sight.target.height}, level ${quality.level}${quality.auto ? ' auto' : ''}, ${Math.round((sight.drawn?.tris ?? 0) / 1000)}k triangles` : ''}\n${stage ? `1:${stage.k.toFixed(0)}  ${stage.size.x.toFixed(2)} x ${stage.size.z.toFixed(2)} m\nenemies ${sim.enemies.length}  shots ${sim.shots.length}\ndraws ${sight.drawn?.calls ?? 0}  tris ${sight.drawn?.tris ?? 0}` : ''}`; }

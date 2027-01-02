@@ -5,7 +5,7 @@ import { Footprint, loading } from './reticle.js';
 import { COLOR, build, coarse, topside, panel, geometry, heat } from './models.js';
 import { PLANTS, crops } from './plants.js';
 import { DESERT, LEAFY } from './desert.js';
-import { sand, shadows, layers } from './sand.js';
+import { sand, shadows, layers } from './sand.js'; import { GROUNDS } from './grounds.js'; import { PLACES } from './places.js';
 import { CLIPS, framesOf, bones, frameOf, rigTexture } from './rig.js';
 import { coastAt, COMPOUND, OBJECTIVE, heightAt, noise, ROAD, ROADS, FIELDS, MAP, STEP, footprint, toLocal, toWorld } from '../sim/level.js';
 import { makeRng } from '../sim/rng.js';
@@ -15,14 +15,14 @@ import { Ragdolls } from './ragdoll.js';
 import { noiseTexture } from './noise.js';
 import { bike } from './bike.js';
 import { Rocks } from './rocks.js';
-import { Works } from './works.js';
+import { Works } from './works.js'; import { Extras } from './extras.js';
 import { truck, turret, TURRET } from './truck.js';
 export { SUN };
 
 // How warm the scenery is. People and engines have to be the only white things on the ground: see docs/experiments.md.
-const TONE = { house: 0.35, green: 0.3, crop: 0.45, prop: 0.6, fence: 0.45, pole: 0.35, objective: 0.5, car: 0.35, dish: 0.14, mudwall: 0.32, lowwall: 0.34, rock: 0.36, rock2: 0.36, stall: 0.4, tent: 0.45, cave: 0.35 };
+const TONE = { house: 0.35, green: 0.3, crop: 0.45, prop: 0.6, fence: 0.45, pole: 0.35, objective: 0.5, car: 0.35, dish: 0.14, mudwall: 0.32, lowwall: 0.34, rock: 0.36, rock2: 0.36, stall: 0.4, tent: 0.45, cave: 0.35, lamp: 2.6, derrick: 0.5, pump: 0.5, pipes: 0.5, flare: 0.5, wreck: 0.62 };
 const NEAR = 5, TILE = 100, CELL = { squad: 0.14, hostile: 0.14, armour: 0.24, 'armour-top': 0.2, soft: 0.2, 'soft-top': 0.13, bale: 0.4, sandbags: 0.3, car: 0.25, objective: 0.1, radar: 0.08, crates: 0.25, brick: 0.4, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
-const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 6.5, palm: 8.4, acacia: 4.3, scrub: 0.7, rock: 1.7, rock2: 3.5, stall: 2.5, tent: 2.2 }; // rough heights for shadows
+const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 6.5, palm: 8.4, acacia: 4.3, scrub: 0.7, rock: 1.7, rock2: 3.5, stall: 2.5, tent: 2.2, derrick: 22, pump: 4, pipes: 1.1, flare: 20, wreck: 2.4 }; // rough heights for shadows
 const LIFT = 0.012; // terrain sits this far above the real surface, in real metres
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -47,17 +47,17 @@ export class Stage {
     const warm = { rim: true }; this.clip.uRig = { value: rigTexture() };
     // Scenery is lit in advance. Most of it is nowhere near the edge and needs no cutting. What is cut is double sided, so it shows its inside.
     this.matIn = this.paint({ baked: true, inside: true }); this.matCut = this.paint({ baked: true, double: true }); this.prop = this.paint({ vcol: true, lit: true, double: true });
-    this.unit = this.paint({ vcol: true, ...warm }); this.people = this.paint({ vcol: true, people: true, ...warm }); this.ours = { unit: this.paint({ vcol: true, color: OURS, ...warm }), people: this.paint({ vcol: true, people: true, color: OURS, ...warm }) };
+    this.unit = this.paint({ vcol: true, ...warm }); this.pale = this.paint({ vcol: true, color: 0x969696, ...warm }); this.people = this.paint({ vcol: true, people: true, ...warm }); this.ours = { unit: this.paint({ vcol: true, color: OURS, ...warm }), people: this.paint({ vcol: true, people: true, color: OURS, ...warm }) };
     this.ragdolls = new Ragdolls(); this.loose = this.paint({ vcol: true, people: true, ...warm }); this.loose.uniforms = { ...this.loose.uniforms, uRig: { value: this.ragdolls.texture } }; // thrown bodies: the same shader, reading other poses
     this.eye = null; this.lods = []; this.wide = 9;
     this.fxMat = new THREE.MeshBasicMaterial({ color: 0xffffff }); this.models = {};
     this.pool = {}; this.fallen = {}; this.stillAt = null; this.corpses = []; this.tracers = []; this.skips = []; this.darts = []; this.spin = 0.9; this.fell = 0; this.fires = []; this.scars = []; this.boom = 0; this.euler = new THREE.Euler(0, 0, 0, 'YXZ');
     // skips: rounds that bounced off, and sparks. darts: metal thrown down by an airburst. spin, fell: the radar's antenna.
     this.looseFrame = frameOf('tumble', 0.3); this.looseBones = bones(CLIPS.tumble, 0.3); // the pose that loose pieces are taken from
-    this.terrain(); this.units(); this.effects(); this.frame(); if (sim.level.breach) { this.rocks = new Rocks(this); this.works = new Works(this); }
+    this.terrain(); this.units(); this.effects(); this.frame(); if (sim.level.breach) { this.rocks = new Rocks(this); this.works = new Works(this); } { const L = sim.level; if (L.hot || L.evac || L.flee || L.exfil.kind === 'convoy') this.extras = new Extras(this); }
   }
   model(name) {
-    if (this.models[name]) return this.models[name]; if (name === 'fence' || PLANTS[name] || DESERT[name]) { const g = this.models[name] = (PLANTS[name] ?? DESERT[name])?.() ?? panel(geometry(name)); g.computeBoundingSphere(); this.lods.push({ g, cell: 1, full: g.index, low: g.index }); return g; }
+    if (this.models[name]) return this.models[name]; if (name === 'fence' || PLANTS[name] || DESERT[name] || PLACES[name]) { const g = this.models[name] = (PLANTS[name] ?? DESERT[name] ?? PLACES[name])?.() ?? panel(geometry(name)); g.computeBoundingSphere(); this.lods.push({ g, cell: 1, full: g.index, low: g.index }); return g; }
     const g = this.models[name] = geometry(name, name === 'squad' || name === 'hostile'), cell = CELL[name] ?? 0.18; g.computeBoundingSphere();
     this.lods.push({ g, cell, full: g.index, low: coarse(g, cell) }); return g;
   }
@@ -148,15 +148,16 @@ export class Stage {
     const g = cv.getContext('2d'), rng = makeRng(3), X = (x) => (x - MAP.x0) * S, Z = (z) => (z - MAP.z0) * S, plain = this.opt.ground === 'plain', L = this.sim.level;
     const blob = (x, z, r, style) => { g.fillStyle = style; g.beginPath(); g.ellipse(X(x), Z(z), r * S, r * S * (0.5 + rng.next() * 0.5), rng.next() * 3, 0, 7); g.fill(); };
     const spot = () => [MAP.x0 + rng.next() * MAP.w * MAP.cell, MAP.z0 + rng.next() * MAP.h * MAP.cell];
-    g.fillStyle = '#868b6c'; g.fillRect(0, 0, W, H); if (L.edge) sand(g, W, H, L, this.dim);
-    else if (!plain) { for (let i = 0; i < 9000; i++) { const [x, z] = spot(), wet = noise(x, z, 55), l = 118 + wet * 26 + rng.next() * 30 | 0; blob(x, z, 1.5 + rng.next() * 9, `rgba(${l + 6},${l + 8},${l - 26},.2)`); } }
+    g.fillStyle = '#868b6c'; g.fillRect(0, 0, W, H); const own = GROUNDS[L.land]; if (L.edge) sand(g, W, H, L, this.dim);
+    else if (!plain && !own) { for (let i = 0; i < 9000; i++) { const [x, z] = spot(), wet = noise(x, z, 55), l = 118 + wet * 26 + rng.next() * 30 | 0; blob(x, z, 1.5 + rng.next() * 9, `rgba(${l + 6},${l + 8},${l - 26},.2)`); } }
+    const stroke = (r, w, colour, shift = 0) => { g.strokeStyle = colour; g.lineWidth = w * S; g.lineJoin = g.lineCap = 'round'; g.beginPath(); r.forEach(([x, z], k) => { const [a, b] = r[Math.max(0, k - 1)], [c, d] = r[Math.min(r.length - 1, k + 1)], l = Math.hypot(c - a, d - b) || 1, px = X(x + (d - b) / l * shift), pz = Z(z - (c - a) / l * shift); k ? g.lineTo(px, pz) : g.moveTo(px, pz); }); g.stroke(); };
+    if (own) own({ g, W, H, S, X, Z, rng, blob, spot, stroke, L, plain }); else {
     FIELDS.forEach((f, n) => { // each plot is split into strips of ploughed earth, stubble and crops
       const c = Math.cos(f.yaw), s = Math.sin(f.yaw), tones = [['#75674f', '#5f533f'], ['#a39a68', '#8f8759'], ['#66703f', '#59633a'], ['#b0a277', '#a0936a'], ['#84785c', '#6e634b'], ['#7a8350', '#6c7547']];
       g.save(); g.beginPath(); f.pts.forEach(([x, z], k) => k ? g.lineTo(X(x), Z(z)) : g.moveTo(X(x), Z(z))); g.closePath(); g.clip(); g.translate(X(f.x), Z(f.z)); g.transform(c, -s, s, c, 0, 0);
       for (const { at, w, tone } of this.sim.level.plots[n]) { const [a, b] = tones[tone]; g.fillStyle = a; g.fillRect(at * S, -80 * S, w * S, 160 * S); if (!plain) { g.fillStyle = b; for (let p = 0; p < w; p += 1.9) { g.globalAlpha = 0.45 + rng.next() * 0.5; g.fillRect((at + p) * S, -80 * S, 0.8 * S, 160 * S); } g.globalAlpha = 1; } g.fillStyle = 'rgba(150,152,112,.9)'; g.fillRect((at + w - 0.5) * S, -80 * S, 0.9 * S, 160 * S); }
       g.restore();
     });
-    const stroke = (r, w, colour, shift = 0) => { g.strokeStyle = colour; g.lineWidth = w * S; g.lineJoin = g.lineCap = 'round'; g.beginPath(); r.forEach(([x, z], k) => { const [a, b] = r[Math.max(0, k - 1)], [c, d] = r[Math.min(r.length - 1, k + 1)], l = Math.hypot(c - a, d - b) || 1, px = X(x + (d - b) / l * shift), pz = Z(z - (c - a) / l * shift); k ? g.lineTo(px, pz) : g.moveTo(px, pz); }); g.stroke(); };
     // Each family's strip of land behind its plot, worked end to end, and the drive from the lane into the yard.
     const CROP = [['#786a50', '#625540'], ['#a59c6b', '#918a5b'], ['#687241', '#5a643a'], ['#b2a47a', '#a2956d'], ['#867a5e', '#70664d'], ['#7c8551', '#6e7848']];
     for (const f of L.strips) { const [p, q, r, s] = f.pts, [a, b] = CROP[f.crop], n = Math.max(3, Math.round(Math.hypot(q[0] - p[0], q[1] - p[1]) / 1.9)); g.fillStyle = a; g.beginPath(); for (const [x, z] of f.pts) g.lineTo(X(x), Z(z)); g.fill(); if (!plain) { g.strokeStyle = b; g.lineWidth = 0.8 * S; for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; g.globalAlpha = 0.45 + rng.next() * 0.5; g.beginPath(); g.moveTo(X(p[0] + (q[0] - p[0]) * t), Z(p[1] + (q[1] - p[1]) * t)); g.lineTo(X(s[0] + (r[0] - s[0]) * t), Z(s[1] + (r[1] - s[1]) * t)); g.stroke(); } g.globalAlpha = 1; } }
@@ -173,8 +174,9 @@ export class Stage {
     }
     g.fillStyle = '#9c978a'; g.fillRect(X(-COMPOUND), Z(-COMPOUND), COMPOUND * 2 * S, COMPOUND * 2 * S);
     if (!plain) { for (let i = 0; i < 240; i++) blob((rng.next() - 0.5) * 38, (rng.next() - 0.5) * 38, 0.5 + rng.next() * 2.4, rng.next() < 0.5 ? 'rgba(120,114,100,.35)' : 'rgba(184,178,162,.35)'); for (let i = 0; i < 2; i++) { g.strokeStyle = 'rgba(86,80,68,.32)'; g.lineWidth = 0.7 * S; for (const o of [0, 2.4]) { g.beginPath(); g.moveTo(X(o - i), Z(-20)); g.bezierCurveTo(X(o + 5 - i * 12), Z(-9), X(o - 11 + i * 17), Z(3), X(o + i * 1.4), Z(20)); g.stroke(); } } }
+    }
     const shore = (d) => { g.beginPath(); g.moveTo(0, H); for (let x = MAP.x0; x <= MAP.x0 + MAP.w * MAP.cell; x += 3) g.lineTo(X(x), Z(coastAt(x) + d + noise(x, 5, 16) * 1.6)); g.lineTo(W, H); g.fill(); };
-    if (!L.edge) { g.fillStyle = 'rgba(176,164,128,.7)'; shore(-19); g.fillStyle = '#c2b592'; shore(-15); g.fillStyle = '#ab9c7a'; shore(-6.5); }
+    if (L.sea) { g.fillStyle = 'rgba(176,164,128,.7)'; shore(-19); g.fillStyle = '#c2b592'; shore(-15); g.fillStyle = '#ab9c7a'; shore(-6.5); }
     // Multiplied with itself: what was a little darker than the roads becomes much darker, as in a thermal picture.
     g.globalCompositeOperation = 'multiply'; g.drawImage(cv, 0, 0); g.globalCompositeOperation = 'source-over';
     this.shade(g, W, H, S);
@@ -186,7 +188,7 @@ export class Stage {
     const cv = document.createElement('canvas'); cv.width = W / 2; cv.height = H / 2; const h = cv.getContext('2d'), k = S / 2, X = (x) => (x - MAP.x0) * k, Z = (z) => (z - MAP.z0) * k, ox = -SUN.x / SUN.y, oz = -SUN.z / SUN.y, L = this.sim.level; h.fillStyle = h.strokeStyle = '#000'; h.lineCap = 'round';
     for (const b of L.buildings) { const tall = Math.max(1, b.y1 - (b.base ?? b.y0)) * 0.85; for (let i = 0; i <= 10; i++) { const t = tall * i / 10; h.beginPath(); for (const [u, v2] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const [x, z] = toWorld(b, u * b.hw, v2 * b.hd); h.lineTo(X(x + ox * t), Z(z + oz * t)); } h.fill(); } }
     for (const p of L.props) if (['wall', 'fence', 'brick', 'mudwall', 'lowwall'].includes(p.kind)) { const b = footprint(p), t = p.kind === 'wall' || p.kind === 'mudwall' ? 3.4 : 1.2, long = b.hw > b.hd, ends = [-1, 1].map((e) => toWorld(b, long ? e * b.hw : 0, long ? 0 : e * b.hd)); h.globalAlpha = p.kind === 'fence' ? 0.4 : 1; h.beginPath(); for (const [x, z] of ends) h.lineTo(X(x), Z(z)); for (const [x, z] of ends.reverse()) h.lineTo(X(x + ox * t), Z(z + oz * t)); h.fill(); h.globalAlpha = 1; }
-    for (const p of L.props) { const tall = (TALL[p.kind] ?? 0) * p.k; if (!tall) continue; const wide = p.kind === 'pole' || p.kind === 'palm' ? 0.35 : p.kind === 'poplar' ? 1.8 : p.kind === 'watertower' ? 2 : Math.min(3.4, tall * 0.36); h.lineWidth = wide * 2 * k; h.beginPath(); h.moveTo(X(p.x), Z(p.z)); h.lineTo(X(p.x + ox * tall * 0.8), Z(p.z + oz * tall * 0.8)); h.stroke(); if (p.kind === 'palm') { h.beginPath(); h.arc(X(p.x + ox * tall), Z(p.z + oz * tall), 2.1 * p.k * k, 0, 7); h.fill(); } }
+    for (const p of L.props) { const tall = (TALL[p.kind] ?? 0) * p.k; if (!tall) continue; const wide = p.kind === 'flare' ? 0.4 : p.kind === 'derrick' ? 1.2 : p.kind === 'pole' || p.kind === 'palm' ? 0.35 : p.kind === 'poplar' ? 1.8 : p.kind === 'watertower' ? 2 : Math.min(3.4, tall * 0.36); h.lineWidth = wide * 2 * k; h.beginPath(); h.moveTo(X(p.x), Z(p.z)); h.lineTo(X(p.x + ox * tall * 0.8), Z(p.z + oz * tall * 0.8)); h.stroke(); if (p.kind === 'palm') { h.beginPath(); h.arc(X(p.x + ox * tall), Z(p.z + oz * tall), 2.1 * p.k * k, 0, 7); h.fill(); } }
     g.save(); g.globalAlpha = 0.42; g.imageSmoothingQuality = 'high'; g.drawImage(cv, 0, 0, W, H); g.globalAlpha = 0.1; for (const [a, b] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) g.drawImage(cv, a, b, W, H); g.restore();
   }
   cool(g, n, a) { g.globalCompositeOperation = 'saturation'; g.fillStyle = '#808080'; g.fillRect(0, 0, n, n); g.globalCompositeOperation = 'source-over'; g.fillStyle = `rgba(12,12,12,${a})`; g.fillRect(0, 0, n, n); }
@@ -199,7 +201,7 @@ export class Stage {
     // Squares are looked up in blocks of 8 metres. mid, far: the middle of a block's height, and how far its corners are from there.
     const block = 2 / step, bx = nx / block, bz = nz / block, mid = new Float32Array(bx * bz), far = new Float32Array(bx * bz); for (let j = 0; j < bz; j++) for (let i = 0; i < bx; i++) { let a = 1e9, b = -1e9; for (let v = 0; v <= block; v++) for (let u = 0; u <= block; u++) { const y = pos[((j * block + v) * (nx + 1) + i * block + u) * 3 + 1]; a = Math.min(a, y); b = Math.max(b, y); } mid[j * bx + i] = (a + b) / 2; far[j * bx + i] = Math.hypot(MAP.cell * step * block * Math.SQRT1_2, (b - a) / 2) + 3; }
     this.land = { inner: half(true), edge: half(false), pos, nx, nz, size: MAP.cell * step, block, mid, far };
-    if (!rock) { const sea = this.sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 460), this.paint({ map: this.waveTexture(), wave: true, color: new THREE.Color().setScalar(light(0, 1, 0)) })); sea.rotation.x = -Math.PI / 2; sea.position.set(0, seaL, 145 + 230); sea.renderOrder = 2; // buildings, then ground, then water: whatever is already covered is skipped
+    if (L.sea) { const sea = this.sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 460), this.paint({ map: this.waveTexture(), wave: true, color: new THREE.Color().setScalar(light(0, 1, 0)) })); sea.rotation.x = -Math.PI / 2; sea.position.set(0, seaL, 145 + 230); sea.renderOrder = 2; // buildings, then ground, then water: whatever is already covered is skipped
     this.world.add(sea); }
     else if (L.ponds.length) { // the water in the oases: one sheet for both, a little wider than the hollows, so that the ground cuts out the shore
       const at = [], uv = [], ix = [], n = 20; for (const { x, z, r, y } of L.ponds) { const o = at.length / 3; for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2, d = i < n ? r + 4 : 0, X = x + Math.sin(a) * d, Z = z + Math.cos(a) * d; at.push(X, y, Z); uv.push(X / 420, Z / 210); if (i < n) ix.push(o + n, o + i, o + (i + 1) % n); } }
@@ -384,6 +386,7 @@ export class Stage {
       if (this.corpses.length > 36) { const old = this.corpses.shift(); if (old.body) this.ragdolls.drop(old.body); }
       if (ev.kind !== 'soldier') { const y = heightAt(ev.x, ev.z); for (let i = 0; i < 9; i++) { const a = Math.random() * 6.3, o = 4 + Math.random() * 9; this.toss(null, ev.x, y + 2.5, ev.z, Math.cos(a) * o, 8 + Math.random() * 12, Math.sin(a) * o, 0.7 + Math.random() * 1.1); } P.flash(ev.x, y + 1, ev.z, 9, 0.3); this.lamp(ev.x, y + 4, ev.z, 4.5, 45, 0.55); P.sparks(ev.x, y + 1, ev.z, 22, 24, 0.5, 1.1); P.smoke(ev.x, y, ev.z, 4, 3, 8, 3.5, 0.55, 0.95); this.fires.push({ x: ev.x, y, z: ev.z, until: this.time + 14, next: 0 }); }
     }
+    if (ev.type === 'inferno') this.extras?.inferno(ev);
     if (ev.type === 'detonate') {
       const { x, z } = ev, y = heightAt(x, z); this.lamp(x, y + 9, z, 9, 100, 1.2); P.flash(x, y + 4, z, 34, 0.5); P.sparks(x, y + 3, z, 60, 46, 0.9, 2); P.smoke(x, y, z, 10, 9, 26, 7, 0.6, 0.95); this.scar(x, y, z, 7); this.boom = 1; this.wreckRadar(); for (let i = 0; i < 3; i++) this.fires.push({ x: x + i * 2 - 2, y: y + 1, z: z + i - 1, until: this.time + 60, next: 0 });
       for (let i = 0; i < 12; i++) { const a = Math.random() * 6.3, o = 6 + Math.random() * 13; this.toss(null, x, y + 4, z, Math.cos(a) * o, 10 + Math.random() * 14, Math.sin(a) * o, 0.7 + Math.random() * 1.2); }
@@ -426,7 +429,7 @@ export class Stage {
     // One soldier: matrix, tint, and which frames of the skeleton to show.
     const figure = (kind, x, y, z, yaw, a, b, mix, twist, glow = 1, size = 1, mask = 0) => { const i = n[kind] ?? 0, im = P[kind]; if (i >= im.cap || !this.seen(x, y + 2, z, 4 * f)) return; n[kind] = i + 1; this.put(im, i, x, y, z, yaw, f * size); im.setColorAt(i, col.setScalar(glow)); im.anim.setXYZW(i, a, b, mix, twist); im.part.setX(i, mask); };
     // Friendly strobe: a crisp double blink on a steady beat, unlike anything that burns.
-    const strobe = (key, period, x, y, z, r, vx = 0, vz = 0) => { const k = Math.floor((this.time + (key * 0.37) % 1) / period); if (this.beats[key] === k) return; this.beats[key] = k; for (const age of [0, -0.17]) this.puffs.add(x - vx * age, y, z - vz * age, { r: [r, r * 0.85], life: 0.09, age, vx, vz, seed: 2 }); }; // seed over 1: blue
+    const strobe = this.beat = (key, period, x, y, z, r, vx = 0, vz = 0) => { const k = Math.floor((this.time + (key * 0.37) % 1) / period); if (this.beats[key] === k) return; this.beats[key] = k; for (const age of [0, -0.17]) this.puffs.add(x - vx * age, y, z - vz * age, { r: [r, r * 0.85], life: 0.09, age, vx, vz, seed: 2 }); }; // seed over 1: blue
     // Picks a clip from what the simulation says a soldier is doing, and keeps the feet in step with the ground.
     const person = (kind, e) => {
       const A = (e.look ??= { x: e.x, z: e.z, leg: e.yaw, clip: 'aim', was: 0, mix: 1, step: Math.random(), pace: 0, idle: Math.random(), yaw: e.yaw, reload: this.time + 4 + Math.random() * 9, tempo: 0.7 + Math.random() * 0.6, gait: 0.93 + Math.random() * 0.14, react: 0.04 + Math.random() * 0.45, ...(e.seat !== undefined && { clip: e.seat ? 'pillion' : 'ride', now: frameOf(e.seat ? 'pillion' : 'ride', 0), slow: 0.36 }), ...(e.dazed && { clip: 'prone', now: frameOf('prone', 0) }) }), dx = e.x - A.x, dz = e.z - A.z, d = Math.hypot(dx, dz); A.x = e.x; A.z = e.z;
@@ -484,7 +487,7 @@ export class Stage {
       person('squad', p); strobe(p.id, 1.9, p.x, y + 4.4, p.z, 1.2); add('shadow', p.x, y + 0.2, p.z, 0, 0.5 * f);
     }
     // Cutting tools at work in the radar's open bay, or on the cell door.
-    if (S.phase === 'objective' && Math.random() < dt * 5) { const o = OBJECTIVE, w = S.level.rescue ? [o.x - 0.6, o.z + 0.7] : toWorld({ x: o.x, z: o.z, c: Math.cos(o.yaw), s: Math.sin(o.yaw) }, -1.6, 0.4); this.puffs.sparks(w[0], heightAt(w[0], w[1]) + 2.6, w[1], 5, 7, 0.16, 0.5); }
+    if (S.phase === 'objective' && !['leader', 'staff'].includes(S.level.goal) && Math.random() < dt * 5) { const o = OBJECTIVE, w = S.level.rescue ? [o.x - 0.6, o.z + 0.7] : toWorld({ x: o.x, z: o.z, c: Math.cos(o.yaw), s: Math.sin(o.yaw) }, -1.6, 0.4); this.puffs.sparks(w[0], heightAt(w[0], w[1]) + 2.6, w[1], 5, 7, 0.16, 0.5); }
     // Cars shot to a standstill: nose down, gunner slumped, steam at first, then smoke, and flames as they come close to blowing up.
     for (const h of S.hulks) {
       const y = heightAt(h.x, h.z), r = S.T.enemies.soft.radius * f; h.age = (h.age ?? 0) + dt; const low = Math.min(1, h.age / 0.5); this.tread(h, r + 0.3, 0.95, 1.5);
@@ -508,7 +511,7 @@ export class Stage {
         if (d.fly && t >= 1 && !d.down) { d.down = true; if (d.up > 1) { this.puffs.smoke(x, y, z, 2, 0.6, 2.2, 0.9, 0.35, 0.62); this.splats.push({ x, z, yaw: d.yaw, r: 1.3, flip: 1, map: 'splat1', at: this.time }); } }
         if (d.up > 1 && t < 1 && Math.random() < dt * 40) this.puffs.add(x, y + 1.5 + d.up * 4 * t * (1 - t), z, { r: [0.3, 0.7], life: 0.35, alpha: 0.5, shade: [0.97, 0.7] });
         figure('hostile', x, y + d.up * 4 * t * (1 - t), z, d.yaw, c, c, 0, 0, cooled(age - 2, 20)); if (t < 1) add('shadow', x, y + 0.2, z, 0, f * 0.5); } else vehicle(d.kind, d.x, d.z, d.hull, d.hull, cooled(age, 45), { wreck: { age, tip: d.tip, turn: d.turn } }); }
-    this.fling(dt, n); this.topple(dt); this.rocks?.update(dt, n); this.works?.update(dt);
+    this.fling(dt, n); this.topple(dt); this.rocks?.update(dt, n); this.works?.update(dt); this.extras?.update(dt, n);
     this.scars = this.scars.filter((s) => this.time - s.at < 16);
     for (const s of this.scars) { const i = n.scar ?? 0; if (i >= P.scar.cap) break; n.scar = i + 1; this.lay(P.scar, i, s.x, s.z, s.x, s.r, s.r * 0.8, 0.22); const t = Math.min(1, (this.time - s.at) / 14); P.scar.setColorAt(i, col.setScalar(1.7 * (1 - t) ** 2.4)); }
     // Splashes spread for a moment, then cool from white to nothing.
@@ -593,7 +596,7 @@ export class Stage {
     this.mark.show(p, S.footprint(weapon), S.T.weapons[weapon].id, { thin: 1.9 / (this.pxPerMetre || 4), yaw: Math.atan2(ray.dir.x, ray.dir.z), dt, alarm, dim: loading(S.weapons[weapon], S.T.weapons[weapon]).wait });
   }
   // What the squad wants out of the way, for the marker on the screen: where it is in the player's own room, and how large. The wall, or else the sniper who pins them down.
-  get goal() { const e = this.sim.works[0] ?? this.sim.pinner; if (!e) return null; const W = this.sim.T.works[e.type] ?? { up: 1, radius: 2.4 }, c = this.sim.center, g = this.goalAt ??= { point: new THREE.Vector3(), r: 0 }; g.point.set((e.x - c.x) / this.k, (heightAt(e.x, e.z) + W.up) / this.k + LIFT, (e.z - c.z) / this.k).applyMatrix4(this.root.matrixWorld); g.r = W.radius / this.k; return g; }
+  get goal() { const e = this.sim.works[0] ?? this.sim.boss ?? this.sim.pinner; if (!e) return null; const W = this.sim.T.works[e.type] ?? (e.boss ? { up: 2, radius: 6 } : { up: 1, radius: 2.4 }), c = this.sim.center, g = this.goalAt ??= { point: new THREE.Vector3(), r: 0 }; g.point.set((e.x - c.x) / this.k, (heightAt(e.x, e.z) + W.up) / this.k + LIFT, (e.z - c.z) / this.k).applyMatrix4(this.root.matrixWorld); g.r = W.radius / this.k; return g; }
   toSim(origin, dir) {
     this.root.updateWorldMatrix(true, false); const inv = this.clip.uArea.value.copy(this.root.matrixWorld).invert();
     const o = origin.clone().applyMatrix4(inv), d = dir.clone().transformDirection(inv), c = this.sim.center;

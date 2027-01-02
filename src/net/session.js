@@ -9,7 +9,7 @@ const te = new TextEncoder(), td = new TextDecoder(), hash = (s) => { let h = 21
 export const VERSION = `1-${hash(JSON.stringify(TUNING))}`; // both phones must run the same numbers
 // Do both phones hold the same map? Rounded, so only real differences count.
 export const mapMark = (L) => hash([...L.props.map((p) => `${p.kind}${p.x.toFixed(1)},${p.z.toFixed(1)}`), ...L.buildings.map((b) => `${b.x.toFixed(1)},${b.z.toFixed(1)}`)].join(';'));
-export const SHARED = ['mission', 'friendly', 'failure', 'scale', 'shots']; // choices that belong to the mission rather than to one phone
+export const SHARED = ['mission', 'way', 'friendly', 'failure', 'scale', 'shots']; // choices that belong to the mission rather than to one phone
 const num = (v, a, b) => (Number.isFinite(v) ? Math.min(b, Math.max(a, v)) : a), whole = (v) => Math.floor(num(v, 0, 1e9));
 // Only known fields with sane values get through.
 export function clean(raw) {

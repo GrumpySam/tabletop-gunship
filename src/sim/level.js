@@ -1,10 +1,11 @@
 // The land the missions happen on: the ground itself, everything that stands on it, and the maps enemies use to find their way and see.
-// There are two lands. The village is laid out here; the canyon's shape and layout are in canyon.js. One land is in use at a time:
+// The village is laid out here. Every other land has a file of its own: canyon.js, airfield.js, oilfield.js, embassy.js, market.js. One land is in use at a time:
 // makeLevel() switches to the one its mission needs, and everything exported from here with `let` then belongs to that land.
 import { makeRng } from './rng.js';
 import { plant } from './crops.js';
 import { noise, curve, smooth, nearSeg, measure, along } from './shapes.js';
-import { CANYON } from './canyon.js';
+import { CANYON } from './canyon.js'; import { AIRFIELD } from './airfield.js'; import { OILFIELD } from './oilfield.js'; import { EMBASSY } from './embassy.js'; import { MARKET } from './market.js';
+const WORLDS = { canyon: CANYON, airfield: AIRFIELD, oilfield: OILFIELD, embassy: EMBASSY, market: MARKET }; // build, ways: see mission() below. make: lays out the land when somebody goes there
 export { noise };
 
 export const COAST_Z = 150;
@@ -60,6 +61,7 @@ export function heightAt(x, z) {
 export const TRANSPORTS = {
   boat: { cruise: 0, landed: 0, sea: true },
   helicopter: { cruise: 34, landed: 0, sea: false },
+  convoy: { cruise: 0, landed: 0, sea: false },
 };
 // The village has two places on the beach for the boat and two on the hill for the helicopter. Which ones a mission uses is dealt anew every time.
 const back = (r) => [...r].reverse(), yard = (north) => PATH.yard.filter(([, z]) => north ? z < 0 : z > 0);
@@ -77,12 +79,16 @@ function village(first, last, inOn, outOn) {
     exfil: { kind: last, from: B.out, to: [B.x, sea ? 159 : -156] },
   };
 }
-const dealt = (first, last) => ({ ...village(first, last, 'west', 'east'), deal: (rng) => { const i = Math.floor(rng.next() * 4); return village(first, last, SIDES[i & 1], SIDES[i >> 1]); } });
+// build(i, o): the mission with one of its two ways in and one of its two ways out. ways: what those are called in the menu.
+const COAST = { boat: ['West beach', 'East beach'], helicopter: ['West hill', 'East hill'] }, mission = (build, ways) => ({ ...build(0, 0), build, ways, deal: (rng) => { const i = Math.floor(rng.next() * 4); return build(i & 1, i >> 1); } });
+const dealt = (first, last) => mission((i, o) => village(first, last, SIDES[i], SIDES[o]), { in: COAST[first], out: COAST[last] });
 export const MISSIONS = {
   boatIn: dealt('boat', 'helicopter'),
   heloIn: dealt('helicopter', 'boat'),
-  canyon: CANYON.mission,
+  ...Object.fromEntries(Object.entries(WORLDS).map(([key, w]) => [key, mission(w.build, w.ways)])),
 };
+// For the map in the menu: where the squad walks. way: '0' to '3', first bit the way in, second the way out.
+export const pathOf = (key, way) => { const m = MISSIONS[key].build(way & 1, way >> 1); return { in: [m.insert.to, ...m.route1], out: [...m.route2, m.exfil.to] }; };
 // Distance to the nearest road, up to 40 m, on a 2 m grid.
 const RW = MAP.w * MAP.cell / 2, RH = MAP.h * MAP.cell / 2;
 function roadMap() {
@@ -99,15 +105,14 @@ export const roadDist = (x, z) => { const i = (x - MAP.x0) / 2 | 0, j = (z - MAP
 // What differs between the lands. free: may something stand here, with r metres to spare? shut: nature stops everyone here. high: it also blocks the
 // view. bare: no crops. gate: does the yard wall leave a gap at this place? lay: puts everything on the map. All in battlefield metres.
 export const LANDS = {
-  village: { name: 'village', free: (x, z, r) => z + r < shoreline(x) - 14, shut: (x, z) => z > shoreline(x) - 3, high: () => false, bare: (x, z) => z > shoreline(x) - 20, coast: shoreline, gate: (ax, az) => Math.min(ax, az) <= 6 },
-  canyon: null,
+  village: { name: 'village', sea: true, free: (x, z, r) => z + r < shoreline(x) - 14, shut: (x, z) => z > shoreline(x) - 3, high: () => false, bare: (x, z) => z > shoreline(x) - 20, coast: shoreline, gate: (ax, az) => Math.min(ax, az) <= 6 },
 };
 export let LAND = LANDS.village;
 Object.assign(LAND, { MAP, STEP, PEAK, ROAD, ROADS, FIELDS, OBJECTIVE, HG, RD });
-// The canyon is only worked out when somebody goes there.
+// The other lands are only worked out when somebody goes there.
 export function useLand(name) {
   if (LAND.name === name) return LAND;
-  let L = LANDS[name]; if (!L) { L = LANDS[name] = CANYON.make(); ({ MAP, ROADS } = L); L.RD = roadMap(); }
+  let L = LANDS[name]; if (!L) { L = LANDS[name] = WORLDS[name].make(); ({ MAP, ROADS } = L); L.RD = roadMap(); }
   ({ MAP, STEP, PEAK, ROAD, ROADS, FIELDS, OBJECTIVE, HG, RD } = L); HW = MAP.w * MAP.cell / STEP + 1; HH = MAP.h * MAP.cell / STEP + 1; return LAND = L;
 }
 // Where the sea begins. A canyon has none.
@@ -117,7 +122,8 @@ export const coastAt = (x) => LAND.coast(x);
 export const toLocal = (b, x, z) => { const c = b.c ?? 1, s = b.s ?? 0, dx = x - b.x, dz = z - b.z; return [dx * c - dz * s, dx * s + dz * c]; };
 export const toWorld = (b, u, v) => { const c = b.c ?? 1, s = b.s ?? 0; return [b.x + u * c + v * s, b.z - u * s + v * c]; };
 // Footprint, wall height and roof rise of each model, in metres before scaling.
-const KINDS = { house1: [12.4, 9, 3.5, 3.7], house2: [13.4, 8.6, 3.4, 3.9], house3: [10.6, 8.8, 5.6, 3.1], ruin: [11.2, 9, 3, 0.5], barn: [20, 12, 4.6, 4.4], shed: [6, 5.4, 2.7, 0.4], block: [19, 10, 7.4, 0], nave: [13, 24, 8, 5.2], tower: [7.6, 7.6, 17, 12], adobe1: [11, 8.4, 4.2, 0], adobe2: [11, 8.4, 5.6, 0], adobe3: [13, 6.8, 3.6, 1.2], hall: [14, 12, 6.2, 5], minaret: [3.2, 3.2, 17, 3], cells: [18, 7.6, 4.2, 0] };
+const KINDS = { house1: [12.4, 9, 3.5, 3.7], house2: [13.4, 8.6, 3.4, 3.9], house3: [10.6, 8.8, 5.6, 3.1], ruin: [11.2, 9, 3, 0.5], barn: [20, 12, 4.6, 4.4], shed: [6, 5.4, 2.7, 0.4], block: [19, 10, 7.4, 0], nave: [13, 24, 8, 5.2], tower: [7.6, 7.6, 17, 12], adobe1: [11, 8.4, 4.2, 0], adobe2: [11, 8.4, 5.6, 0], adobe3: [13, 6.8, 3.6, 1.2], hall: [14, 12, 6.2, 5], minaret: [3.2, 3.2, 17, 3], cells: [18, 7.6, 4.2, 0],
+  hangar: [24, 20, 6, 4], control: [5, 5, 12, 4], tank: [13.2, 13.2, 7, 0.4], column: [9.6, 4.8, 11, 0], embassy: [28, 14, 10.8, 0], flat: [16, 12, 13.4, 0], shop: [12, 9, 4.3, 0], husk: [15, 11, 6.6, 1.5] };
 export const BUILD_SCALE = 1.2;
 // What each model really covers on the ground, in metres before scaling: [x from, x to, z from, z to], measured
 // from the models themselves (a test keeps this in step). Everything on the map reserves this much room.
@@ -126,7 +132,8 @@ export const FOOT = {
   tree: [-2.45, 2.53, -2.44, 2.07], tree2: [-1.96, 2.01, -1.81, 1.48], poplar: [-0.93, 1.23, -0.97, 1.03], pine: [-1.73, 1.78, -1.84, 1.85], bush: [-1.2, 1.43, -1.08, 1.01], bale: [-0.77, 0.77, -0.75, 0.75], stack: [-1.81, 1.81, -1.85, 1.85], fence: [-0.06, 0.12, -2.2, 2.22], brick: [-0.21, 0.21, -2.19, 2.19], pole: [-0.95, 0.95, -0.15, 0.43], well: [-1.05, 1.05, -0.76, 0.76],
   watertower: [-1.95, 1.95, -1.95, 2.01], wall: [-2.05, 2.26, -0.25, 0.25], container: [-1.26, 1.26, -3.05, 3.09], sandbags: [-1.99, 1.99, -1.44, 1.96], guard: [-1.8, 1.8, -1.8, 1.8], crates: [-2.2, 1.94, -0.65, 1.9], objective: [-2.7, 2.7, -3.85, 3.94], car: [-0.83, 0.83, -2.1, 2.1],
   adobe1: [-5.54, 5.54, -4.24, 4.24], adobe2: [-5.5, 6.43, -4.2, 4.24], adobe3: [-6.54, 6.54, -3.41, 3.45], mosque: [-7.04, 10.7, -7, 5.1], cells: [-9, 9, -3.8, 4.85], mudwall: [-0.32, 0.32, -2.21, 2.21], lowwall: [-0.24, 0.24, -2.21, 2.21],
-  stall: [-1.8, 1.8, -1.3, 1.3], tent: [-4.2, 4.2, -2.41, 2.6], cave: [-1.96, 1.96, -0.11, 0.5], rock: [-1.28, 1.22, -1.06, 1.07], rock2: [-2.51, 2.2, -1.91, 1.99], palm: [-2.29, 3.27, -2.43, 2.8], acacia: [-2.32, 2.42, -2.32, 2.42], scrub: [-0.84, 0.86, -0.71, 0.61],
+  stall: [-1.8, 1.8, -1.3, 1.3], tent: [-4.2, 4.2, -2.41, 2.6], hangar: [-12.15, 12.15, -10, 10.15], control: [-3.4, 3.4, -3.4, 3.4], lamp: [-0.25, 0.25, -0.25, 0.25], tank: [-7.15, 7.76, -7.15, 8.6], derrick: [-3.3, 3.3, -3.3, 3.3], pump: [-1.1, 1.1, -3.8, 4.4], pipes: [-0.95, 0.95, -2.21, 2.21], flare: [-3.53, 3.5, -2.07, 4.05], column: [-4.65, 5.32, -2.45, 2.45],
+  embassy: [-14.09, 14.09, -7.09, 10.8], flat: [-8.04, 8.04, -6.09, 7.1], shop: [-6.04, 6.04, -4.54, 6.6], husk: [-7.5, 7.54, -5.54, 5.54], wreck: [-4.95, 5.75, -9.15, 5.9], cave: [-1.96, 1.96, -0.11, 0.5], rock: [-1.28, 1.22, -1.06, 1.07], rock2: [-2.51, 2.2, -1.91, 1.99], palm: [-2.29, 3.27, -2.43, 2.8], acacia: [-2.32, 2.42, -2.32, 2.42], scrub: [-0.84, 0.86, -0.71, 0.61],
 };
 const box = (x, z, yaw, hw, hd) => ({ x, z, c: Math.cos(yaw), s: Math.sin(yaw), hw, hd });
 // The ground one object covers. k scales it; sx and sz stretch it along its own axes.
@@ -155,10 +162,10 @@ class Register {
   free(b, gap = 0, lot = null) { return !this.near(b, (key) => this.cells.get(key)?.some((o) => o !== lot && !(lot === 'any plot' && o.pts) && !(o.over && !b.high) && !(b.over && !o.high) && touching(o, b, gap))); }
   add(b) { this.near(b, (key) => { if (!this.cells.has(key)) this.cells.set(key, []); this.cells.get(key).push(b); return false; }); return b; }
 }
-const HIGH = new Set(['house1', 'house2', 'house3', 'barn', 'block', 'church', 'tree', 'tree2', 'poplar', 'pine', 'watertower', 'guard', 'adobe1', 'adobe2', 'adobe3', 'mosque', 'cells', 'palm', 'acacia']);
+const HIGH = new Set(['house1', 'house2', 'house3', 'barn', 'block', 'church', 'tree', 'tree2', 'poplar', 'pine', 'watertower', 'guard', 'adobe1', 'adobe2', 'adobe3', 'mosque', 'cells', 'palm', 'acacia', 'hangar', 'control', 'tank', 'derrick', 'column', 'embassy', 'flat', 'shop', 'husk', 'flare']);
 
-export function makeLevel(missionKey, seed) {
-  const m = MISSIONS[missionKey].deal?.(makeRng(seed * 131 + 7)) ?? MISSIONS[missionKey]; useLand(m.land ?? 'village'); LAND.fresh?.(); const rng = makeRng(seed * 7919 + 17), buildings = [], props = [], gardens = [], strips = [], drives = [], wires = [], solid = [];
+export function makeLevel(missionKey, seed, way = 'random') {
+  const m = way === 'random' ? MISSIONS[missionKey].deal(makeRng(seed * 131 + 7)) : MISSIONS[missionKey].build(way & 1, way >> 1); useLand(m.land ?? 'village'); LAND.fresh?.(); const rng = makeRng(seed * 7919 + 17), buildings = [], props = [], gardens = [], strips = [], drives = [], wires = [], solid = [];
   const zones = [...[m.insert, m.exfil].filter((t) => !TRANSPORTS[t.kind].sea).map((t) => t.to), ...(m.spare ?? [])], route = [...m.route1, ...m.route2], land = new Register();
   const nearRoute = (x, z, r) => route.some((p) => Math.hypot(p[0] - x, p[1] - z) < r);
   const clearOf = (x, z, r) => LAND.free(x, z, r) && !zones.some(([a, b]) => Math.hypot(x - a, z - b) < 24 + r);
@@ -301,8 +308,8 @@ export function makeLevel(missionKey, seed) {
     const r = Math.hypot(b.hw, b.hd) + 3, i0 = Math.max(0, Math.floor((b.x - r - x0) / cell)), i1 = Math.min(w - 1, Math.floor((b.x + r - x0) / cell)), j0 = Math.max(0, Math.floor((b.z - r - z0) / cell)), j1 = Math.min(h - 1, Math.floor((b.z + r - z0) / cell));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const [u, v] = toLocal(b, x0 + (i + 0.5) * cell, z0 + (j + 0.5) * cell), du = Math.abs(u), dv = Math.abs(v); if (du < b.hw + 2 && dv < b.hd + 2) block[j * w + i] = 1; if (du < b.hw && dv < b.hd) tall[j * w + i] = 1; }
   }
-  // In the canyon the squad's way squeezes past houses. It stays open right up to their walls.
-  if (m.breach) for (const way of [m.route1, m.route2, m.breach.path]) for (let k = 1; k < way.length; k++) for (let i = 0; i < 8; i++) { const c = cellOf(way[k - 1][0] + (way[k][0] - way[k - 1][0]) * i / 8, way[k - 1][1] + (way[k][1] - way[k - 1][1]) * i / 8); if (c >= 0 && !tall[c] && !walls[c]) block[c] = 0; }
+  // In the canyon, the streets and the fields of the newer maps the squad passes close to houses. Its way stays open right up to their walls.
+  if (LAND.lay) for (const way of [m.route1, m.route2, ...(m.breach ? [m.breach.path] : [])]) for (let k = 1; k < way.length; k++) for (let i = 0; i < 24; i++) { const c = cellOf(way[k - 1][0] + (way[k][0] - way[k - 1][0]) * i / 24, way[k - 1][1] + (way[k][1] - way[k - 1][1]) * i / 24); if (c >= 0 && !tall[c] && !walls[c]) block[c] = 0; }
   // Cars also go round anything firmer than a fence. Armour only goes round buildings, big trees and the like.
   const car = block.slice(), tank = block.slice(); for (let c = 0; c < w * h; c++) if (walls[c] && !LAND.shut(...cellCentre(c))) tank[c] = 0;
   for (const p of props) { const need = strength(p), c = need > 1 && p.kind !== 'wall' && p.kind !== 'mudwall' && roadDist(p.x, p.z) > 4.6 ? cellOf(p.x, p.z) : -1; if (c >= 0) { car[c] = 1; if (need > 2) tank[c] = 1; } }
@@ -310,12 +317,12 @@ export function makeLevel(missionKey, seed) {
   // High walls: nobody goes through them or sees through them. The gates are wherever the squad's own way leads.
   const rough = new Uint8Array(w * h), breach = m.breach ? { ...m.breach, panels: props.filter((p) => p.weak), open: [] } : null;
   { const mine = new Set(); for (const p of props) if (p.high) { const b = footprint(p), n = Math.ceil(b.hd * 2 / 0.7); for (let i = 0; i <= n; i++) { const c = cellOf(...toWorld(b, 0, b.hd * (i / n * 2 - 1))); if (c >= 0 && !block[c]) mine.add(c); } }
-    const gates = new Set(); for (const [way, shut] of [[m.route1], [breach?.path ?? [], breach?.charge]]) for (let k = 1; k < way.length; k++) { const [ax, az] = way[k - 1], [bx, bz] = way[k], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5); for (let i = 0; i < n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n, later = shut && Math.hypot(x - shut[0], z - shut[1]) < 7; for (const [i2, j2] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = cellOf(x + i2 * cell, z + j2 * cell), [cx, cz] = cellCentre(c); if (!later && mine.has(c) && (!i2 && !j2 || Math.hypot(cx - x, cz - z) < 3)) gates.add(c); } } }
+    const gates = new Set(); for (const [way, shut] of [[m.route1], breach ? [breach.path, breach.charge] : [m.route2], ...(m.evac ? [[m.evac.path]] : [])]) for (let k = 1; k < way.length; k++) { const [ax, az] = way[k - 1], [bx, bz] = way[k], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5); for (let i = 0; i < n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n, later = shut && Math.hypot(x - shut[0], z - shut[1]) < 7; for (const [i2, j2] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = cellOf(x + i2 * cell, z + j2 * cell), [cx, cz] = cellCentre(c); if (!later && mine.has(c) && (!i2 && !j2 || Math.hypot(cx - x, cz - z) < 3)) gates.add(c); } } }
     if (breach) for (const c of mine) { const [x, z] = cellCentre(c); if (!gates.has(c) && Math.hypot(x - breach.wall[0], z - breach.wall[1]) < 5) breach.open.push(c); }
     for (const c of mine) if (!gates.has(c)) block[c] = car[c] = tank[c] = tall[c] = 1; }
   for (const p of props) if (p.bar) { const b = footprint(p); for (const u of [-0.8, 0, 0.8]) for (const v of [-0.8, 0, 0.8]) { const c = cellOf(...toWorld(b, u * b.hw, v * b.hd)); if (c >= 0) car[c] = 1; } } // barricades: cars weave between them, people climb over
-  const { plots, rows, high, cell: cropCell } = plant({ map: MAP, fields: FIELDS, strips, bales: props.filter((p) => p.kind === 'bale'), things: [...props.map(footprint), ...buildings], blocked: (x, z) => roadDist(x, z) < ROAD / 2 + 1.6 || LAND.bare(x, z) || [m.insert.to, m.exfil.to, ...(LAND.edge ? m.spare : [...SPOTS.boat, ...SPOTS.helicopter])].some(([a, b]) => Math.hypot(x - a, z - b) < 14) });
-  return { ...m, missionKey, land: LAND.name, holes: LAND.holes ?? [], edge: LAND.edge ?? null, ponds: LAND.ponds ?? [], wet: LAND.wet, falls: LAND.falls ?? [], breach, rough, props, buildings, gardens, strips, drives, wires, block, car, tank, tall, plots, rows, crops: high, cropCell };
+  const { plots, rows, high, cell: cropCell } = plant({ map: MAP, fields: FIELDS, strips, bales: props.filter((p) => p.kind === 'bale'), things: [...props.map(footprint), ...buildings], blocked: (x, z) => roadDist(x, z) < ROAD / 2 + 1.6 || LAND.bare(x, z) || [m.insert.to, m.exfil.to, ...(LAND.lay ? m.spare : [...SPOTS.boat, ...SPOTS.helicopter])].some(([a, b]) => Math.hypot(x - a, z - b) < 14) });
+  return { ...m, missionKey, land: LAND.name, sea: !!LAND.sea, hot: LAND.hot ?? null, holes: LAND.holes ?? [], edge: LAND.edge ?? null, ponds: LAND.ponds ?? [], wet: LAND.wet, falls: LAND.falls ?? [], breach, rough, props, buildings, gardens, strips, drives, wires, block, car, tank, tall, plots, rows, crops: high, cropCell };
 }
 export const cellOf = (x, z) => {
   const i = Math.floor((x - MAP.x0) / MAP.cell), j = Math.floor((z - MAP.z0) / MAP.cell);
@@ -324,7 +331,7 @@ export const cellOf = (x, z) => {
 export const cellCentre = (c) => [MAP.x0 + ((c % MAP.w) + 0.5) * MAP.cell, MAP.z0 + (Math.floor(c / MAP.w) + 0.5) * MAP.cell];
 export const isBlocked = (L, x, z, grid = L.block) => { const c = cellOf(x, z); return c < 0 || grid[c] === 1; };
 // What it takes to flatten something: 1 any vehicle, 2 only armour, 3 nothing does.
-const SOFT = new Set(['fence', 'bush', 'scrub', 'stall', 'tent']), FIRM = new Set(['container', 'guard', 'watertower', 'objective', 'rock', 'rock2', 'cave']), TREES = new Set(['tree', 'pine', 'poplar']);
+const SOFT = new Set(['lamp', 'fence', 'bush', 'scrub', 'stall', 'tent']), FIRM = new Set(['derrick', 'pump', 'pipes', 'flare', 'wreck', 'container', 'guard', 'watertower', 'objective', 'rock', 'rock2', 'cave']), TREES = new Set(['tree', 'pine', 'poplar']);
 export const strength = (p) => SOFT.has(p.kind) ? 1 : FIRM.has(p.kind) || (TREES.has(p.kind) && p.k >= 1.25) ? 3 : 2;
 export function canSee(L, ax, az, bx, bz) {
   const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 2.5);

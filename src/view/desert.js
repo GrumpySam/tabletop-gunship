@@ -30,7 +30,8 @@ function rock(m, rng, w, h, d, n = 7) {
   const face = (a, b, c) => { const u = [0, 1, 2].map((i) => b[i] - a[i]), v = [0, 1, 2].map((i) => c[i] - a[i]), N = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = rng.range(0.82, 1.12); m.tri(m.at(...a, ...N, t, l * (a[1] < 0 ? 0.7 : 1)), m.at(...b, ...N, t, l * (b[1] < 0 ? 0.7 : 1)), m.at(...c, ...N, t, l)); };
   for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) { const j = (i + 1) % n, A = rings[k], B = rings[k + 1]; face(A[i], A[j], B[i]); face(B[i], A[j], B[j]); } for (let i = 0; i < n; i++) face(rings[2][i], rings[2][(i + 1) % n], top);
 }
-const make = (f) => () => { const m = new Mesh(); f(m); return m.done(); };
+export { box, quad, house, hole, ledge, dome, awning };
+export const make = (f) => () => { const m = new Mesh(); f(m); return m.done(); };
 export const LEAFY = new Set(['palm', 'acacia', 'scrub']);
 export const DESERT = {
   adobe1: make((m) => { house(m, 11, 3.6, 8.4, 0, -0.4, 0); house(m, 3, 2.2, 3, -3.6, 3.2, -2.3, { rim: 0.4 }); hole(m, 1.4, 2.2, 1.2, -0.2, 4.2); hole(m, 0.8, 0.8, -2.6, 1.4, 4.2); hole(m, 0.8, 0.8, 3.9, 1.4, 4.2); ledge(m, 0.8, 0.8, 5.5, 1.4, 0.8, 1); ledge(m, 0.8, 0.8, -5.5, 1.4, 1.6, -1); hole(m, 0.8, 0.8, 1.6, 1.4, -4.2, -1); awning(m, 4, 2.6, 2.6, -2.2, 4.4, 5.1, 3.2); }),

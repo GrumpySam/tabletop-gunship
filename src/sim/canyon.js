@@ -96,7 +96,7 @@ function build(start, end) {
     breach: { at: nearest(route2, P(HALT, 0)), path, stage: nearest(path, P(B - 25, 3)), charge: P(B - 1.5, 17), wall: P(B, 17), t: B },
   };
 }
-const mission = { ...build('west', 'east'), deal: (rng) => { const i = Math.floor(rng.next() * 4); return build(Object.keys(STARTS)[i & 1], Object.keys(ENDS)[i >> 1]); } };
+const mission = { build: (i, o) => build(Object.keys(STARTS)[i], Object.keys(ENDS)[o]), ways: { in: ['West riverbed', 'South branch'], out: ['East landing', 'North landing'] } };
 // Where the rock can come down. The first two are the great ones: one closes the canyon in front of the squad, beside the large compound, the other behind it. At the others, enemies on the rim can plant
 // a charge; the rock then lies across the way and slows everyone down. t: metres along the track. s: from which wall. half: half its length. toe: how far past the track. last: seconds it takes to come down.
 // The great ones also have tries: how many rocks. spill: how far past the heap loose ones roll.
@@ -232,4 +232,4 @@ function lay({ rng, m, land, props, solid, strips, box, footprint, toWorld, samp
     else if (e > 24) { const rim = { on: (a, b) => edge(a, b) > 21, road: -9, gap: 0.3 }; if (p < 0.1 + 0.12 * Math.max(0, wet)) put({ kind: 'scrub', x, z, k: rng.range(0.9, 1.6), yaw }, rim); else if (p > 0.95) boulder(x, z, p > 0.985, rim); else if (p > 0.94) put({ kind: 'acacia', x, z, k: rng.range(0.9, 1.2), yaw }, rim); }
   }
 }
-export const CANYON = { mission, make };
+export const CANYON = { ...mission, make };
