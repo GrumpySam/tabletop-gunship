@@ -24,7 +24,7 @@ export class Gunner {
   // The weapon for this kind of target: the strongest one that is loaded and can hurt it.
   pickFor(sim, type) {
     const T = sim.T.weapons, W = sim.weapons, up = (k) => T[k].series ? W[k].ammo > 0 : W[k].reload <= 0, can = (k) => T[k].vs[type] > 0;
-    if (type === 'hard') return up('atgm') && T.atgm.vs.hard >= 0.5 ? 'atgm' : up('rockets') ? 'rockets' : 'cannon'; // the bunker and the wall
+    if (type === 'hard') return up('atgm') && T.atgm.vs.hard >= 0.5 ? 'atgm' : up('rockets') ? 'rockets' : 'cannon'; // the compound's wall
     if (type === 'armour') return can('atgm') && (up('atgm') || !can('rockets')) ? 'atgm' : 'rockets';
     // Enough of them together, and far enough from the squad, for an airburst.
     const t = this.target, B = T.atgm.burst; if (B && t && up('atgm') && sim.enemies.filter((e) => e.type !== 'armour' && Math.hypot(e.x - t.x, e.z - t.z) < B.radius * 0.8).length >= 3 && !sim.squad.some((m) => m.alive && !m.aboard && Math.hypot(m.x - t.x, m.z - t.z) < B.radius + 3)) return 'atgm';
@@ -38,7 +38,7 @@ export class Gunner {
     for (const e of [...sim.works, ...sim.enemies]) {
       if (!sim.inView(e.x, e.z, 0.97) || !sim.visible(o, e)) continue;
       const d = Math.hypot(e.x - cx, e.z - cz);
-      let s = value[kind(e)] * 14 - d + (this.side ? this.side * (e.x - cx) * 0.25 : 0) + (e.id === this.target?.id ? 8 : 0);
+      let s = value[kind(e)] * 14 - d + (this.side ? this.side * (e.x - cx) * 0.25 : 0) + (e.id === this.target?.id ? 8 : 0) + (e === sim.pinner ? 45 : 0); // the marker is on whoever pins the squad
       if (this.policy !== 'mixed' && sim.T.weapons[this.policy].vs[kind(e)] === 0) s -= 500;
       if (this.policy === 'mixed' && !Object.values(sim.T.weapons).some((W) => W.vs[kind(e)] > 0)) s -= 500; // nothing on board can hurt it
       if (s > score) { score = s; best = e; }

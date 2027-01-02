@@ -3,7 +3,8 @@
 import { Sim, DT } from '../sim/sim.js';
 import { OBJECTIVE, heightAt } from '../sim/level.js';
 import { bring, open, settle } from '../sim/rocks.js';
-import { stand, swing, crack } from '../sim/works.js';
+import { stand } from '../sim/works.js';
+import { press, relax } from '../sim/snipers.js';
 import { Out, In, Sure, Heard, NEWS, ORDERS } from './pack.js';
 import { PHASES, STAGES, ROCKS, ROCK, TYPES, GUNS, KILLERS, LOBS, PLAIN, SHOOTERS, SHOT, KILL, CRUSH, DOWN, TRACER, LOB, RPG, INCOMING, CONTACT, WORD, SHELL, BROKE, PARKED } from './feed.js';
 const turn = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -50,7 +51,7 @@ export class Mirror extends Sim {
 
   // ---------- Showing it ----------
   step(input) {
-    if (this.outcome || !this.ready) return; this.clock(); this.pose(); this.happen(); settle(this);
+    if (this.outcome || !this.ready) return; this.clock(); this.pose(); this.happen(); settle(this); relax(this);
     this.flyShells(); this.rollHulks(DT); this.flyRpgs(DT); this.flyLobs(); this.eye = input?.origin ? { ...input.origin } : null; this.weapon = input?.weapon;
     this.player(input && this.silence > QUIET ? { ...input, trigger: false } : input, DT); this.flyShots(DT);
   }
@@ -67,7 +68,7 @@ export class Mirror extends Sim {
     const mix = (p, q) => p + (q - p) * k, go = (o, p, q) => { if (!q || Math.abs(p.x - q.x) + Math.abs(p.z - q.z) > 25) q = p; o.x = mix(p.x, q.x); o.z = mix(p.z, q.z); o.yaw = turn(p.yaw, q.yaw, Math.min(1, k)); };
     this.contact = now.contact; this.bound = now.bound ? {} : null; this.leg = now.leg; this.detonated = now.detonated; this.taken = now.taken; this.finale = now.finale ? this.finale ?? {} : null; this.mate = now.own || null;
     if (now.phase !== this.phase) this.turnTo(now.phase); this.phaseTime = now.phaseTime + Math.max(0, t - now.t); this.stage = now.stage; this.progress = now.phase === 'breach' ? now.progress : clamp(this.phaseTime / this.T.mission.take, 0, 1); for (const r of this.rigs.values()) if (!r.fuse) r.done = this.rigged(r) ? r.done + DT : 0;
-    { const e = stand(this); if (e) { const hp = this.T.works[e.type].hp * (1 - this.progress); if (hp < e.hp - 1) e.hitAt = this.time; e.hp = Math.max(1, hp); if (e.type === 'bunker') swing(this, e, DT); } }
+    { const e = stand(this); if (e) { const hp = this.T.works[e.type].hp * (1 - this.progress); if (hp < e.hp - 1) e.hitAt = this.time; e.hp = Math.max(1, hp); } }
     this.center.x = mix(a.c[0], b.c[0]); this.center.z = mix(a.c[1], b.c[1]); Object.assign(this.stats, { playerKills: now.kills[0], mateKills: now.kills[1], friendlyHits: now.friendly });
     const tr = this.transport; tr.visible = now.visible; if (tr.kind !== now.craft) tr.kind = now.craft; const jump = a.craft !== b.craft || Math.hypot(a.tr[0] - b.tr[0], a.tr[2] - b.tr[2]) > 25; [tr.x, tr.y, tr.z] = a.tr.map((p, i) => jump ? now.tr[i] : mix(p, b.tr[i])); tr.yaw = jump ? now.yaw : turn(a.yaw, b.yaw, k); tr.v = now.v; tr.turn = now.turn;
     if (tr.guns.length !== now.guns.length) tr.guns = now.guns.length ? this.mounts(now.craft).slice(0, now.guns.length) : []; tr.guns.forEach((g, i) => { g.yaw = now.guns[i]; });
@@ -126,16 +127,16 @@ export class Mirror extends Sim {
     if (e.kind === CRUSH) { const p = this.level.props[e.prop]; if (!p || p.down) return; p.down = true; this.emit('crush', { p, kind: p.kind, x: p.x, z: p.z, yaw: e.yaw, by: e.by }); }
     if (e.kind === DOWN) { const m = this.squad[e.id] ?? this.freed.find((p) => p.id === e.id); if (!m) return; m.dead = true; m.alive = false; m.hp = 0; if (!stale) this.emit('down', { x: m.x, z: m.z, id: m.id }); }
     if (e.kind === ROCK) {
-      if (e.what === 'fall') { this.rigs.delete(e.id); if (!e.id && this.phase === 'breach') this.path = this.level.breach.path; return bring(this, e.id, stale || e.long); } if (e.what === 'cracked') return crack(this, stale || e.long); if (e.what === 'breach') { open(this, stale || e.long); if (this.phase === 'move2') this.path = this.level.breach.path; return; }
+      if (e.what === 'fall') { this.rigs.delete(e.id); if (e.id < 2 && this.phase === 'breach') this.path = this.level.breach.path; return bring(this, e.id, stale || e.long); } if (e.what === 'breach') { open(this, stale || e.long); if (this.phase === 'move2') this.path = this.level.breach.path; return; }
       const [x, z] = this.level.falls[e.id]?.brow ?? [0, 0], r = this.rigs.get(e.id) ?? { done: 0, fuse: 0, at: [x, z] }; if (e.what === 'stopped') this.rigs.delete(e.id); else { if (e.what === 'lit') r.fuse = this.time + 3; this.rigs.set(e.id, r); } if (!stale && !e.long) this.emit(e.what, { id: e.id, x, z }); return;
     }
     if (e.kind === WORD) { if (e.word === 'won' || e.word === 'lost') return this.finish(e.word); if (!stale) this.emit(e.word, { x: OBJECTIVE.x, z: OBJECTIVE.z }); }
     if (stale) return;
     if (e.kind === TRACER && e.as) {
-      const [side, gun] = e.as, o = side === 'squad' ? this.squad[e.id] : side === 'door' ? this.transport.guns[e.id] : side === 'bunker' ? this.works[0] : this.bodies.get(e.id); if (!o || (side !== 'door' && o.x === undefined)) return; let from;
-      if (side === 'door') { const [x, z] = this.beside(o.left, o.front); from = { x, y: Math.max(0, heightAt(x, z)) + this.transport.y + o.up, z }; } else from = ground(o.x, o.z, side === 'squad' ? 1.8 : (this.T.enemies[side] ?? this.T.works[side]).height * 1.4);
-      if (side === 'bunker') o.at = this.squad.reduce((p, m) => Math.hypot(m.x - e.x, m.z - e.z) < Math.hypot(p.x - e.x, p.z - e.z) ? m : p).id;
-      this.emit('tracer', { from, to: ground(e.x, e.z, side === 'door' ? 0.5 : 1.4), side, gun: gun ?? ((this.T.enemies[side] ?? this.T.works[side])?.burst ? 'hmg' : undefined), id: e.id });
+      const [side, gun] = e.as, o = side === 'squad' ? this.squad[e.id] : side === 'door' ? this.transport.guns[e.id] : this.bodies.get(e.id); if (!o || (side !== 'door' && o.x === undefined)) return; let from;
+      if (side === 'door') { const [x, z] = this.beside(o.left, o.front); from = { x, y: Math.max(0, heightAt(x, z)) + this.transport.y + o.up, z }; } else from = ground(o.x, o.z, side === 'squad' ? 1.8 : this.T.enemies[side].height * 1.4);
+      if (gun === 'sniper' && !this.smoked(o, this.center)) press(this, o);
+      this.emit('tracer', { from, to: ground(e.x, e.z, side === 'door' ? 0.5 : 1.4), side, gun: gun ?? (this.T.enemies[side]?.burst ? 'hmg' : undefined), id: e.id });
     }
     if (e.kind === SHELL) this.emit('impact', { ...ground(e.x, e.z, 0), weapon: 'shell' });
     if (e.kind === LOB) { const m = this.squad[e.by], p = { kind: e.what, x0: e.x0, z0: e.z0, x: e.x, z: e.z, y0: heightAt(e.x0, e.z0) + 2.6, y1: heightAt(e.x, e.z) + 0.2, at: e.t + (e.what === 'launcher' ? 0 : 0.35), time: e.time || 0.7, rise: 4.5 * e.time * e.time }; if (m && e.what !== 'launcher') m.throwAt = e.t; this.lobs.push(p); this.emit('lob', { kind: e.what, x: e.x0, z: e.z0 }); }

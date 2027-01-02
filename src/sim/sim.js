@@ -4,8 +4,9 @@ import { coastAt, makeLevel, toLocal, toWorld, LAND, OBJECTIVE, TRANSPORTS, MAP,
 import { lighter } from '../tuning.js';
 import { Aimer } from './aim.js';
 import { isCar, heads, pack, sendBikes, arrive, ride, crash, knockOver } from './bikes.js';
-import { settle, halt, breach, open, rig, sappers, wait, footing } from './rocks.js';
-import { off, crack } from './works.js';
+import { settle, trap, breach, open, rig, sappers, wait, footing } from './rocks.js';
+import { off } from './works.js';
+import { snipe, pinner, relax } from './snipers.js';
 
 export const DT = 1 / 60;
 // On the move the squad drifts between these loose shapes: a staggered file, a ragged wedge, two groups of three. [across, ahead] in metres.
@@ -21,7 +22,7 @@ const clamp01 = (t) => Math.max(0, Math.min(1, t));
 const paired = (t) => ({ ...t, director: { ...t.director, ...t.duo.director }, finale: { ...t.finale, ...t.duo.finale } });
 
 // How well each thing stops bullets for someone behind it, 0 to 1. Buildings and wrecks count as 1.
-const SHELTER = { wall: 1, brick: 1, container: 1, objective: 1, sandbags: 1, car: 0.9, guard: 0.7, crates: 0.8, stack: 0.7, bale: 0.75, well: 0.8, watertower: 0.6, tree: 0.5, pine: 0.5, poplar: 0.5, mudwall: 1, lowwall: 1, rock: 0.9, rock2: 1, palm: 0.4, acacia: 0.5, stall: 0.4, bunker: 1 };
+const SHELTER = { wall: 1, brick: 1, container: 1, objective: 1, sandbags: 1, car: 0.9, guard: 0.7, crates: 0.8, stack: 0.7, bale: 0.75, well: 0.8, watertower: 0.6, tree: 0.5, pine: 0.5, poplar: 0.5, mudwall: 1, lowwall: 1, rock: 0.9, rock2: 1, palm: 0.4, acacia: 0.5, stall: 0.4 };
 // Things kept in 16 m squares, so looking around one spot stays cheap.
 class Nearby {
   constructor() { this.cells = new Map(); }
@@ -37,11 +38,11 @@ export class Sim {
     // cover: what the squad can hide behind. solid: what they must walk around. props: what vehicles can run into.
     this.cover = new Nearby(); this.solid = new Nearby(); this.props = new Nearby();
     for (const b of this.level.buildings) { const o = { b, q: 1, big: true }; this.cover.add(o); this.solid.add(o); }
-    for (const p of this.level.props) { const o = { b: footprint(p), p, q: SHELTER[p.kind] ?? 0, need: strength(p) }; if (['tree', 'pine', 'poplar', 'palm', 'acacia'].includes(p.kind)) Object.assign(o.b, { x: p.x, z: p.z, hw: 0.4 * p.k, hd: 0.4 * p.k }); this.props.add(o); if (o.q) this.cover.add(o); if (['wall', 'container', 'objective', 'mudwall', 'rock', 'rock2', 'bunker'].includes(p.kind)) this.solid.add(o); }
+    for (const p of this.level.props) { const o = { b: footprint(p), p, q: SHELTER[p.kind] ?? 0, need: strength(p) }; if (['tree', 'pine', 'poplar', 'palm', 'acacia'].includes(p.kind)) Object.assign(o.b, { x: p.x, z: p.z, hw: 0.4 * p.k, hd: 0.4 * p.k }); this.props.add(o); if (o.q) this.cover.add(o); if (['wall', 'container', 'objective', 'mudwall', 'rock', 'rock2'].includes(p.kind)) this.solid.add(o); }
     this.bound = null; this.aimer = new Aimer(options.aim, tuning);
     this.time = 0; this.phase = 'insert'; this.phaseTime = 0; this.nextId = 1;
     this.enemies = []; this.hulks = []; this.lobs = []; this.smokes = []; this.smokeAt = tuning.mission.insert + 6; this.fragAt = 0; this.pending = []; this.rpgs = []; this.rpgLeft = tuning.squad.rpg.rounds; this.shots = []; this.fires = []; this.events = []; // hulks: cars that have broken down
-    this.fell = new Map(); this.rigs = new Map(); this.stage = null; this.through = false; this.works = []; // rock that has come down, and when; charges on the rim; where the squad is with the blocked canyon; the wall is open; what the gunship has to break now
+    this.fell = new Map(); this.rigs = new Map(); this.stage = null; this.through = false; this.works = []; this.pin = null; // rock that has come down, and when; charges on the rim; where the squad is with the blocked canyon; the wall is open; what the gunship has to break now; the sniper who pins the squad down
     this.convoy = []; this.parked = []; this.spilled = []; this.bikesAt = -99; // motorbikes about to come, ones left standing, and riders just thrown off
     this.taken = this.detonated = false; this.freed = []; this.trail = []; this.slots = []; // the part from the radar, or the prisoners are out; the prisoners; where the squad has walked; places to hold
     this.heading = 0; this.leg = 1; this.progress = 0; this.outcome = null;
@@ -96,7 +97,7 @@ export class Sim {
     if (this.outcome) return;
     const dt = DT;
     this.time += dt; this.phaseTime += dt; if (this.spilled.length) { this.enemies.push(...this.spilled); this.spilled = []; }
-    this.mission(dt); settle(this); sappers(this, dt);
+    this.mission(dt); settle(this); sappers(this, dt); relax(this);
     this.moveSquad(dt); this.movePrisoners(dt);
     this.navigate();
     if (this.phase === 'hold' || this.phase === 'board') this.lastStand(dt); else this.director();
@@ -144,8 +145,7 @@ export class Sim {
       if (this.phase === 'move1') { this.unload(); if (this.transport.visible && this.phaseTime > 4) { this.depart(L.insert, dt); if (this.phaseTime > 18) this.transport.visible = false; } }
       if (this.phase === 'move2' && !L.rescue && this.phaseTime >= M.detonate) this.blowRadar();
       if (this.phase === 'move1' && L.garrison && !this.guarded && Math.hypot(this.center.x, this.center.z) < Math.hypot(this.half.x, this.half.z) + 20) this.garrison(L.garrison);
-      if (this.phase === 'move2' && L.breach && !this.posted) { this.posted = true; this.garrison(L.breach.guards); }
-      if (this.phase === 'move2' && L.breach && !this.fell.has(0) && this.leg > L.breach.at) return halt(this);
+      if (this.phase === 'move2' && L.breach && !this.fell.has(0) && this.leg > L.breach.at) return trap(this);
       if ((this.phase === 'move2' || this.phaseTime > 2.4) && this.walk(dt)) {
         if (this.phase === 'move1') this.setPhase('objective');
         else this.setPhase('hold');
@@ -226,9 +226,10 @@ export class Sim {
   walk(dt, to = this.path.length) {
     const S = this.T.squad;
     if (this.enemies.some((e) => Math.hypot(e.x - this.center.x, e.z - this.center.z) < S.contactRange && this.inView(e.x, e.z))) this.lastContact = this.time;
-    this.contact = this.time - (this.lastContact ?? -99) < 2.5; // a short lull is not the end of a fight
+    const sniper = this.pinner; if (sniper) this.lastContact = this.time; this.contact = this.time - (this.lastContact ?? -99) < 2.5; // a short lull is not the end of a fight
     // In a fight the view follows the two teams as they work forward, instead of dragging them along.
     let pace = S.speed; if (this.contact) { const men = this.alive, ax = Math.sin(this.heading), az = Math.cos(this.heading), off = men.reduce((n, m) => n + (m.x - this.center.x) * ax + (m.z - this.center.z) * az, 0) / (men.length || 1); pace = Math.max(0.7, Math.min(S.speed * 0.95, 0.9 + off * 0.75)); }
+    if (sniper) pace = Math.min(pace, this.T.sniper.pace);
     if (this.fires.length && this.leg < this.path.length) { const [x, z] = this.ahead(9); if (this.fires.some((f) => Math.hypot(f.b.x - x, f.b.z - z) < f.b.hw + 3)) pace = Math.min(pace, 0.3); } // wait for it to burn down
     if (LAND.falls) { pace *= footing(this, this.center.x, this.center.z, 'squad'); if ((this.rigs.size || this.fell.size) && wait(this)) pace = 0; }
     this.pace = (this.pace ?? S.speed) + (pace - (this.pace ?? S.speed)) * Math.min(1, dt * 2); let step = this.pace * dt;
@@ -245,10 +246,10 @@ export class Sim {
   }
   // The enemy a soldier most needs cover from: the nearest, counting those already shooting as closer.
   threatTo(x, z) {
-    let best = Infinity, t = null; for (const e of this.enemies) { if (!this.inView(e.x, e.z)) continue; const d = Math.hypot(e.x - x, e.z - z) - (e.engaged ? 25 : 0) - (e.type === 'armour' ? 15 : 0); if (d < best) { best = d; t = e; } } return this.gunpost && Math.hypot(this.gunpost.x - x, this.gunpost.z - z) - 60 < best ? this.gunpost : t;
+    if (this.pinner) return this.pinner; let best = Infinity, t = null; for (const e of this.enemies) { if (!this.inView(e.x, e.z)) continue; const d = Math.hypot(e.x - x, e.z - z) - (e.engaged ? 25 : 0) - (e.type === 'armour' ? 15 : 0); if (d < best) { best = d; t = e; } } return t;
   }
-  // The bunker, while it is firing.
-  get gunpost() { return this.works[0]?.type === 'bunker' ? this.works[0] : null; }
+  // The sniper on the cliff who keeps the squad from moving on, if there is one.
+  get pinner() { return this.pin ? pinner(this) : null; }
   // A point some way along the route from here.
   ahead(far) {
     let x = this.center.x, z = this.center.z, w = 7; for (let k = this.leg; k < this.path.length; k++) { const [a, b, wide = 7] = this.path[k], d = Math.hypot(a - x, b - z); if (d >= far) return [x + (a - x) / d * far, z + (b - z) / d * far, wide]; far -= d; x = a; z = b; w = wide; } return [x, z, w];
@@ -292,20 +293,20 @@ export class Sim {
   // and dashes past the other, each keeping to the team's own side of the road. Nobody moves again until they are set.
   leapfrog() {
     if (!this.marching || !this.contact) { if (this.bound) { this.bound = null; for (const m of this.squad) { m.post = null; m.next = null; m.waitUntil = this.time + this.rng.range(0.1, 2); } } return; }
-    const B = this.T.squad.bound, now = this.time, team = (n) => this.alive.filter((m) => m.id % 2 === n), threat = this.threatTo(this.center.x, this.center.z), hx = Math.sin(this.heading), hz = Math.cos(this.heading), along = (m) => (m.x - this.center.x) * hx + (m.z - this.center.z) * hz;
+    const B = this.T.squad.bound, now = this.time, sniper = this.pinner, wait = sniper ? this.T.sniper.wait : 1, team = (n) => this.alive.filter((m) => m.id % 2 === n), threat = this.threatTo(this.center.x, this.center.z), hx = Math.sin(this.heading), hz = Math.cos(this.heading), along = (m) => (m.x - this.center.x) * hx + (m.z - this.center.z) * hz;
     const spot = (m, far, k, side, reach) => { const [x, z, w] = this.ahead(far), [a, b] = this.ahead(far + 2), l = Math.hypot(a - x, b - z) || 1, ux = l > 0.5 ? (a - x) / l : hx, uz = l > 0.5 ? (b - z) / l : hz, out = side * Math.min(w, 4.2 + (k % 2) * 1.6), px = x - uz * out, pz = z + ux * out; return (threat && this.findCover(m, px, pz, threat, reach)) || { x: px, z: pz, q: 0 }; };
-    if (!this.bound) { // go to ground where you are
-      this.bound = { team: -1, at: now, ready: now + B.react }; for (const m of this.alive) { m.next = null; m.post = null; } for (const m of this.alive) { m.goAt = now + this.rng.range(0, 0.9); m.next = (threat && this.findCover(m, m.x, m.z, threat, 6)) || { x: m.x + hz * (m.id % 2 ? 1 : -1) * -0.8, z: m.z - hx * (m.id % 2 ? 1 : -1) * -0.8, q: 0 }; } return;
+    if (sniper && !this.ducked) this.bound = null; this.ducked = !!sniper; if (!this.bound) { // go to ground where you are
+      this.bound = { team: -1, at: now, ready: now + B.react }; for (const m of this.alive) { m.next = null; m.post = null; } for (const m of this.alive) { m.goAt = now + this.rng.range(0, 0.9); m.next = (threat && this.findCover(m, m.x, m.z, threat, sniper ? 11 : 6)) || { x: m.x + hz * (m.id % 2 ? 1 : -1) * -0.8, z: m.z - hx * (m.id % 2 ? 1 : -1) * -0.8, q: 0 }; } return;
     }
     const b = this.bound; for (const m of this.alive) if (m.next && now >= m.goAt) { m.post = m.next; m.next = null; }
     const up = b.team < 0 ? [] : team(b.team), set = up.every((m) => !m.next && !m.moving); if (set) b.setAt ??= now;
-    if (b.team < 0 ? now < b.ready : !(set && now - b.setAt > B.set) && now - b.at < B.most) return;
-    const mean = (n) => { const men = team(n); return men.length ? men.reduce((s, m) => s + along(m), 0) / men.length : Infinity; }, next = b.team < 0 ? (mean(0) < mean(1) ? 0 : 1) : team(1 - b.team).length ? 1 - b.team : b.team, men = team(next).sort((p, q) => along(q) - along(p)); if (!men.length) return;
+    if (b.team < 0 ? now < b.ready : !(set && now - b.setAt > B.set * wait) && now - b.at < B.most * wait) return;
+    const mean = (n) => { const men = team(n); return men.length ? men.reduce((s, m) => s + along(m), 0) / men.length : Infinity; }, next = b.team < 0 ? (mean(0) < mean(1) ? 0 : 1) : team(1 - b.team).length ? 1 - b.team : b.team, men = team(next).sort((p, q) => along(q) - along(p)); if (!men.length || sniper && mean(next) > this.T.sniper.lead) return;
     const front = team(1 - next).length ? Math.max(-6, mean(1 - next)) : mean(next), far = Math.max(2, Math.min(front + B.lead, mean(next) + B.longest)); let go = now + 0.15;
     this.bound = { team: next, at: now }; men.forEach((m, k) => { m.next = spot(m, Math.max(1, far - k * 3.2), k, next ? 1 : -1, B.reach); m.goAt = go; go += this.rng.range(...B.stagger); this.squad.filter((o) => o !== m && o.next).forEach((o) => { if (Math.hypot(o.next.x - m.next.x, o.next.z - m.next.z) < 1.6 && o !== m) { m.next = { ...m.next, x: m.next.x - hx * 2.2, z: m.next.z - hz * 2.2, q: 0 }; } }); });
     // Smoke first when the dash would be under heavy fire: on the enemy's side of the ground to cross.
-    const G = this.T.squad.smoke, hot = this.enemies.filter((e) => e.engaged); if (hot.length >= 3 && now > this.smokeAt) {
-      this.smokeAt = now + G.cooldown * this.rng.range(0.9, 1.2); const from = team(1 - next)[0] ?? men[0], tx = hot.reduce((n, e) => n + e.x, 0) / hot.length, tz = hot.reduce((n, e) => n + e.z, 0) / hot.length, [cx, cz] = this.ahead(far * 0.6), l = Math.hypot(tx - cx, tz - cz) || 1, d = Math.min(13, l * 0.4);
+    const G = this.T.squad.smoke, hot = this.enemies.filter((e) => e.engaged); if (sniper && !hot.includes(sniper)) hot.push(sniper); if ((hot.length >= 3 || sniper) && now > this.smokeAt) {
+      this.smokeAt = now + G.cooldown * this.rng.range(0.9, 1.2); if (sniper) hot.splice(0, hot.length, sniper); const from = team(1 - next)[0] ?? men[0], tx = hot.reduce((n, e) => n + e.x, 0) / hot.length, tz = hot.reduce((n, e) => n + e.z, 0) / hot.length, [cx, cz] = this.ahead(far * 0.6), l = Math.hypot(tx - cx, tz - cz) || 1, d = Math.min(13, l * 0.4);
       this.lob('smoke', from, cx + (tx - cx) / l * d, cz + (tz - cz) / l * d, G.speed); men.forEach((m) => { m.goAt += 1.4; });
     }
     this.emit('bound', { team: next });
@@ -328,7 +329,7 @@ export class Sim {
   }
   // Grenades go where they catch the most enemies, never close to the squad.
   bestSpot(m, [near, far], splash) {
-    let best = null, score = 0; for (const e of this.enemies) { if (e.type === 'armour' || !e.sees || !this.inView(e.x, e.z)) continue; const d = Math.hypot(e.x - m.x, e.z - m.z); if (d < near || d > far || this.alive.some((s) => Math.hypot(s.x - e.x, s.z - e.z) < splash + 2.5)) continue; const n = this.enemies.filter((o) => Math.hypot(o.x - e.x, o.z - e.z) < splash).length; if (n > score) { score = n; best = e; } } return best && { e: best, n: score };
+    let best = null, score = 0; for (const e of this.enemies) { if (e.type === 'armour' || e.rim || !e.sees || !this.inView(e.x, e.z)) continue; const d = Math.hypot(e.x - m.x, e.z - m.z); if (d < near || d > far || this.alive.some((s) => Math.hypot(s.x - e.x, s.z - e.z) < splash + 2.5)) continue; const n = this.enemies.filter((o) => Math.hypot(o.x - e.x, o.z - e.z) < splash).length; if (n > score) { score = n; best = e; } } return best && { e: best, n: score };
   }
   grenades(m) {
     const S = this.T.squad, off = (g) => this.rng.range(-g.scatter, g.scatter); if (m.id === S.launcher.carrier && this.time >= (m.launchAt ?? this.T.mission.insert + 8)) { const G = S.launcher, t = this.bestSpot(m, G.range, G.splash); if (t && (t.n > 1 || this.time > (m.launchAt ?? 0) + 5)) { m.launchAt = this.time + G.cooldown * this.rng.range(0.9, 1.15); this.lob('launcher', m, t.e.x + off(G), t.e.z + off(G), G.speed); return; } }
@@ -364,7 +365,6 @@ export class Sim {
         if (!S.vs[e.type] || !e.sees || !this.inView(e.x, e.z)) continue;
         const r = Math.hypot(e.x - m.x, e.z - m.z); if (r < best) { best = r; target = e; }
       }
-      if (!target && this.gunpost && Math.hypot(this.gunpost.x - m.x, this.gunpost.z - m.z) < S.range) target = this.gunpost; // keeps its gunner busy, but does not hurt it
       if (m.planting && !m.moving) { m.yaw = Math.atan2(work.x - m.x, work.z - m.z); m.crouch = true; return; }
       m.target = target ? target.id : 0;
       if (target) m.yaw = Math.atan2(target.x - m.x, target.z - m.z); else if (m.moving) m.yaw = this.heading + Math.sin(this.time * (0.4 + i * 0.05) + i * 2.3) * 0.4; else if (ring) m.yaw = out; else if (waiting) m.yaw = this.heading + (i % 2 ? 0.9 : -0.9);
@@ -376,9 +376,9 @@ export class Sim {
         const W = m.id === S.saw.carrier ? S.saw : S; if (W === S.saw) { m.belt = (m.belt ?? 0) - 1; if (m.belt < 0) m.belt = this.rng.int(...W.burst); m.cool = m.belt ? W.interval : this.rng.range(...W.pause); for (const e of this.enemies) if (e.type === 'soldier' && Math.hypot(e.x - target.x, e.z - target.z) < W.pinRadius) e.pinned = this.time + W.pin; }
         // The team that is holding fires faster while the other runs.
         else m.cool = S.interval * (this.bound && this.bound.team >= 0 && this.bound.team !== m.id % 2 ? 0.7 : 1) * this.rng.range(0.8, 1.2);
-        const hit = this.rng.next() < W.accuracy * (m.post?.q && !m.moving ? S.steady : 1) * (target.type === 'soldier' ? this.veiled(target) : 1);
+        const hit = this.rng.next() < W.accuracy * (m.post?.q && !m.moving ? S.steady : 1) * (target.type === 'soldier' ? this.veiled(target) : 1) * (target.rim ? S.uphill : 1);
         this.emit('tracer', { from: { x: m.x, y: heightAt(m.x, m.z) + 1.8, z: m.z }, to: { x: target.x + (hit ? 0 : 1.5), y: heightAt(target.x, target.z) + 1.5, z: target.z }, side: 'squad', id: m.id, gun: W === S.saw ? 'saw' : 'rifle' });
-        if (hit && !target.hard) this.hurtEnemy(target, W.damage * S.vs[target.type], null);
+        if (hit) this.hurtEnemy(target, W.damage * S.vs[target.type], null);
       }
     });
   }
@@ -437,7 +437,8 @@ export class Sim {
     const armour = free && health > D.armourHealth && this.time > D.armourAfter * mix.armourAfter && this.time - this.lastArmour > D.armourGap && this.rng.next() < D.armourChance * mix.armourChance ? 1 : 0;
     const soft = free && !armour && this.rng.next() < D.softChance * mix.softChance ? 1 : 0; if (armour) this.lastArmour = this.time;
     const men = Math.max(armour || soft ? 2 : D.group[0], Math.min(D.group[1], Math.floor(room - armour * D.cost.armour - soft * D.cost.soft), D.maxAlive - count));
-    this.nextWave = this.rng.range(...D.gap); if (LAND.edge && !armour && !soft && this.bikers(Math.min(D.maxAlive - count, room + D.bikes.spare))) return; if (LAND.edge && !armour && !soft && this.rng.next() < D.rim.charge.chance && rig(this, this.rng.int(...D.rim.charge.men))) return; if (LAND.edge && !armour && !soft && this.rng.next() < D.rim.chance && this.manRim(Math.min(men, this.rng.int(...D.rim.men)))) return; this.spawnGroup(men, soft, armour);
+    this.nextWave = this.rng.range(...D.gap); if (this.stage) return void this.manRim(this.rng.int(...D.rim.men)); // with the canyon shut on both sides, only the cliffs are left
+    if (LAND.edge && !armour && !soft && this.bikers(Math.min(D.maxAlive - count, room + D.bikes.spare))) return; if (LAND.edge && !armour && !soft && this.rng.next() < D.rim.charge.chance && rig(this, this.rng.int(...D.rim.charge.men))) return; if (LAND.edge && !armour && !soft && this.rng.next() < D.rim.chance && this.manRim(Math.min(men, this.rng.int(...D.rim.men)))) return; this.spawnGroup(men, soft, armour);
   }
   // What the last stand has in store, drawn afresh each time: which vehicles come when, when the circle closes and when they charge.
   plot(F) {
@@ -623,7 +624,7 @@ export class Sim {
     if (E.burst) { e.at = t.id; e.left = (e.left || this.rng.int(...E.burst)) - 1; if (!e.left) { e.at = null; e.cool = this.rng.range(...E.pause); } } // a whole burst goes to one of them
     const hit = this.rng.next() < E.accuracy * this.shelter(t, e);
     const to = { x: t.x + (hit ? 0 : this.rng.range(-3, 3)), y: heightAt(t.x, t.z) + 1.4, z: t.z + (hit ? 0 : this.rng.range(-3, 3)) };
-    this.emit('tracer', { from: { x: e.x, y: heightAt(e.x, e.z) + E.height * 1.4, z: e.z }, to, side: e.type, id: e.id, ...(E.burst && { gun: 'hmg' }) });
+    this.emit('tracer', { from: { x: e.x, y: heightAt(e.x, e.z) + E.height * 1.4, z: e.z }, to, side: e.type, id: e.id, ...((E.gun || E.burst) && { gun: E.gun ?? 'hmg' }) });
     if (!hit) return;
     if (E.splash) {
       this.emit('impact', { x: to.x, y: to.y - 1.4, z: to.z, weapon: 'shell' });
@@ -747,16 +748,16 @@ export class Sim {
     const B = this.T.director.bikes; if (men < 2 || this.time - this.bikesAt < B.gap || this.rng.next() >= B.chance) return false; const n = Math.min(pack(this), Math.floor(men / 2)), top = this.rng.next() < B.top;
     const sent = sendBikes(this, n, top) || sendBikes(this, n, !top); if (sent) this.nextWave += B.rest * sent; return !!sent;
   }
-  // Riflemen on the rim walk to a lookout, kneel there and fire down. When the squad has moved on they look for another place, or leave.
+  // Snipers on the rim walk to a lookout, kneel there and fire down. When the squad has moved on they look for another place, or leave.
   onRim(e, E, dt) {
     if (!e.seen && this.inView(e.x, e.z)) { e.seen = true; e.seenAt = this.time; }
-    const dx = e.rim[0] - e.x, dz = e.rim[1] - e.z, d = Math.hypot(dx, dz), cx = this.center.x - e.x, cz = this.center.z - e.z, away = Math.hypot(cx, cz), ducks = this.time < e.panic; e.engaged = e.fleeing = false; e.cool -= dt;
+    const N = this.T.sniper, dx = e.rim[0] - e.x, dz = e.rim[1] - e.z, d = Math.hypot(dx, dz), cx = this.center.x - e.x, cz = this.center.z - e.z, away = Math.hypot(cx, cz), ducks = this.time < e.panic; e.engaged = e.fleeing = false; e.cool -= dt; if (d > 0.7 || ducks) e.readyAt = null;
     if (e.seen && !e.leaving && e.sap === undefined && !this.inView(e.x, e.z, 1.12)) { e.gone = true; return; } // the squad has moved on
     if (d > 0.7) { const v = E.speed * 0.9 * dt, want = Math.atan2(dx, dz), x = e.x + dx / d * Math.min(v, d), z = e.z + dz / d * Math.min(v, d); if (!LAND.top(x, z) && LAND.top(e.x, e.z)) { e.rim = [e.x, e.z]; return; } e.x = x; e.z = z; e.moving = true; e.crouch = false; e.yaw += wrap(want - e.yaw) * Math.min(1, dt * 5); if (e.leaving && !this.inView(e.x, e.z, 1.04)) e.gone = true; return; }
     e.moving = false; e.crouch = true; e.yaw += wrap(Math.atan2(cx, cz) - e.yaw) * Math.min(1, dt * 5); if (e.leaving) { e.gone = true; return; }
-    if (e.planting) { e.blind = 0; return; } const sees = e.sees && away < E.range * 1.1; e.blind = sees || e.sap !== undefined ? 0 : e.blind + dt;
+    if (e.planting) { e.blind = 0; return; } const sees = e.sees && away < N.range; e.blind = sees || e.sap !== undefined ? 0 : e.blind + dt;
     if (e.blind > 5) { const o = this.lookout(e); e.blind = 0; if (o) e.rim = [o.x, o.z]; else this.retreat(e, Math.atan2(-cx, -cz)); return; }
-    e.engaged = sees && !ducks && this.inView(e.x, e.z, 0.97); if (e.engaged && e.cool <= 0) this.shootAt(e, E, null);
+    e.engaged = sees && !ducks && this.inView(e.x, e.z, 0.97); snipe(this, e);
   }
 
   shelterBy(e, type) { const a = e.hull ?? e.yaw; this.cover.add({ q: 1, b: { x: e.x, z: e.z, c: Math.cos(a), s: Math.sin(a), hw: type === 'armour' ? 1.9 : 1.2, hd: type === 'armour' ? 3.4 : 2.5 } }); }
@@ -925,13 +926,13 @@ export class Sim {
   // The radar has to stay whole until the part is out. After that it is fair game.
   nearRadar(p, r, blast) { if (this.level.rescue && this.taken) return; if (Math.hypot(p.x - OBJECTIVE.x, p.z - OBJECTIVE.z) >= r) return; if (this.taken) { if (blast) this.blowRadar(); } else if (this.time > (this.warnAt ?? 0)) { this.warnAt = this.time + 20; this.emit('careful'); } }
   // How much harm our own weapons do to our own men.
-  // At the bunker and the wall the squad has asked for fire close by, and keeps down.
+  // At the wall the squad has asked for fire close by, and keeps down.
   get ownFire() { return this.opt.friendly === 'off' ? 0 : this.opt.friendly === 'full' ? 1 : this.T.squad.friendlyFire * (this.works.length ? this.T.squad.keepDown : 1); }
   // Does what one round does to everyone near it.
   strike(p, W, weapon, who) {
     let hit = false, useless = false, metal = false; const f = this.T.scale.figure, ff = this.ownFire;
     for (const h of [...this.hulks]) { const r = Math.max(0, Math.hypot(h.x - p.x, h.z - p.z) - this.T.enemies.soft.radius * f); if (r <= W.splash) { hit = metal = true; this.hurtHulk(h, W.damage * W.vs.soft * (1 - (r / W.splash) * 0.6), weapon, { x: p.x, z: p.z }, who); } }
-    if (!W.burst) for (const e of this.works) { const r = Math.hypot(off(e, p.x, p.z), Math.max(0, p.y - heightAt(e.x, e.z) - 6)); if (r > W.splash) continue; hit = true; metal ||= e.type === 'bunker'; this.hurtWork(e, W.damage * W.vs.hard * (1 - (r / W.splash) * 0.6)); }
+    if (!W.burst) for (const e of this.works) { const r = Math.hypot(off(e, p.x, p.z), Math.max(0, p.y - heightAt(e.x, e.z) - 6)); if (r > W.splash) continue; hit = true; this.hurtWork(e, W.damage * W.vs.hard * (1 - (r / W.splash) * 0.6)); }
     if (this.parked.length && knockOver(this, p, W.splash + this.T.enemies.bike.radius * f, weapon, who)) metal = true;
     for (const e of this.enemies) {
       const r = Math.max(0, Math.hypot(e.x - p.x, e.z - p.z, Math.max(0, p.y - heightAt(e.x, e.z) - 4)) - this.T.enemies[e.type].radius * f);
@@ -946,10 +947,10 @@ export class Sim {
     if (ff) for (const p2 of this.freed) { const r = Math.hypot(p2.x - p.x, p2.z - p.z, Math.max(0, p.y - heightAt(p2.x, p2.z) - 3)); if (p2.alive && !p2.aboard && r < W.splash) { this.stats.friendlyHits++; this.hurtPrisoner(p2, Math.min(W.damage, 120) * ff * (1 - (r / W.splash) * 0.6)); this.emit('friendly', { who }); } }
     return { hit, useless, metal };
   }
-  // The bunker or the compound's wall. progress: how much of it is gone.
+  // The compound's wall. progress: how much of it is gone.
   hurtWork(e, dmg) {
-    if (e.hp <= 0) return; const W = this.T.works[e.type]; e.hp -= dmg; e.hitAt = this.time; this.progress = clamp01(1 - e.hp / W.hp); if (W.ducks) e.cool = Math.max(e.cool, W.ducks);
-    if (e.hp <= 0) { this.works = []; if (e.type === 'bunker') crack(this); else open(this); }
+    if (e.hp <= 0) return; const W = this.T.works[e.type]; e.hp -= dmg; e.hitAt = this.time; this.progress = clamp01(1 - e.hp / W.hp);
+    if (e.hp <= 0) { this.works = []; open(this); }
   }
   // Anyone on foot who survives a near miss runs from it.
   scare(p, far) {

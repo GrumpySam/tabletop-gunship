@@ -14,7 +14,7 @@ export function sendBikes(S, n, top) {
   const B = S.T.director.bikes, group = S.nextId++; let from, posts = null, goals = null;
   if (top) {
     n = Math.min(n, Math.floor((B.most - heads(S.enemies.filter((e) => e.rim)) - S.convoy.filter((p) => p.rim).length * 2) / 2)); const o = n > 0 && S.lookout(); if (!o) return 0;
-    const l = Math.hypot(o.x1 - o.x, o.z1 - o.z) || 1, ox = (o.x1 - o.x) / l, oz = (o.z1 - o.z) / l; from = (i) => [o.x1 + oz * (i - (n - 1) / 2) * 4, o.z1 - ox * (i - (n - 1) / 2) * 4];
+    const l = Math.hypot(o.x1 - o.x, o.z1 - o.z) || 1, ox = (o.x1 - o.x) / l, oz = (o.z1 - o.z) / l; from = (i) => { const k = (i - (n - 1) / 2) * 4, p = [o.x1 + oz * k, o.z1 - ox * k]; return LAND.top(...p) ? p : [o.x1, o.z1]; };
     // The bikes stop a little way back from the edge. The riders walk the last few metres and spread out along it.
     const at = (k, back) => { let x = o.x + oz * k + ox * back, z = o.z - ox * k + oz * back; for (let i = 0; i < 8; i++) { if (LAND.top(x, z, 1.2)) return [x, z]; x += ox * 2.5; z += oz * 2.5; } return [o.x + ox * back, o.z + oz * back]; };
     goals = (i) => at((i - (n - 1) / 2) * 9, 8); posts = (i) => [-2.3, 2.3].map((k) => at((i - (n - 1) / 2) * 9 + k, 0));

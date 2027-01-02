@@ -16,7 +16,7 @@ export function sand(g, W, H, L, shade) {
   const w = MAP.w * MAP.cell / DOT, h = MAP.h * MAP.cell / DOT, cv = document.createElement('canvas'); cv.width = w; cv.height = h; const q = cv.getContext('2d'), img = q.createImageData(w, h), D = img.data;
   for (let j = 0, p = 0; j < h; j++) for (let i = 0; i < w; i++, p += 4) {
     const x = MAP.x0 + (i + 0.5) * DOT, z = MAP.z0 + (j + 0.5) * DOT, e = L.edge(x, z), rough = noise(x, z, 9) * 7; let l;
-    if (e < 0) { const bed = Math.abs(noise(x + 60, z, 34) + e * 0.012 + 0.25); l = 133 + noise(x, z, 26) * 9 + rough + 20 * Math.max(0, 1 - bed * 5) - 12 * smooth((e + 7) / 7); } // braided channels, darker stones along the edge
+    if (e < 0) { const bed = Math.abs(noise(x + 60, z, 34) + e * 0.012 + 0.25); l = 133 + noise(x, z, 26) * 9 + rough + 20 * Math.max(0, 1 - bed * 5) - 12 * smooth((e + 7) / 7); const d = L.wet?.(x, z) ?? 99; if (d < 30) l += (d < 4 ? 46 * smooth((4 - d) / 2.5) : 0) - (20 + noise(x, z, 4) * 16) * smooth((30 - d + noise(x + 7, z, 12) * 9) / 20) * smooth((d - 1.5) / 3); } // braided channels, darker stones along the edge, and round the water a pale shore and then green ground
     else if (e < 24) { const y = heightAt(x, z), band = Math.sin(y * 0.62 + noise(x, z, 70) * 2.2) + 0.6 * Math.sin(y * 1.43 + noise(x, z, 40) * 1.5); l = 116 + band * 15 + rough; }
     else l = 122 + noise(x, z, 46) * 13 + noise(x + 30, z, 17) * 9 + rough;
     l *= 1 - 0.27 * shade(x, z); D[p] = l + 5; D[p + 1] = l; D[p + 2] = l - 9; D[p + 3] = 255;

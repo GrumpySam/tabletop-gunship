@@ -20,9 +20,9 @@ import { truck, turret, TURRET } from './truck.js';
 export { SUN };
 
 // How warm the scenery is. People and engines have to be the only white things on the ground: see docs/experiments.md.
-const TONE = { house: 0.35, green: 0.3, crop: 0.45, prop: 0.6, fence: 0.45, pole: 0.35, objective: 0.5, car: 0.35, dish: 0.14, mudwall: 0.32, lowwall: 0.34, rock: 0.36, rock2: 0.36, stall: 0.4, tent: 0.45, cave: 0.35, bunker: 0.47 };
+const TONE = { house: 0.35, green: 0.3, crop: 0.45, prop: 0.6, fence: 0.45, pole: 0.35, objective: 0.5, car: 0.35, dish: 0.14, mudwall: 0.32, lowwall: 0.34, rock: 0.36, rock2: 0.36, stall: 0.4, tent: 0.45, cave: 0.35 };
 const NEAR = 5, TILE = 100, CELL = { squad: 0.14, hostile: 0.14, armour: 0.24, 'armour-top': 0.2, soft: 0.2, 'soft-top': 0.13, bale: 0.4, sandbags: 0.3, car: 0.25, objective: 0.1, radar: 0.08, crates: 0.25, brick: 0.4, helicopter: 0.16, boat: 0.14, house1: 0.3, house2: 0.3, house3: 0.3, ruin: 0.3, barn: 0.3, block: 0.3, church: 0.3 }; // corner size of the coarse models, in metres
-const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 6.5, palm: 8.4, acacia: 4.3, scrub: 0.7, rock: 1.7, rock2: 3.5, stall: 2.5, tent: 2.2, bunker: 4.6 }; // rough heights for shadows
+const TALL = { tree: 7, tree2: 5, pine: 8.6, poplar: 11, bush: 1.4, bale: 1.4, stack: 3, pole: 8, well: 2.4, watertower: 17, container: 2.6, guard: 7, crates: 1.6, car: 1.4, objective: 6.5, palm: 8.4, acacia: 4.3, scrub: 0.7, rock: 1.7, rock2: 3.5, stall: 2.5, tent: 2.2 }; // rough heights for shadows
 const LIFT = 0.012; // terrain sits this far above the real surface, in real metres
 const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), s3 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0), fwd = new THREE.Vector3(0, 0, 1), col = new THREE.Color();
 const HIDE = new THREE.Matrix4().makeScale(0, 0, 0);
@@ -201,11 +201,15 @@ export class Stage {
     this.land = { inner: half(true), edge: half(false), pos, nx, nz, size: MAP.cell * step, block, mid, far };
     if (!rock) { const sea = this.sea = new THREE.Mesh(new THREE.PlaneGeometry(900, 460), this.paint({ map: this.waveTexture(), wave: true, color: new THREE.Color().setScalar(light(0, 1, 0)) })); sea.rotation.x = -Math.PI / 2; sea.position.set(0, seaL, 145 + 230); sea.renderOrder = 2; // buildings, then ground, then water: whatever is already covered is skipped
     this.world.add(sea); }
+    else if (L.ponds.length) { // the water in the oases: one sheet for both, a little wider than the hollows, so that the ground cuts out the shore
+      const at = [], uv = [], ix = [], n = 20; for (const { x, z, r, y } of L.ponds) { const o = at.length / 3; for (let i = 0; i <= n; i++) { const a = i / n * Math.PI * 2, d = i < n ? r + 4 : 0, X = x + Math.sin(a) * d, Z = z + Math.cos(a) * d; at.push(X, y, Z); uv.push(X / 420, Z / 210); if (i < n) ix.push(o + n, o + i, o + (i + 1) % n); } }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(ix); const sea = this.sea = new THREE.Mesh(g, this.paint({ map: this.waveTexture(), wave: true, color: new THREE.Color().setScalar(light(0, 1, 0) * 0.42) })); sea.renderOrder = 2; this.world.add(sea); // cold, so nearly black
+    }
     const white = new THREE.Color(0xffffff), at = (x, y, z, yaw, k, tint = white, sx = 1, sz = 1) => ({ x, z, tint, k: k * Math.max(1, sx, sz), m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromAxisAngle(up, yaw), new THREE.Vector3(k * sx, k, k * sz)) });
     const rng = makeRng(L.buildings.length * 13 + 5), by = {}, tone = (l, warm = 0) => new THREE.Color(l * (1 + warm), l, l * (1 - warm));
     for (const b of L.buildings) if (b.kind) (by[b.kind] ??= []).push(at(b.x, b.base, b.z, b.yaw, b.k, tone(b.shade * TONE.house * (1 - 0.3 * this.dim(b.x, b.z)))));
     const green = ['tree', 'tree2', 'pine', 'poplar', 'bush', ...LEAFY];
-    this.spotOf = new Map(); this.falls = []; for (const p of L.props) { const spot = at(p.x, heightAt(p.x, p.z) - 0.1, p.z, p.yaw, p.k, tone(rng.range(0.85, 1.15) * (1 - 0.3 * this.dim(p.x, p.z)) * (green.includes(p.kind) ? TONE.green : TONE[p.kind] ?? TONE.prop)), p.sx, p.sz); (by[p.kind] ??= []).push(spot); this.spotOf.set(p, spot); }
+    this.spotOf = new Map(); this.falls = []; for (const p of L.props) { const spot = at(p.x, heightAt(p.x, p.z) - 0.1, p.z, p.yaw, p.k, tone(rng.range(0.85, 1.15) * (1 - 0.3 * this.dim(p.x, p.z)) * (green.includes(p.kind) ? TONE.green * (p.kind === 'palm' && L.wet?.(p.x, p.z) < 14 ? 2.1 : 1) : TONE[p.kind] ?? TONE.prop)), p.sx, p.sz); /* palms by the water are full of it, and hold the day's warmth */ (by[p.kind] ??= []).push(spot); this.spotOf.set(p, spot); }
     this.field = new Map(); crops(L.rows, { tile: TILE, height: (x, z) => heightAt(x, z) - 0.1 }).forEach(({ x, z, kind, geo }, i) => { const name = 'crop' + i; this.models[name] = geo; this.lods.push({ g: geo, cell: 1, full: geo.index, low: geo.index }); by[name] = [{ x, z, tint: tone(TONE.crop), k: 1, m: new THREE.Matrix4(), crop: kind }]; });
     this.village(by);
     if (!L.rescue) { const o = OBJECTIVE, k = 1.35, y = heightAt(o.x, o.z) - 0.1; this.radar = new THREE.Mesh(this.model('radar'), this.paint({ vcol: true, lit: true, double: true, color: new THREE.Color().setScalar(TONE.dish) })); this.radar.position.set(o.x - Math.sin(o.yaw) * 1.4 * k, y + 6.7 * k, o.z - Math.cos(o.yaw) * 1.4 * k); this.radar.scale.setScalar(k); this.radar.rotation.order = 'YXZ'; this.radarAt = this.radar.position.clone(); this.radar.frustumCulled = false; this.world.add(this.radar); }
@@ -310,13 +314,13 @@ export class Stage {
     if (this.skips.length > 150) this.skips.splice(0, this.skips.length - 150);
   }
   handle(ev) {
-    const P = this.puffs; if (ev.type === 'fall') return this.rocks?.start(ev); if (ev.type === 'breach') return this.rocks?.breach(ev); if (ev.type === 'cracked') return this.works?.crack(ev);
+    const P = this.puffs; if (ev.type === 'fall') return this.rocks?.start(ev); if (ev.type === 'breach') return this.rocks?.breach(ev);
     if (ev.type === 'struck') { const e = this.sim.enemies.find((o) => o.id === ev.id), dx = ev.x - ev.at.x, dz = ev.z - ev.at.z, l = Math.hypot(dx, dz) || 1; if (e?.look && this.time - (e.look.hitAt ?? -9) > 0.35) e.look.hitAt = this.time; this.splash(ev.x, ev.z, dx / l, dz / l, 0.9, 5); }
     if (ev.type === 'tracer' && ev.id !== undefined) { const o = (ev.side === 'squad' ? this.sim.squad : this.sim.enemies).find((q) => q.id === ev.id); if (o?.look) o.look.shotAt = this.time; }
     if (ev.type === 'tracer') { // start at the muzzle, with a flash
-      const { from: a, to: b } = ev, l = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1, r = ev.gun === 'hmg' ? 4 : { armour: 10, soft: 3.4, door: 2.6 }[ev.side] ?? 1.7, y = { armour: 0.6, soft: 0.3 }[ev.side] ?? 0.2, from = { x: a.x + (b.x - a.x) / l * r, y: a.y + (b.y - a.y) / l * r + y, z: a.z + (b.z - a.z) / l * r }, heavy = ev.gun === 'hmg', big = ev.side === 'armour' && !heavy;
-      this.tracers.push({ ...ev, from, age: 0, life: 0.14 }); if (!this.sim.inView(from.x, from.z)) return; P.add(from.x, from.y, from.z, { r: big ? [2, 4.6] : heavy ? [1.5, 0.8] : [0.75, 0.45], life: big ? 0.16 : 0.055 }); this.lamp(from.x, from.y, from.z, big ? 3 : 0.7, big ? 26 : 7, big ? 0.14 : 0.05); if (big) P.smoke(from.x, from.y - 1, from.z, 5, 1.2, 5, 2, 0.45, 0.85);
-      if (!big && Math.random() < (heavy ? 0.8 : 0.4)) P.add(b.x + Math.random() * 2 - 1, heightAt(b.x, b.z) + 0.4, b.z + Math.random() * 2 - 1, { vy: 2.4, r: [0.3, 1], life: 0.4, alpha: 0.4, shade: [0.7, 0.5] });
+      const { from: a, to: b } = ev, l = Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z) || 1, r = ev.gun === 'hmg' ? 4 : { armour: 10, soft: 3.4, door: 2.6 }[ev.side] ?? 1.7, y = { armour: 0.6, soft: 0.3 }[ev.side] ?? 0.2, from = { x: a.x + (b.x - a.x) / l * r, y: a.y + (b.y - a.y) / l * r + y, z: a.z + (b.z - a.z) / l * r }, heavy = ev.gun === 'hmg', sniper = ev.gun === 'sniper', big = ev.side === 'armour' && !heavy;
+      this.tracers.push({ ...ev, from, age: 0, life: sniper ? 0.24 : 0.14 }); if (!this.sim.inView(from.x, from.z)) return; P.add(from.x, from.y, from.z, { r: big ? [2, 4.6] : sniper ? [2.4, 1.2] : heavy ? [1.5, 0.8] : [0.75, 0.45], life: big ? 0.16 : sniper ? 0.11 : 0.055 }); this.lamp(from.x, from.y, from.z, big ? 3 : sniper ? 1.6 : 0.7, big ? 26 : sniper ? 14 : 7, big ? 0.14 : sniper ? 0.1 : 0.05); if (sniper) P.smoke(from.x, from.y - 0.5, from.z, 2, 0.5, 2.4, 1.1, 0.35, 0.75); if (big) P.smoke(from.x, from.y - 1, from.z, 5, 1.2, 5, 2, 0.45, 0.85);
+      if (!big && Math.random() < (heavy || sniper ? 0.8 : 0.4)) P.add(b.x + Math.random() * 2 - 1, heightAt(b.x, b.z) + 0.4, b.z + Math.random() * 2 - 1, { vy: 2.4, r: [0.3, 1], life: 0.4, alpha: 0.4, shade: [0.7, 0.5] });
     }
     if (ev.type === 'incoming') P.add(ev.x, heightAt(ev.x, ev.z) + 46, ev.z, { vy: -30, r: [0.5, 0.5], life: 1.5 });
     if (ev.type === 'phase' && ev.phase === 'hold') this.marker = { x: this.sim.transport.x, next: 0 };
@@ -504,7 +508,7 @@ export class Stage {
         if (d.fly && t >= 1 && !d.down) { d.down = true; if (d.up > 1) { this.puffs.smoke(x, y, z, 2, 0.6, 2.2, 0.9, 0.35, 0.62); this.splats.push({ x, z, yaw: d.yaw, r: 1.3, flip: 1, map: 'splat1', at: this.time }); } }
         if (d.up > 1 && t < 1 && Math.random() < dt * 40) this.puffs.add(x, y + 1.5 + d.up * 4 * t * (1 - t), z, { r: [0.3, 0.7], life: 0.35, alpha: 0.5, shade: [0.97, 0.7] });
         figure('hostile', x, y + d.up * 4 * t * (1 - t), z, d.yaw, c, c, 0, 0, cooled(age - 2, 20)); if (t < 1) add('shadow', x, y + 0.2, z, 0, f * 0.5); } else vehicle(d.kind, d.x, d.z, d.hull, d.hull, cooled(age, 45), { wreck: { age, tip: d.tip, turn: d.turn } }); }
-    this.fling(dt, n); this.topple(dt); this.rocks?.update(dt, n); this.works?.update(dt, n);
+    this.fling(dt, n); this.topple(dt); this.rocks?.update(dt, n); this.works?.update(dt);
     this.scars = this.scars.filter((s) => this.time - s.at < 16);
     for (const s of this.scars) { const i = n.scar ?? 0; if (i >= P.scar.cap) break; n.scar = i + 1; this.lay(P.scar, i, s.x, s.z, s.x, s.r, s.r * 0.8, 0.22); const t = Math.min(1, (this.time - s.at) / 14); P.scar.setColorAt(i, col.setScalar(1.7 * (1 - t) ** 2.4)); }
     // Splashes spread for a moment, then cool from white to nothing.
@@ -542,7 +546,7 @@ export class Stage {
     if (S.mate) { const a = this.mate ??= { x: S.mate.x, z: S.mate.z }, e = Math.hypot(S.mate.x - a.x, S.mate.z - a.z) > 60 ? 1 : 1 - Math.exp(-dt * 12); a.x += (S.mate.x - a.x) * e; a.z += (S.mate.z - a.z) * e; if (S.inView(a.x, a.z)) for (let k = 0; k < 4; k++) add('mate', a.x, heightAt(a.x, a.z) + 1, a.z, Math.PI / 4 + k * Math.PI / 2, 4.5); } else this.mate = null;
     // Effects
     let i = 0; const T = P.tracer;
-    for (const t of this.tracers) { t.age += dt; const a = Math.min(1, t.age / t.life), b = Math.min(1, a + 0.2), L = (k) => ({ x: t.from.x + (t.to.x - t.from.x) * k, y: t.from.y + (t.to.y - t.from.y) * k, z: t.from.z + (t.to.z - t.from.z) * k }); if (i < T.cap && S.inView(t.from.x, t.from.z)) this.segment(T, i++, L(a), L(b), t.gun === 'hmg' ? 0.2 : t.side === 'armour' ? 0.32 : t.side === 'door' ? 0.17 : 0.09, (t.side === 'squad' || t.side === 'door' ? 0xffffff : 0xb8b8b8)); }
+    for (const t of this.tracers) { t.age += dt; const a = Math.min(1, t.age / t.life), b = Math.min(1, a + 0.2), L = (k) => ({ x: t.from.x + (t.to.x - t.from.x) * k, y: t.from.y + (t.to.y - t.from.y) * k, z: t.from.z + (t.to.z - t.from.z) * k }); if (i < T.cap && S.inView(t.from.x, t.from.z)) this.segment(T, i++, L(a), L(b), t.gun === 'hmg' || t.gun === 'sniper' ? 0.2 : t.side === 'armour' ? 0.32 : t.side === 'door' ? 0.17 : 0.09, (t.side === 'squad' || t.side === 'door' || t.gun === 'sniper' ? 0xffffff : 0xb8b8b8)); }
     this.tracers = this.tracers.filter((t) => t.age < t.life);
     // An airburst's streaks reach the ground almost at once, stand there for a blink, and then their tails catch up.
     if (this.darts.length) { for (const d of this.darts) { d.age += dt; const A = d.from, B = d.to, L = (k) => ({ x: A.x + (B.x - A.x) * k, y: A.y + (B.y - A.y) * k, z: A.z + (B.z - A.z) * k }), head = Math.min(1, d.age / d.fly), tail = Math.max(0, d.age - 0.06) / d.out; if (tail < 1 && i < T.cap) this.segment(T, i++, L(tail * tail), L(head), d.w * (1 - tail * 0.6), 0xffffff); } this.darts = this.darts.filter((d) => d.age - 0.06 < d.out); }
@@ -588,8 +592,8 @@ export class Stage {
     const S = this.sim, p = ray && S.raycast(ray.origin, ray.dir, false); if (!p || !S.inView(p.x, p.z)) return this.mark.hide();
     this.mark.show(p, S.footprint(weapon), S.T.weapons[weapon].id, { thin: 1.9 / (this.pxPerMetre || 4), yaw: Math.atan2(ray.dir.x, ray.dir.z), dt, alarm, dim: loading(S.weapons[weapon], S.T.weapons[weapon]).wait });
   }
-  // What the squad wants destroyed, for the marker on the screen: where it is in the player's own room, and how large.
-  get goal() { const e = this.sim.works[0]; if (!e) return null; const W = this.sim.T.works[e.type], c = this.sim.center, g = this.goalAt ??= { point: new THREE.Vector3(), r: 0 }; g.point.set((e.x - c.x) / this.k, (heightAt(e.x, e.z) + W.up) / this.k + LIFT, (e.z - c.z) / this.k).applyMatrix4(this.root.matrixWorld); g.r = W.radius / this.k; return g; }
+  // What the squad wants out of the way, for the marker on the screen: where it is in the player's own room, and how large. The wall, or else the sniper who pins them down.
+  get goal() { const e = this.sim.works[0] ?? this.sim.pinner; if (!e) return null; const W = this.sim.T.works[e.type] ?? { up: 1, radius: 2.4 }, c = this.sim.center, g = this.goalAt ??= { point: new THREE.Vector3(), r: 0 }; g.point.set((e.x - c.x) / this.k, (heightAt(e.x, e.z) + W.up) / this.k + LIFT, (e.z - c.z) / this.k).applyMatrix4(this.root.matrixWorld); g.r = W.radius / this.k; return g; }
   toSim(origin, dir) {
     this.root.updateWorldMatrix(true, false); const inv = this.clip.uArea.value.copy(this.root.matrixWorld).invert();
     const o = origin.clone().applyMatrix4(inv), d = dir.clone().transformDirection(inv), c = this.sim.center;

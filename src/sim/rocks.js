@@ -1,8 +1,8 @@
-// Rock brought down on the squad's way, in the canyon only. On the way out a bunker stops the squad. Once the gunship has destroyed it, the enemy blows up the whole
-// stretch of cliff above it. That closes the canyon, and the gunship has to open the wall of the compound beside it. Elsewhere, soldiers up on the rim plant smaller charges. If nobody stops them, rubble
+// Rock brought down on the squad's way, in the canyon only. On the way out the enemy blows up the cliffs in front of the squad and behind it. That closes the canyon on both
+// sides, and the gunship has to open the wall of the compound beside the road. Elsewhere, soldiers up on the rim plant smaller charges. If nobody stops them, rubble
 // covers the floor there, and everyone is slow on it. Where all this can happen is part of the land: see FALLS in canyon.js.
 import { LAND, heightAt, footprint } from './level.js';
-import { stand, defend } from './works.js';
+import { stand } from './works.js';
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)), ease = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 export const falling = (S, id) => { if (!S.fell.has(id)) return 0; const f = S.level.falls[id], t = (S.time - S.fell.get(id)) / f.last; return f.big ? Math.max(0, Math.min(1, t)) : ease(t); };
 
@@ -20,18 +20,20 @@ export function settle(S) { for (const [id, at] of S.fell) if (S.time - at < S.l
 const bury = (S, f) => { for (const e of [...S.enemies]) { const c = S.level, d = Math.hypot(e.x - f.middle[0], e.z - f.middle[1]); if (d < (f.big ? 55 : 34) && (f.big ? c.block : c.rough)[cell(e)] && c.edge(e.x, e.z) < 3 || Math.hypot(e.x - f.brow[0], e.z - f.brow[1]) < (f.big ? 20 : 6) && !e.leaving) S.hurtEnemy(e, 1e4, null, { x: f.middle[0], z: f.middle[1] }); } };
 const cell = (e) => { const M = LAND.MAP, i = Math.floor((e.x - M.x0) / M.cell), j = Math.floor((e.z - M.z0) / M.cell); return j * M.w + i; };
 
-// ---------- The great collapse ----------
-// The bunker opens fire, and the squad gets no further.
-export function halt(S) { const [x, z] = S.level.breach.bunker; S.stage = 'pinned'; S.progress = 0; S.setPhase('breach'); stand(S); S.nextWave = Math.max(S.nextWave, 6); S.emit('pinned', { x, z }); }
-function collapse(S) { bring(S, 0); bury(S, S.level.falls[0]); S.path = S.level.breach.path; S.leg = 1; S.stage = 'fall'; S.progress = 0; }
-// pinned: until the gunship has destroyed the bunker. still: a moment to see it burn, and then the cliff above it comes down. fall: the squad keeps its head down.
-// close, ask: it moves up to the compound and waits there for the gunship to open the wall.
+// ---------- The trap ----------
+// The squad hears it before it happens, and goes to ground between two cliffs that are about to come down.
+export function trap(S) { const f = S.level.falls[0]; S.stage = 'trap'; S.progress = 0; S.setPhase('breach'); S.nextWave = Math.max(S.nextWave, 6); S.emit('trap', { x: f.x, z: f.z }); }
+const collapse = (S, id) => { bring(S, id); bury(S, S.level.falls[id]); };
+// trap: the charges blink on both cliffs. fall: the one in front comes down, and then the one behind. Nobody can go on or back.
+// close, ask: the squad moves up to the compound and waits there for the gunship to open the wall.
 export function breach(S, dt) {
   const B = S.level.breach, M = S.T.mission.breach;
   if (S.through) { S.stage = null; stand(S); return S.setPhase('move2'); }
-  if (S.stage === 'pinned') { if (!B.post.gone) return defend(S, dt); S.stage = 'still'; S.works = []; S.stillTo = S.time + M.still; return; }
-  if (S.stage === 'still') { if (S.time >= S.stillTo) collapse(S); return; }
-  if (S.stage === 'fall') { if (S.time - S.fell.get(0) > M.wait) { S.stage = 'close'; S.progress = 0; stand(S); S.nextWave = Math.max(S.nextWave, 6); S.emit('ask', { x: B.wall[0], z: B.wall[1] }); } return; }
+  if (S.stage === 'trap') { if (S.phaseTime > M.warn) { collapse(S, 0); S.path = B.path; S.leg = 1; S.stage = 'fall'; S.progress = 0; } return; }
+  if (S.stage === 'fall') {
+    const t = S.time - S.fell.get(0); if (t > M.apart && !S.fell.has(1)) collapse(S, 1);
+    if (t > M.wait) { S.stage = 'close'; S.progress = 0; stand(S); S.nextWave = Math.max(S.nextWave, 6); S.emit('ask', { x: B.wall[0], z: B.wall[1] }); } return;
+  }
   if (S.stage === 'close') { S.walk(dt, B.stage + 1); if (S.leg > B.stage) { S.stage = 'ask'; S.slots = S.posts(); for (const m of S.alive) m.lookAgain = 0; } }
 }
 // The hole in the wall.

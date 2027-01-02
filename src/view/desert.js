@@ -40,13 +40,6 @@ export const DESERT = {
   mosque: make((m) => { house(m, 14, 5.6, 12, 0, -0.4, -1, { rim: 0.9 }); box(m, tone(WALL), 7.4, 1.4, 7.4, 0, 5.2, -1, {}); dome(m, tone(0.62), 3.5, 3.6, 0, 6.6, -1, 10); for (const x of [-4.4, 0, 4.4]) hole(m, 2, x ? 2.8 : 3.6, x, -0.2, 5); for (const z of [-4, 0, 3]) { ledge(m, 0.8, 1.8, 7, 2, z, 1); ledge(m, 0.8, 1.8, -7, 2, z, -1); } const X = 8.9, Z = 3.3; box(m, tone(WALL), 3, 15, 3, X, -0.4, Z, { lean: 0.12 }); box(m, tone(0.62), 3.6, 0.5, 3.6, X, 14.4, Z); box(m, tone(WALL), 1.7, 3, 1.7, X, 14.9, Z); dome(m, tone(0.62), 1.05, 1.7, X, 17.9, Z, 6); }),
   // Where the prisoners are held: one long block, a barred opening for each cell and a steel door in the middle.
   cells: make((m) => { house(m, 18, 3.8, 7.6, 0, -0.4, 0, { rim: 0.8 }); hole(m, 2, 2.6, 0, -0.2, 3.8, 1, tone(0.3)); for (const x of [-7.2, -4.6, 4.6, 7.2]) { hole(m, 1.4, 1, x, 1.8, 3.8); for (const o of [-0.35, 0, 0.35]) hole(m, 0.09, 1, x + o, 1.8, 3.83, 1, tone(0.6)); } box(m, tone(0.5), 2.6, 0.18, 1.1, 0, 2.7, 4.3); }),
-  // The bunker that stops the squad: thick concrete with sloping sides, a long firing slit in front and a short one on each side, a heavy slab on top, and sandbags all
-  // round. The gun on the roof is drawn on its own, because it turns.
-  bunker: make((m) => {
-    const t = tone(0.66), bag = tone(0.74), slab = tone(0.7); box(m, t, 9.6, 4.2, 6.6, 0, -0.5, 0, { lean: 0.14, top: 0 }); box(m, slab, 9.7, 0.75, 6.9, 0, 3.65, 0); hole(m, 6, 0.85, 0, 2.1, 3.12); ledge(m, 2.8, 0.7, 4.5, 2.1, 0, 1); ledge(m, 2.8, 0.7, -4.5, 2.1, 0, -1); hole(m, 1.5, 2.4, 0, -0.2, -3.24, -1);
-    for (let r = 0; r < 2; r++) for (let i = 0; i < 9 - r; i++) { const a = (i - (8 - r) / 2) * 0.27, X = Math.sin(a) * 5.9, Z = Math.cos(a) * 5.9 - 0.9; box(m, bag, 1.5, 0.62, 0.85, X * 0.86, -0.15 + r * 0.58, Z, { turn: a, lean: 0.12, l: 0.9 + ((i * 7 + r * 3) % 5) * 0.06 }); }
-    for (let i = 0; i < 9; i++) { const a = (i - 4) * 0.42; box(m, bag, 1.05, 0.6, 0.6, Math.sin(a) * 2.5, 4.4, Math.cos(a) * 2.5 - 0.3, { turn: a, lean: 0.12, l: 0.92 + (i % 3) * 0.07 }); } // round the gun
-  }),
   // Mud-brick walls. The tall one is a yard wall, the low one runs round gardens. Both are as long as a fence panel, so rows of them fit.
   mudwall: make((m) => { const t = tone(WALL); box(m, t, 0.62, 3.5, 4.4, 0, -0.4, 0, { lean: 0 }); for (const z of [-1.45, 0, 1.45]) box(m, t, 0.62, 0.42, 0.72, 0, 3.1, z); }),
   lowwall: make((m) => { const t = tone(WALL), top = [1.02, 1.22, 0.94], zs = [-2.2, -0.2, 2.2]; for (let i = 0; i < 2; i++) { const a = zs[i], b = zs[i + 1], p = top[i], q = top[i + 1], w = 0.24, l = i ? 0.94 : 1.04; quad(m, t, [[w, -0.4, b], [w, -0.4, a], [w, p, a], [w, q, b]], [1, 0, 0], [0.8 * l, l]); quad(m, t, [[-w, -0.4, a], [-w, -0.4, b], [-w, q, b], [-w, p, a]], [-1, 0, 0], [0.8 * l, l]); quad(m, t, [[-w, p, a], [-w, q, b], [w, q, b], [w, p, a]], [0, 1, 0], [1.1 * l, 1.1 * l]); } quad(m, t, [[-0.24, -0.4, 2.2], [0.24, -0.4, 2.2], [0.24, 0.94, 2.2], [-0.24, 0.94, 2.2]], [0, 0, 1], [0.8, 1]); quad(m, t, [[0.24, -0.4, -2.2], [-0.24, -0.4, -2.2], [-0.24, 1.02, -2.2], [0.24, 1.02, -2.2]], [0, 0, -1], [0.8, 1]); }),
@@ -65,10 +58,3 @@ export const DESERT = {
   acacia: make((m) => { const rng = makeRng(9), leaf = tone(0.27); trunk(m, tone(0.36), 2.9, 0.22); crown(m, rng, leaf, [0.1, 0, 0], 8, 4.5, [[4.1, 1.7], [3.4, 2.6], [2.9, 1.5]], { lobes: 0.2 }); }),
   scrub: make((m) => { crown(m, makeRng(4), tone(0.3), [0, 0, 0], 5, 0.85, [[0.55, 0.62], [-0.12, 0.85]], { lobes: 0.15 }); }),
 };
-export const ROOFTOP = 4.3; // where the bunker's gun stands
-// What is left of it: broken walls round a black hole, and the roof in two pieces.
-export const ruin = make((m) => {
-  const t = tone(0.3), dark = tone(0.07); hole(m, 7.6, 0.1, 0, 0.1, 0); quad(m, dark, [[-4, 0.25, 2.7], [4, 0.25, 2.7], [4, 0.25, -2.7], [-4, 0.25, -2.7]], [0, 1, 0], [1, 1]);
-  for (const [w, h, d, x, z, a] of [[3.2, 2.3, 0.9, -3.1, 2.9, 0.1], [2.1, 1.2, 0.9, 1.2, 3.1, -0.15], [1.6, 2.9, 1, 4.1, 2.2, 0.5], [0.9, 2, 3.4, -4.3, -0.6, 0.06], [0.9, 1.1, 2.6, 4.4, -1.2, -0.1], [4.4, 1.6, 0.9, -1.4, -3, 0.04]]) box(m, t, w, h, d, x, -0.4, z, { turn: a, lean: 0.2, l: 0.9 });
-  for (const [x, z, w, d, lo, hi] of [[-1.9, -0.4, 4.4, 4.6, 0.3, 2.4], [2.3, 0.3, 3.6, 5, 1.9, 0.4]]) { const X = w / 2, Z = d / 2, k = 0.5; quad(m, t, [[x - X, lo + k, z + Z], [x + X, hi + k, z + Z], [x + X, hi + k, z - Z], [x - X, lo + k, z - Z]], [(lo - hi) / w, 1, 0], [1.25, 1.25]); quad(m, t, [[x - X, lo, z + Z], [x + X, hi, z + Z], [x + X, hi + k, z + Z], [x - X, lo + k, z + Z]], [0, 0, 1], [0.8, 1]); quad(m, t, [[x + X, hi, z - Z], [x - X, lo, z - Z], [x - X, lo + k, z - Z], [x + X, hi + k, z - Z]], [0, 0, -1], [0.7, 0.9]); }
-});

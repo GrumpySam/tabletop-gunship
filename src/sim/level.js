@@ -126,7 +126,7 @@ export const FOOT = {
   tree: [-2.45, 2.53, -2.44, 2.07], tree2: [-1.96, 2.01, -1.81, 1.48], poplar: [-0.93, 1.23, -0.97, 1.03], pine: [-1.73, 1.78, -1.84, 1.85], bush: [-1.2, 1.43, -1.08, 1.01], bale: [-0.77, 0.77, -0.75, 0.75], stack: [-1.81, 1.81, -1.85, 1.85], fence: [-0.06, 0.12, -2.2, 2.22], brick: [-0.21, 0.21, -2.19, 2.19], pole: [-0.95, 0.95, -0.15, 0.43], well: [-1.05, 1.05, -0.76, 0.76],
   watertower: [-1.95, 1.95, -1.95, 2.01], wall: [-2.05, 2.26, -0.25, 0.25], container: [-1.26, 1.26, -3.05, 3.09], sandbags: [-1.99, 1.99, -1.44, 1.96], guard: [-1.8, 1.8, -1.8, 1.8], crates: [-2.2, 1.94, -0.65, 1.9], objective: [-2.7, 2.7, -3.85, 3.94], car: [-0.83, 0.83, -2.1, 2.1],
   adobe1: [-5.54, 5.54, -4.24, 4.24], adobe2: [-5.5, 6.43, -4.2, 4.24], adobe3: [-6.54, 6.54, -3.41, 3.45], mosque: [-7.04, 10.7, -7, 5.1], cells: [-9, 9, -3.8, 4.85], mudwall: [-0.32, 0.32, -2.21, 2.21], lowwall: [-0.24, 0.24, -2.21, 2.21],
-  stall: [-1.8, 1.8, -1.3, 1.3], tent: [-4.2, 4.2, -2.41, 2.6], cave: [-1.96, 1.96, -0.11, 0.5], rock: [-1.28, 1.22, -1.06, 1.07], rock2: [-2.51, 2.2, -1.91, 1.99], bunker: [-5.2, 5.2, -3.45, 5.47], palm: [-2.29, 3.27, -2.43, 2.8], acacia: [-2.32, 2.42, -2.32, 2.42], scrub: [-0.84, 0.86, -0.71, 0.61],
+  stall: [-1.8, 1.8, -1.3, 1.3], tent: [-4.2, 4.2, -2.41, 2.6], cave: [-1.96, 1.96, -0.11, 0.5], rock: [-1.28, 1.22, -1.06, 1.07], rock2: [-2.51, 2.2, -1.91, 1.99], palm: [-2.29, 3.27, -2.43, 2.8], acacia: [-2.32, 2.42, -2.32, 2.42], scrub: [-0.84, 0.86, -0.71, 0.61],
 };
 const box = (x, z, yaw, hw, hd) => ({ x, z, c: Math.cos(yaw), s: Math.sin(yaw), hw, hd });
 // The ground one object covers. k scales it; sx and sz stretch it along its own axes.
@@ -308,14 +308,14 @@ export function makeLevel(missionKey, seed) {
   for (const p of props) { const need = strength(p), c = need > 1 && p.kind !== 'wall' && p.kind !== 'mudwall' && roadDist(p.x, p.z) > 4.6 ? cellOf(p.x, p.z) : -1; if (c >= 0) { car[c] = 1; if (need > 2) tank[c] = 1; } }
   for (const [x, z] of [...wood, ...solid]) { const c = cellOf(x, z); if (c >= 0) block[c] = 1; } // nobody drives through the trees
   // High walls: nobody goes through them or sees through them. The gates are wherever the squad's own way leads.
-  const rough = new Uint8Array(w * h), breach = m.breach ? { ...m.breach, panels: props.filter((p) => p.weak), post: props.find((p) => p.kind === 'bunker'), open: [] } : null;
+  const rough = new Uint8Array(w * h), breach = m.breach ? { ...m.breach, panels: props.filter((p) => p.weak), open: [] } : null;
   { const mine = new Set(); for (const p of props) if (p.high) { const b = footprint(p), n = Math.ceil(b.hd * 2 / 0.7); for (let i = 0; i <= n; i++) { const c = cellOf(...toWorld(b, 0, b.hd * (i / n * 2 - 1))); if (c >= 0 && !block[c]) mine.add(c); } }
     const gates = new Set(); for (const [way, shut] of [[m.route1], [breach?.path ?? [], breach?.charge]]) for (let k = 1; k < way.length; k++) { const [ax, az] = way[k - 1], [bx, bz] = way[k], n = Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5); for (let i = 0; i < n; i++) { const x = ax + (bx - ax) * i / n, z = az + (bz - az) * i / n, later = shut && Math.hypot(x - shut[0], z - shut[1]) < 7; for (const [i2, j2] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const c = cellOf(x + i2 * cell, z + j2 * cell), [cx, cz] = cellCentre(c); if (!later && mine.has(c) && (!i2 && !j2 || Math.hypot(cx - x, cz - z) < 3)) gates.add(c); } } }
     if (breach) for (const c of mine) { const [x, z] = cellCentre(c); if (!gates.has(c) && Math.hypot(x - breach.wall[0], z - breach.wall[1]) < 5) breach.open.push(c); }
     for (const c of mine) if (!gates.has(c)) block[c] = car[c] = tank[c] = tall[c] = 1; }
   for (const p of props) if (p.bar) { const b = footprint(p); for (const u of [-0.8, 0, 0.8]) for (const v of [-0.8, 0, 0.8]) { const c = cellOf(...toWorld(b, u * b.hw, v * b.hd)); if (c >= 0) car[c] = 1; } } // barricades: cars weave between them, people climb over
   const { plots, rows, high, cell: cropCell } = plant({ map: MAP, fields: FIELDS, strips, bales: props.filter((p) => p.kind === 'bale'), things: [...props.map(footprint), ...buildings], blocked: (x, z) => roadDist(x, z) < ROAD / 2 + 1.6 || LAND.bare(x, z) || [m.insert.to, m.exfil.to, ...(LAND.edge ? m.spare : [...SPOTS.boat, ...SPOTS.helicopter])].some(([a, b]) => Math.hypot(x - a, z - b) < 14) });
-  return { ...m, missionKey, land: LAND.name, holes: LAND.holes ?? [], edge: LAND.edge ?? null, falls: LAND.falls ?? [], breach, rough, props, buildings, gardens, strips, drives, wires, block, car, tank, tall, plots, rows, crops: high, cropCell };
+  return { ...m, missionKey, land: LAND.name, holes: LAND.holes ?? [], edge: LAND.edge ?? null, ponds: LAND.ponds ?? [], wet: LAND.wet, falls: LAND.falls ?? [], breach, rough, props, buildings, gardens, strips, drives, wires, block, car, tank, tall, plots, rows, crops: high, cropCell };
 }
 export const cellOf = (x, z) => {
   const i = Math.floor((x - MAP.x0) / MAP.cell), j = Math.floor((z - MAP.z0) / MAP.cell);
@@ -324,7 +324,7 @@ export const cellOf = (x, z) => {
 export const cellCentre = (c) => [MAP.x0 + ((c % MAP.w) + 0.5) * MAP.cell, MAP.z0 + (Math.floor(c / MAP.w) + 0.5) * MAP.cell];
 export const isBlocked = (L, x, z, grid = L.block) => { const c = cellOf(x, z); return c < 0 || grid[c] === 1; };
 // What it takes to flatten something: 1 any vehicle, 2 only armour, 3 nothing does.
-const SOFT = new Set(['fence', 'bush', 'scrub', 'stall', 'tent']), FIRM = new Set(['container', 'guard', 'watertower', 'objective', 'rock', 'rock2', 'cave', 'bunker']), TREES = new Set(['tree', 'pine', 'poplar']);
+const SOFT = new Set(['fence', 'bush', 'scrub', 'stall', 'tent']), FIRM = new Set(['container', 'guard', 'watertower', 'objective', 'rock', 'rock2', 'cave']), TREES = new Set(['tree', 'pine', 'poplar']);
 export const strength = (p) => SOFT.has(p.kind) ? 1 : FIRM.has(p.kind) || (TREES.has(p.kind) && p.k >= 1.25) ? 3 : 2;
 export function canSee(L, ax, az, bx, bz) {
   const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 2.5);
